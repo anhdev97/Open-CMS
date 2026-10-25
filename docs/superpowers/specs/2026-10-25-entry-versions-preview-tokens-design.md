@@ -18,7 +18,7 @@
 - Cờ schema `access: 'public' | 'token'`.
 - Cổng `GET /api/content` theo cờ đó.
 - `GET /api/preview/content` cho website.
-- Route Next `/preview` trong example và template `init`.
+- Trang preview cố định `/preview` trong app của project. `opencloudcms init` luôn sinh trang này. `examples/my-store` có cùng trang.
 - Admin: lịch sử trên trang entry, Settings API tokens, và UI content type gồm danh sách, dialog tạo tên, trang chi tiết quản lý field.
 - Quyền `settings.api-tokens`. Bốn bộ dịch admin.
 
@@ -43,6 +43,7 @@
 | V6 | `access` nằm trên schema, cạnh `review`. Vắng mặt nghĩa là `public`. Chỉ ghi file khi là `'token'` | Cùng kiểu với `review`: hành vi của type là code |
 | V7 | Đổi `access` là metadata-only: cập nhật snapshot schema, không sinh SQL | Diff đã coi metadata khác DDL |
 | V8 | Preview mở `{preview.baseUrl}/preview?...` | Nest giữ mọi đường `/api`, route Next dưới `/api` không chạy |
+| V11 | Trang `/preview` là một trang cố định, luôn có trong app người dùng khi `opencloudcms init` | Mọi project gen ra đều xem được draft và version. Không có URL preview riêng từng content type |
 | V9 | Preview token sống 30 phút, dùng lại được đến khi hết hạn, gắn một document và có thể gắn một version | Trang preview gọi JSON nhiều lần trong phiên |
 | V10 | UI content type tách danh sách, dialog tạo tên, và trang chi tiết field | Form field không nằm trên danh sách |
 
@@ -187,16 +188,22 @@ Khớp hash, chưa hết hạn, và mọi query khớp dòng token thì trả:
 
 `data` cùng hình một entry của `GET /api/content/:apiId/:documentId`. Draft: `status: "draft"`, locale theo chuỗi fallback hiện có (locale của token, rồi locale mặc định). Version: `status: "version"`, `preview.versionId` và `preview.seq` được điền, nội dung là `shared` cộng translation của locale đó với cùng fallback. API token gọi endpoint này thì 401 `invalid_preview_token`. Mọi lệch query, token hết hạn, hoặc token không có cũng là mã đó.
 
-### 6.3 Route của project
+### 6.3 Trang preview cố định trong app người dùng
 
-`examples/my-store` và template `opencloudcms init` (`packages/cli/src/init`) có `app/(site)/preview/route.ts`:
+Đường dẫn là `/preview`. Không có trang preview thứ hai, không có `previewPath` theo content type.
 
-1. Đọc query, gọi server-side `{OPENCLOUDCMS_PUBLIC_URL}/api/preview/content` với Bearer lấy từ `token`.
+`opencloudcms init` luôn ghi hai file này vào app của project, cùng lúc với `app/(site)/page.tsx`. `examples/my-store` dùng đúng hai file đó. Core không ship HTML của trang này.
+
+- `app/(site)/preview/page.tsx` là trang cố định: banner preview và danh sách field. Mọi content type dùng trang này.
+- `app/(site)/preview/actions.ts` nhận `token`, gọi API preview, ghi cookie, rồi redirect về `/preview` không còn `token`. App Router không cho `route.ts` và `page.tsx` cùng một segment, nên bước đặt cookie nằm ở server action.
+
+Lần mở có `token`:
+
+1. Server action gọi `{OPENCLOUDCMS_PUBLIC_URL}/api/preview/content` với Bearer lấy từ query.
 2. 401 thì trả 401, không set cookie.
-3. Thành công thì set cookie `opencloudcms_preview` = secret, `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age` đến `expiresAt`, `Secure` khi request là https. Redirect 302 sang `previewPath(apiId, documentId)`. Query redirect không còn `token`.
-4. `my-store` đặt `previewPath` tới `/preview/view?apiId=&documentId=`. Trang đó đọc cookie, gọi lại endpoint, render danh sách field và một banner preview (`status`, `seq` khi có). Project thay `previewPath` và trang render.
+3. Thành công thì set cookie `opencloudcms_preview` = secret, `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age` đến `expiresAt`, `Secure` khi request là https. Redirect 302 về chính `/preview?apiId=&documentId=&locale=` (thêm `versionId` khi có). Query không còn `token`.
 
-Cookie và HTML thuộc example. Core trả JSON và URL.
+Lần mở sau, không có `token`, cookie còn hạn: trang gọi lại endpoint và render. Nội dung cố định của trang là banner preview (`status`, `seq` khi có) và danh sách field của entry. Mọi content type dùng cùng một trang này.
 
 ## 7. Giao diện admin
 
@@ -273,11 +280,12 @@ Bảng: tên, tiền tố, các content type, hạn, lần dùng cuối, trạng
 - Bật `access: 'token'` cho plan `metadata-only` và `sql` rỗng. File schema in ra `access: 'token'`. Bỏ cờ thì file không còn khóa đó.
 - Pure `apiIdFromName('Sản phẩm') === 'sanPham'`. Chuỗi không ra camelCase thì `null`. Nút khôi phục trên entry theo cùng điều kiện với nút lưu draft.
 - Bốn file message có khóa của lịch sử, preview, API token, danh sách content type, dialog tạo, và trang chi tiết.
+- Template `init` luôn chứa `app/(site)/preview/page.tsx` và `app/(site)/preview/actions.ts`.
 
 ## 10. Ranh giới file
 
 - `@opencloudcms/schema`: `access`, `PERMISSIONS`, validate, `defineContentType`, printer, `preview` trên config.
 - `@opencloudcms/db`: migration `0006`, tên bảng trong `SYSTEM_TABLES`.
 - `@opencloudcms/core`: ghi version, restore, hai service token, guard delivery, controller preview content, admin UI.
-- `@opencloudcms/cli`: template `app/(site)/preview/route.ts` và trang `/preview/view`.
+- `@opencloudcms/cli`: `init` luôn sinh `app/(site)/preview/page.tsx` và `app/(site)/preview/actions.ts` trong app người dùng.
 - `examples/my-store`: cùng hai file preview. `opencloudcms.config.ts` đặt `preview.baseUrl` bằng `process.env.OPENCLOUDCMS_PUBLIC_URL ?? 'http://localhost:4000'`.
