@@ -1,4 +1,4 @@
-import type { UseFormReturn } from 'react-hook-form';
+import { useWatch, type Control, type UseFormReturn } from 'react-hook-form';
 import { FieldInput, type EntryFile } from '../../components/FieldInput';
 import { Badge } from '../../components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card';
@@ -6,7 +6,7 @@ import { FormDescription, FormField, FormItem, FormMessage, useFormField } from 
 import { Label } from '../../components/ui/label';
 import { t } from '../../i18n';
 import type { ContentTypeDefinition, FieldDefinition } from '../../lib/types';
-import { SlugField } from './SlugField';
+import { SlugField, slugSources } from './SlugField';
 import type { Values } from './useEntry';
 
 const noop = () => undefined;
@@ -70,25 +70,38 @@ function FormFieldBody({
   );
 }
 
-/** A slug field in the form: read-only without a pattern, else generated / custom (`SlugField`). */
-function SlugFormBody({ id, field, value, values, documentId, locale, disabled, onChange }: {
+/**
+ * A slug field in the form: read-only without a pattern, else generated / custom (`SlugField`). Only the pattern's
+ * source fields are watched, so typing elsewhere does not re-render it.
+ */
+function SlugFormBody({ id, field, def, control, value, saved, documentId, locale, disabled, onChange }: {
   id: string;
   field: FieldDefinition;
+  def: ContentTypeDefinition;
+  control: Control<Values>;
   value: unknown;
-  values: Values;
+  saved: Values;
   documentId: string | null;
   locale: string;
   disabled: boolean;
   onChange: (v: unknown) => void;
 }) {
   const { error, formMessageId } = useFormField();
+  const sources = slugSources(field, def);
+  // `useWatch` with an empty list would watch the whole form: watch nothing then.
+  const watched = useWatch({ control, name: sources.length ? sources : ['__none__'], disabled: !sources.length }) as unknown[];
+  const live: Values = {};
+  sources.forEach((name, i) => (live[name] = watched?.[i]));
+  const savedValues: Values = {};
+  for (const name of sources) savedValues[name] = saved[name];
   return (
     <>
       <SlugField
         id={id}
         field={field}
         value={value}
-        values={values}
+        values={live}
+        saved={{ slug: saved[field.name], values: savedValues }}
         documentId={documentId}
         locale={locale}
         disabled={disabled}
@@ -122,8 +135,8 @@ export function EntryFieldsCards({
   documentId = null,
 }: Props & { form?: UseFormReturn<Values>; values?: Values; locked?: boolean; documentId?: string | null }) {
   const privateAssets = def.private ? { apiId: def.apiId, files } : undefined;
-  // The slug preview follows the other fields as they are typed.
-  const live = form?.watch();
+  // Values as last saved (the form is created, and re-created after a save, from the stored entry).
+  const saved = (form?.formState.defaultValues ?? {}) as Values;
   return (
     <Card>
       <CardHeader>
@@ -154,8 +167,10 @@ export function EntryFieldsCards({
                     <SlugFormBody
                       id={id}
                       field={f}
+                      def={def}
+                      control={form.control}
                       value={field.value}
-                      values={live ?? {}}
+                      saved={saved}
                       documentId={documentId}
                       locale={locale}
                       disabled={locked || !!f.readOnly}

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../admin/src/lib/api-error';
 import type { ContentTypeDefinition, FieldDefinition } from '../../admin/src/lib/types';
-import { generatedSlug } from '../../admin/src/pages/content/SlugField';
+import { generatedSlug, slugFollowsPattern, slugSources } from '../../admin/src/pages/content/SlugField';
 import { entrySchema, fieldIssues, writableBody } from '../../admin/src/pages/content/useEntry';
 
 const fld = (name: string, kind: FieldDefinition['kind'], options: Record<string, unknown> = {}, extra: Partial<FieldDefinition> = {}): FieldDefinition => ({
@@ -31,5 +31,45 @@ describe('entry form slug', () => {
   it('slug_taken shows inline on the slug field', () => {
     const e = new ApiError(422, 'slug_taken', 'Slug "a" is already used by another entry', [{ path: 'slug', message: 'already used' }]);
     expect(fieldIssues(def, e)).toEqual([{ field: def.fields[1], message: 'Another entry already uses this slug.' }]);
+  });
+});
+
+describe('slug hint follows the server rule (B1)', () => {
+  const slug = def.fields[1]!;
+  const saved = { slug: 'old-name', values: { name: 'Old Name' } };
+  const follows = (current: string, live: Record<string, unknown>, s = saved, f = slug) => slugFollowsPattern(f, current, s, live, 'doc-1', 'en-US');
+
+  it('an untouched generated slug still follows after a source field is edited', () => {
+    expect(follows('old-name', { name: 'Old Name' })).toBe(true);
+    expect(follows('old-name', { name: 'New Name' })).toBe(true);
+    // A numeric suffix from a duplicate is generated too.
+    expect(follows('old-name-2', { name: 'New Name' }, { slug: 'old-name-2', values: { name: 'Old Name' } })).toBe(true);
+  });
+
+  it('a stored slug that is not the saved pattern result is custom', () => {
+    const custom = { slug: 'my-own', values: { name: 'Old Name' } };
+    expect(follows('my-own', { name: 'Old Name' }, custom)).toBe(false);
+    expect(follows('my-own', { name: 'My Own' }, custom)).toBe(false);
+    expect(follows('old-name-x', { name: 'Old Name' }, { slug: 'old-name-x', values: { name: 'Old Name' } })).toBe(false);
+  });
+
+  it('a value typed in the form follows only when it is the current pattern result; empty always follows', () => {
+    expect(follows('new-name', { name: 'New Name' })).toBe(true);
+    expect(follows('something', { name: 'New Name' })).toBe(false);
+    expect(follows('', { name: 'New Name' })).toBe(true);
+  });
+
+  it('{id6} slugs follow with 6 or 8 id characters', () => {
+    const f = fld('slug', 'slug', { pattern: '{name}-{id6}' });
+    const id = '3f9a2c1e-7b4d-4e2a-9c1f-0a1b2c3d4e5f';
+    const s8 = { slug: 'old-3f9a2c1e', values: { name: 'Old' } };
+    expect(slugFollowsPattern(f, 'old-3f9a2c1e', s8, { name: 'New' }, id, 'en-US')).toBe(true);
+    expect(slugFollowsPattern(f, 'old-3f9a2c', { ...s8, slug: 'old-3f9a2c' }, { name: 'New' }, id, 'en-US')).toBe(true);
+  });
+
+  it('slugSources lists the pattern fields', () => {
+    expect(slugSources(slug, def)).toEqual(['name']);
+    expect(slugSources(def.fields[2]!, def)).toEqual([]);
+    expect(slugSources(fld('s', 'slug', { pattern: '{id}' }), def)).toEqual([]);
   });
 });
