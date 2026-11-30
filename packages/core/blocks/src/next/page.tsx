@@ -147,12 +147,17 @@ function routeOf(g: Got): { apiId: string; entry: Entry } | null | undefined {
   return apiId && entry ? { apiId, entry } : null;
 }
 
-/** Detail paths for a detail response (links and SEO); a failure only drops them (warned by `resolvePage` later). */
+/**
+ * Detail paths for a detail response (links and SEO), read once: a failure only drops them, with a warning, and
+ * `resolvePage` is told not to read them again (`detailPathsTried`).
+ */
 async function withDetailPaths(route: { apiId: string; entry: Entry }, fetcher: ContentFetcher): Promise<NonNullable<Extract<Loaded, { found: true }>['route']>> {
   let detailPaths: DetailPaths | undefined;
   try {
-    detailPaths = fetcher.detailPaths ? await fetcher.detailPaths() : undefined;
-  } catch {
+    const d = fetcher.detailPaths ? await fetcher.detailPaths() : undefined;
+    detailPaths = isObj(d) ? (d as DetailPaths) : undefined;
+  } catch (err) {
+    console.warn(`[opencloudcms] loading detail paths failed, rendering without them: ${err instanceof Error ? err.message : String(err)}`);
     detailPaths = undefined;
   }
   return { ...route, ...(detailPaths ? { detailPaths } : {}) };
@@ -163,6 +168,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
 const DESCRIPTION_KEYS = ['description', 'summary', 'excerpt', 'intro'];
 const DESCRIPTION_MAX = 160;
+/** Enum-like values (`in-stock`, `draft`, `size_xl`): never a description. */
+const ENUM_LIKE_RE = /^[a-z0-9_-]+$/;
 
 /** Plain text of a string value (tags removed, whitespace collapsed). */
 const plain = (v: string): string => v.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -170,16 +177,21 @@ const plain = (v: string): string => v.replace(/<[^>]*>/g, ' ').replace(/\s+/g, 
 /**
  * SEO defaults of a detail page from its entry (spec §3): the title field (`title`, else `name`, else the first text
  * value) and the first text field after it (`description`/`summary`/`excerpt`/`intro` first), cut to 160 characters.
- * Ids, dates, URLs and the slug field are not text.
+ * Ids, dates, URLs and slugs are not text: the type's slug field (`slugField`, unknown when the detail paths could not
+ * be read), any field named `slug`, and any value equal to the slug. A description is never enum-like (`in-stock`).
  */
 function entrySeo(entry: Entry, slugField: string | undefined): { title?: string; description?: string } {
+  const slugKeys = new Set(['slug', ...(slugField ? [slugField] : [])]);
+  const slugValues = new Set([...slugKeys].map((k) => entry[k]).filter((v): v is string => typeof v === 'string' && v !== ''));
   const texts = Object.entries(entry).filter(
     ([k, v]) =>
-      !SEO_SKIP.has(k) && k !== slugField && typeof v === 'string' && plain(v) && !UUID_RE.test(v) && !ISO_DATE_RE.test(v) && !/^(https?:|\/)/i.test(v),
+      !SEO_SKIP.has(k) && !slugKeys.has(k) && typeof v === 'string' && plain(v) && !slugValues.has(v) && !UUID_RE.test(v)
+      && !ISO_DATE_RE.test(v) && !/^(https?:|\/)/i.test(v),
   ) as [string, string][];
   const titleKey = ['title', 'name'].find((k) => texts.some(([t]) => t === k)) ?? texts[0]?.[0];
   const title = titleKey ? plain(entry[titleKey] as string) : undefined;
-  const descKey = DESCRIPTION_KEYS.find((k) => texts.some(([t]) => t === k)) ?? texts.find(([k]) => k !== titleKey)?.[0];
+  const prose = texts.filter(([k, v]) => k !== titleKey && !ENUM_LIKE_RE.test(plain(v)));
+  const descKey = DESCRIPTION_KEYS.find((k) => prose.some(([t]) => t === k)) ?? prose[0]?.[0];
   let description = descKey ? plain(entry[descKey] as string) : undefined;
   if (description && description.length > DESCRIPTION_MAX) {
     const cut = description.slice(0, DESCRIPTION_MAX - 1);
@@ -378,6 +390,8 @@ export function createCmsPage(o: CreateCmsPageOptions): {
         defaultLocale: r.defaultLocale,
         ...(r.route ? { routeEntry: { apiId: r.route.apiId, entry: r.route.entry } } : {}),
         ...(r.route?.detailPaths ? { detailPaths: r.route.detailPaths } : {}),
+        // Detail responses read the detail paths once (`withDetailPaths`); after a failure they are not read again.
+        ...(r.route ? { detailPathsTried: true } : {}),
       });
       warnUnknownBlocks(data, o.blocks);
       body = (

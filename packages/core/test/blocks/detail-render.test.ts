@@ -275,6 +275,47 @@ describe('createCmsPage: detail responses', () => {
     expect(admin.every((c) => c.init.cache === 'no-store')).toBe(true);
   });
 
+  it('SEO: the description is never the slug or an enum-like value (B4)', async () => {
+    const entry = product(P1, 'Route Shirt', { stock: 'in-stock', size: 'xl', handle: 'route-shirt', color: 'Navy blue' });
+    routes(byPath('/api/content', { '/products/route-shirt': { data: template(), routeEntry: entry, detail: { apiId: 'product' } } }), detailPathsRoute);
+    const meta = await cms.generateMetadata(params('products', 'route-shirt'));
+    expect(meta.title).toBe('Route Shirt');
+    expect(meta.description).toBe('Navy blue');
+    const bare = product(P1, 'Route Shirt', { stock: 'in-stock', handle: 'route-shirt' });
+    routes(byPath('/api/content', { '/products/route-shirt': { data: template(), routeEntry: bare, detail: { apiId: 'product' } } }), detailPathsRoute);
+    expect((await cms.generateMetadata(params('products', 'route-shirt'))).description).toBeUndefined();
+  });
+
+  it('SEO: when the detail paths fail, a field named slug is still skipped (B4)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const entry = { documentId: P1, name: 'Route Shirt', slug: 'route shirt old' };
+    const failing: Route = (url) => (url.pathname === '/api/content/opencloudcmsPage/detail-paths' ? json(500, { error: { message: 'boom' } }) : undefined);
+    routes(byPath('/api/content', { '/products/route-shirt': { data: template(), routeEntry: entry, detail: { apiId: 'product' } } }), failing);
+    const meta = await cms.generateMetadata(params('products', 'route-shirt'));
+    expect(meta.title).toBe('Route Shirt');
+    expect(meta.description).toBeUndefined();
+  });
+
+  it('a failing detail-paths endpoint is requested once per render, not again by resolvePage (B5)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const failing: Route = (url) => (url.pathname === '/api/content/opencloudcmsPage/detail-paths' ? json(500, { error: { message: 'boom' } }) : undefined);
+    routes(byPath('/api/content', { '/products/route-shirt': { data: template(), routeEntry, detail: { apiId: 'product' } } }), failing);
+    const out = await page(await cms.Page(params('products', 'route-shirt')));
+    expect(out).toContain('Route Shirt');
+    expect(out).not.toContain('href="/products/route-shirt"');
+    expect(calls().filter((c) => c.url.pathname.endsWith('/detail-paths'))).toHaveLength(1);
+    expect(warn.mock.calls.filter((a) => String(a[0]).includes('detail paths'))).toHaveLength(1);
+  });
+
+  it('resolvePage with detailPathsTried does not read the detail paths', async () => {
+    let n = 0;
+    const f = fake({ detailPaths: async () => (n++, DP) });
+    await resolvePage(content(item('ProductHero', { entry: { documentId: P1 } })), reg, f, { locale: 'en-US', defaultLocale: 'en-US', detailPathsTried: true });
+    expect(n).toBe(0);
+    await resolvePage(content(item('ProductHero', { entry: { documentId: P1 } })), reg, f, { locale: 'en-US', defaultLocale: 'en-US' });
+    expect(n).toBe(1);
+  });
+
   it('ordinary pages are unchanged: no route entry, an empty single block stays empty', async () => {
     routes(byPath('/api/content', { '/about': { data: template({ kind: 'page', path: '/about', title: 'About', detailApiId: null }) } }), detailPathsRoute);
     const out = await page(await cms.Page(params('about')));

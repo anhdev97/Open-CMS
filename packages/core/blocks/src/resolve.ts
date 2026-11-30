@@ -47,6 +47,11 @@ export interface ResolvePageOptions {
   routeEntry?: { apiId: string; entry: Entry };
   /** Detail paths by apiId; when absent and a block needs them, they are read once from `f.detailPaths`. */
   detailPaths?: DetailPaths;
+  /**
+   * The caller already tried `f.detailPaths` (and passes what it got as `detailPaths`, or nothing after a failure):
+   * it is not read again, so a failing endpoint costs one request per render.
+   */
+  detailPathsTried?: boolean;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -255,7 +260,7 @@ export async function resolvePage(
     pageIds.size
       ? safe('pagePaths', 'resolving page links', {} as Record<string, string | null>, () => f.pagePaths([...pageIds], o.locale, o.defaultLocale))
       : Promise.resolve({} as Record<string, string | null>),
-    !detailPaths && needsDetailPaths && f.detailPaths
+    !detailPaths && !o.detailPathsTried && needsDetailPaths && f.detailPaths
       ? safe('detailPaths', 'loading detail paths', undefined as DetailPaths | undefined, () => f.detailPaths!()).then((d) => {
           detailPaths = isObj(d) ? d : undefined;
         })
