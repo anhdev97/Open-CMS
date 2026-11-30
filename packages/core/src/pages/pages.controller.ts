@@ -97,7 +97,7 @@ export class ContentTypeStatusController {
   constructor(@Inject(PagesService) private readonly pages: PagesService) {}
 
   /** `{ data: { detailPage, detailTemplate, templateId, misconfigured, duplicateSlugs } }`; 404 for an unknown type. */
-  @RequirePermission('content.read')
+  @RequirePermission('settings.content-types')
   @Header('Cache-Control', 'no-store')
   @Get(':apiId/status')
   status(@Param('apiId') apiId: string) {

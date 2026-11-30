@@ -11,7 +11,7 @@ import {
   type StoredPageContent,
 } from '@opencloudcms/schema';
 import type { HookRegistration, PublishedDocument } from '../options';
-import { guardBaseRemoval, lockForBasePublish, PAGE_MAIN } from './bases';
+import { guardBaseRemoval, lockForBasePublish, PAGE_L10N, PAGE_MAIN } from './bases';
 import { normalizeStoredRichText } from './richtext';
 
 const unprocessable = (code: string, message: string) => new UnprocessableEntityException({ code, message });
@@ -50,6 +50,18 @@ async function storedDraft(db: Kysely<any>, documentId: string): Promise<StoredD
     select kind, is_default, detail_api_id from ${sql.table(PAGE_MAIN)} where document_id = ${documentId} and status = 'draft'`.execute(db);
   const row = r.rows[0];
   return row ? { kind: row.kind, isDefault: row.is_default, detailApiId: row.detail_api_id } : null;
+}
+
+/**
+ * True when the draft `documentId` is a detail template and `path` is not its stored path in `locale` (a template
+ * stores none, so any path changes it). One indexed lookup that only matches templates.
+ */
+async function isDetailTemplateWithOtherPath(db: Kysely<any>, documentId: string, locale: string, path: string): Promise<boolean> {
+  const r = await sql<{ path: string | null }>`
+    select l.path from ${sql.table(PAGE_MAIN)} m
+    left join ${sql.table(PAGE_L10N)} l on l.entry_id = m.id and l.locale = ${locale}
+    where m.document_id = ${documentId} and m.status = 'draft' and m.kind = 'detail' limit 1`.execute(db);
+  return r.rows.length > 0 && r.rows[0].path !== path;
 }
 
 const detailHasPath = () => unprocessable('detail_has_path', 'A detail template has no path: it is served at the content type\'s detail path');
@@ -174,8 +186,15 @@ export function createPageHooks(
     },
     beforeUpdate: async (input, ctx) => {
       checkPath(input);
-      const touchesDetail = 'detailApiId' in input || !isEmpty(input.path);
-      if (!('kind' in input) && !('isDefault' in input) && !('layout' in input) && !touchesDetail) return normalizeContent(input, get());
+      const managed = 'kind' in input || 'isDefault' in input || 'layout' in input || 'detailApiId' in input;
+      if (!managed) {
+        // A path alone (API clients; the admin always sends `layout`, which reads the draft below): only a detail
+        // template refuses it, and only when the stored path in this locale differs (a template stores none).
+        if (!isEmpty(input.path) && await isDetailTemplateWithOtherPath(ctx.db, ctx.documentId, ctx.locale, String(input.path))) {
+          throw detailHasPath();
+        }
+        return normalizeContent(input, get());
+      }
       const current = await storedDraft(ctx.db, ctx.documentId);
       if (!current) return normalizeContent(input, get());
       if (current.kind === 'detail' && !isEmpty(input.path)) throw detailHasPath();

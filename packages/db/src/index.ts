@@ -264,8 +264,14 @@ export const coreMigrations: Record<string, Migration> = {
         .execute();
     },
     async down(db) {
-      // Template rows stay (kind 'detail'): code without detail pages never serves them (public lists and by-path
-      // only read kind 'page', base reads only kind 'base'). Only the column and its index go.
+      // Destructive by design: the detail templates (kind 'detail') are deleted before the column goes. Pre-0009 code
+      // does not know the kind; its public by-id read (`GET /api/content/opencloudcmsPage/:id`) and admin lists would
+      // serve the rows as ordinary pages. Their l10n rows go by cascade; their versions and workflow rows are removed
+      // too, so nothing can restore them. Re-running `up` adds the column and index back, not the templates.
+      const templates = sql`(select document_id from ct_opencloudcms_page where kind = 'detail')`;
+      await sql`delete from ${sql.table(SYSTEM_TABLES.entryVersions)} where content_type = 'opencloudcmsPage' and document_id in ${templates}`.execute(db);
+      await sql`delete from ${sql.table(SYSTEM_TABLES.workflow)} where api_id = 'opencloudcmsPage' and document_id in ${templates}`.execute(db);
+      await sql`delete from ct_opencloudcms_page where kind = 'detail'`.execute(db);
       await db.schema.dropIndex('ct_opencloudcms_page_detail_api_id_uq').ifExists().execute();
       await db.schema.alterTable('ct_opencloudcms_page').dropColumn('detail_api_id').execute();
     },

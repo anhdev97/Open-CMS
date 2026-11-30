@@ -666,7 +666,7 @@ described in [`@opencloudcms/oauth2`](../oauth2/README.md#groups-and-permissions
 | `POST …/submit` | `content.submit` |
 | `POST …/withdraw` | the submitter or `content.publish` |
 | `POST …/reject`, `POST …/approve`, `GET /api/admin/workflow/pending-count` | `content.publish` |
-| `POST/DELETE /api/admin/content-types…`, `POST …/plan`, `/api/admin/content-groups`, `POST /api/admin/taxonomies` | `settings.content-types` |
+| `POST/DELETE /api/admin/content-types…`, `POST …/plan`, `GET /api/admin/content-types/:apiId/status`, `/api/admin/content-groups`, `POST /api/admin/taxonomies` | `settings.content-types` |
 | `/api/admin/locales` | `settings.languages` |
 
 A content type with `review: true` keeps its review state in the core table `opencms_workflow` (one row per

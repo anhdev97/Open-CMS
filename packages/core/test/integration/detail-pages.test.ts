@@ -330,20 +330,34 @@ describe('entry detail pages (spec §3)', () => {
       expect(await served()).toBe(b.documentId);
     });
 
-    it('0009_detail_pages: down drops only the column and index (rows stay), up adds them back', async () => {
+    it('0009_detail_pages: down deletes the templates (rows, translations, versions), then drops the column; up adds it back', async () => {
       const cols = async () =>
         (await sql<{ column_name: string }>`select column_name from information_schema.columns where table_name = 'ct_opencloudcms_page' and column_name = 'detail_api_id'`.execute(t.db)).rows.length;
-      const count = async () => Number((await sql<{ n: string }>`select count(*) as n from ct_opencloudcms_page`.execute(t.db)).rows[0].n);
-      const before = await count();
-      const templates = (await sql<{ id: string; detail_api_id: string }>`select id, detail_api_id from ct_opencloudcms_page where kind = 'detail'`.execute(t.db)).rows;
+      const count = async (where = sql`true`) => Number((await sql<{ n: string }>`select count(*) as n from ct_opencloudcms_page where ${where}`.execute(t.db)).rows[0].n);
+      const templates = (await sql<{ id: string; document_id: string }>`select id, document_id from ct_opencloudcms_page where kind = 'detail'`.execute(t.db)).rows;
       expect(templates.length).toBeGreaterThan(0);
+      const ids = [...new Set(templates.map((r) => r.document_id))];
+      const others = await count(sql`kind <> 'detail'`);
+      expect(others).toBeGreaterThan(0);
+      const l10n = async () => Number((await sql<{ n: string }>`select count(*) as n from ct_opencloudcms_page_l10n where entry_id in (${sql.join(templates.map((r) => r.id))})`.execute(t.db)).rows[0].n);
+      const versions = async () => Number((await sql<{ n: string }>`select count(*) as n from opencms_entry_versions where document_id in (${sql.join(ids)})`.execute(t.db)).rows[0].n);
+      expect(await l10n()).toBeGreaterThan(0);
+      expect(await versions()).toBeGreaterThan(0);
+
       const m = coreMigrations['0009_detail_pages'];
       await m.down!(t.db);
       expect(await cols()).toBe(0);
-      expect(await count()).toBe(before);
+      // Pre-0009 code would read the templates as ordinary pages (public by-id): none is left.
+      expect(await count(sql`kind = 'detail'`)).toBe(0);
+      expect(await count(sql`kind <> 'detail'`)).toBe(others);
+      expect(await l10n()).toBe(0);
+      expect(await versions()).toBe(0);
+      for (const id of ids) expect((await call(`${PUBLIC}/${id}`, {}, null)).status).toBe(404);
+
       await m.up(t.db);
       expect(await cols()).toBe(1);
-      for (const r of templates) await sql`update ct_opencloudcms_page set detail_api_id = ${r.detail_api_id} where id = ${r.id}`.execute(t.db);
+      expect((await pub('/products/ao-thun')).status).toBe(404);
+      productTemplate = (await published('opencloudcmsPage', { kind: 'detail', detailApiId: 'product', title: 'Product template' })).documentId;
       expect((await pub('/products/ao-thun')).status).toBe(200);
     });
 

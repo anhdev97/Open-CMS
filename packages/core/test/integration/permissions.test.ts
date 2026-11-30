@@ -75,6 +75,15 @@ describe('permission mapping (spec B §4.2) and the review flag', () => {
     expect((await fetch(`${t.baseUrl}/api/admin/meta`)).status).toBe(401);
   });
 
+  it('content type status needs settings.content-types, like the content type writes (B11)', async () => {
+    expect((await admin('/api/admin/content-types/note/status')).status).toBe(200);
+    for (const who of [contenter, reviewer, nobody]) {
+      const r = await who('/api/admin/content-types/note/status');
+      expect(r.status).toBe(403);
+      expect(r.body).toEqual(forbidden('settings.content-types'));
+    }
+  });
+
   it('content.read: list, get, versions', async () => {
     for (const p of ['/api/admin/content/note', `/api/admin/content/note/${noteId}`, `/api/admin/content/note/${noteId}/versions`]) {
       expect((await contenter(p)).status).toBe(200);
