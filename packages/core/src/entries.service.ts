@@ -6,7 +6,7 @@ import { EntryRepository, type ListQuery, type PrepareData, type Status } from '
 import { PrivateAssetOwnership } from './private-assets';
 import { OPENCLOUDCMS_DB, OPENCLOUDCMS_OPTIONS, type HookContext, type ResolvedOpenCloudCmsOptions } from './options';
 import { ContentRegistry } from './registry.service';
-import { applySlugs, checkPublishSlugs, hasSlugPatterns, lockSlugs, prepareSlugInput, slugFields } from './slugs';
+import { applySlugs, checkDeferredSlugs, checkPublishSlugs, hasSlugPatterns, lockSlugs, prepareSlugInput, slugFields, splitSlugInput } from './slugs';
 import { WorkflowService } from './workflow.service';
 
 type Row = Record<string, unknown>;
@@ -136,20 +136,20 @@ export class EntriesService {
    * Slug generation and checks (`slugs.ts`), first in the create/update transaction: the per-type lock (types with
    * a slug pattern), the draft as it is now, then the data to write. Undefined for types without slug fields.
    */
-  private slugStep(def: ContentTypeDefinition, data: Row, locale: string, mode: 'create' | 'update'): PrepareData | undefined {
+  private slugStep(
+    def: ContentTypeDefinition, data: Row, locale: string, mode: 'create' | 'update', deferred: Row = {},
+  ): PrepareData | undefined {
     if (!slugFields(def).length) return undefined;
     return async (trx, documentId) => {
       if (hasSlugPatterns(def)) await lockSlugs(trx, def);
       const previous = mode === 'create' ? null : await this.repo.exportDocument(def, documentId, 'draft', trx);
+      if (mode === 'update') {
+        if (!previous) throw new NotFoundException(`${def.apiId} ${documentId} not found`);
+        // Values held back before validation (`splitSlugInput`) are checked against the draft read here, under the lock.
+        checkDeferredSlugs(def, deferred, previous, locale);
+      }
       return applySlugs(trx, def, documentId, data, previous, { locale, defaultLocale: this.options.config.defaultLocale });
     };
-  }
-
-  /** Raw update body with slug values prepared (see `prepareSlugInput`); reads the draft only when a slug is sent. */
-  private async slugInputForUpdate(def: ContentTypeDefinition, documentId: string, body: unknown, locale: string): Promise<unknown> {
-    if (!body || typeof body !== 'object' || !slugFields(def).some((f) => f.name in (body as Row))) return body;
-    const stored = await this.repo.findOne(def, documentId, 'draft', [locale]);
-    return prepareSlugInput(def, body, documentId, stored);
   }
 
   async list(apiId: string, params: ListParams) {
@@ -221,7 +221,8 @@ export class EntriesService {
   ) {
     const def = this.registry.get(apiId);
     const loc = this.locale(locale);
-    let data = this.validate(def, await this.slugInputForUpdate(def, documentId, body, loc), 'draft');
+    const slugInput = splitSlugInput(def, body, documentId);
+    let data = this.validate(def, slugInput.body, 'draft');
     if (!opts?.writeReadOnly) data = await this.stripReadOnlyUpdate(def, documentId, data, loc);
     for (const h of this.registry.hooksFor(apiId)) {
       const r = await h.beforeUpdate?.(data, { ...this.ctx(apiId, loc), documentId });
@@ -245,7 +246,7 @@ export class EntriesService {
             replaced = await this.assetOwnership.detachReplaced(trx, def, documentId, rowId);
           }
         : undefined,
-      this.slugStep(def, data, loc, 'update'),
+      this.slugStep(def, data, loc, 'update', slugInput.deferred),
     );
     if (replaced.length) await this.assetOwnership.deleteDetached(replaced);
     return this.get(apiId, documentId, 'draft', loc);

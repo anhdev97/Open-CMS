@@ -42,6 +42,16 @@ const pageDef = defineContentType({
     slug: f.slug({ id: 'fld_sglnds', from: 'title' }),
   },
 } as any);
+const badgeDef = defineContentType({
+  id: 'ct_sgbadge', apiId: 'badge', displayName: 'Badge',
+  fields: { name: f.text({ id: 'fld_sgbdgn' }), slug: f.slug({ id: 'fld_sgbdgs' }) },
+} as any);
+/** B6: hooks that set the pattern-less slug of `badge` (to a value, or back to what it is). */
+const badgeHook = (data: Record<string, unknown>) => {
+  if (data.name === 'Hooked') return { ...data, slug: 'hooked' };
+  if (data.name === 'Hooked null') return { ...data, slug: null };
+  return data;
+};
 const noteDef = defineContentType({
   id: 'ct_sgnote', apiId: 'note', displayName: 'Note', private: true,
   fields: { title: f.text({ id: 'fld_sgnott' }), slug: f.slug({ id: 'fld_sgnots', pattern: '{title}' }) },
@@ -74,6 +84,7 @@ describe('slug fields (spec §2)', () => {
     t = await createCoreTestApp({
       locales: ['en-US', 'vi-VN'],
       defaultLocale: 'en-US',
+      hooks: [{ apiId: 'badge', hooks: { beforeCreate: badgeHook, beforeUpdate: badgeHook } }],
     });
     const setup = await fetch(`${t.baseUrl}/api/auth/setup`, {
       method: 'POST',
@@ -82,7 +93,7 @@ describe('slug fields (spec §2)', () => {
     });
     expect(setup.status).toBeLessThan(300);
     cookie = `oc_session=${(await loginAs(t, EMAIL, PW)).sessionCookie}`;
-    for (const def of [tagDef, productDef, postDef, articleDef, pageDef, noteDef]) {
+    for (const def of [tagDef, productDef, postDef, articleDef, pageDef, noteDef, badgeDef]) {
       const r = await call('/api/admin/content-types', { method: 'POST', body: JSON.stringify({ definition: def }) });
       expect(r.status, JSON.stringify(r.body)).toBe(200);
     }
@@ -107,6 +118,26 @@ describe('slug fields (spec §2)', () => {
       const bad = await update('tag', a.documentId, { slug: 'rouge' });
       expect(bad.status).toBe(422);
       expect(bad.body.error.code).toBe('slug_readonly');
+    });
+
+    it('a slug set by a beforeCreate/beforeUpdate hook is 422 slug_readonly too (B6)', async () => {
+      const created = await create('badge', { name: 'Hooked' });
+      expect(created.status).toBe(422);
+      expect(created.body.error).toMatchObject({ code: 'slug_readonly', path: 'slug' });
+      const a = await ok(create('badge', { name: 'Plain' }));
+      expect(a.slug).toBe(a.documentId);
+      const updated = await update('badge', a.documentId, { name: 'Hooked' });
+      expect(updated.status).toBe(422);
+      expect(updated.body.error.code).toBe('slug_readonly');
+      // A hook clearing the value is harmless: the slug stays the documentId.
+      expect((await ok(update('badge', a.documentId, { name: 'Hooked null' }))).slug).toBe(a.documentId);
+      expect((await ok(create('badge', { name: 'Hooked null' }))).slug).toMatch(UUID_RE);
+    });
+
+    it('update: the stored value sent back (or the documentId) passes; a 404 stays a 404', async () => {
+      const a = await ok(create('tag', { name: 'Kept' }));
+      expect((await ok(update('tag', a.documentId, { name: 'Kept 2', slug: a.slug }))).slug).toBe(a.documentId);
+      expect((await update('tag', '00000000-0000-4000-8000-000000000000', { slug: 'x' })).status).toBe(404);
     });
 
     it('an old entry with an empty slug is filled on the next update', async () => {

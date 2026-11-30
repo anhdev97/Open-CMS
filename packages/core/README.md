@@ -497,10 +497,15 @@ ignoring case and accents; Enter inserts the first match, `/` or Ctrl/Cmd+K focu
   with a collection binding.
 - **Slug fields:** no `pattern` → the value is the `documentId` (read-only). `pattern` (`{field}` of a text, longText,
   number, email or taxonomy field, `{id}`, `{id6}`; legacy `from: 'x'` = `{x}`) → generated on create and when a
-  source changes while the slug was never edited by hand; `slugify` removes accents (`đ` → `d`), `&` → `va` / `and`,
-  cuts at a dash to `maxLength` (default 75). Unique per type and locale: generated duplicates get `-2`, `-3`…, a typed
-  duplicate is 422 `slug_taken`, publishing re-checks (409 `slug_taken`). An empty value (`''`) asks for the pattern
-  again. Old values are kept; their format is only checked when they change.
+  source changes while the slug was never edited by hand; `slugify` removes accents (`đ` → `d`) and apostrophes
+  (`don't` → `dont`), unifies compatibility forms (`ﬁ` → `fi`, full-width digits), `&` → `va` / `and`, cuts at a dash
+  to `maxLength` (default 75; inside the last word when the last dash is in the first half). Unique per type and
+  locale: generated duplicates get `-2`, `-3`…, a typed duplicate is 422 `slug_taken`, publishing re-checks (409
+  `slug_taken`). An empty value (`''`) asks for the pattern again. Old values are kept; their format is only checked
+  when they change.
+  **Hooks:** a `beforeCreate` / `beforeUpdate` hook that sets a slug *without* a pattern (to anything but the
+  `documentId` or the stored value) fails the write with 422 `slug_readonly`, like a client write — such a value is
+  never silently dropped. A hook may set a *pattern* slug: it is checked like a typed value (format, `slug_taken`).
 - **Detail pages:** `detailPage: { path: '/products/{slug}', slugField: 'slug' }` (or `'/posts/{id}'`), off by
   default, never on private types, no overlapping paths. One template page per type (`kind: 'detail'`,
   `detailApiId`, no path of its own; hidden from public page lists). `by-path` resolves exact page paths first, then

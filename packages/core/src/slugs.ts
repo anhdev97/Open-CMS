@@ -12,12 +12,14 @@
  *   Publishing re-checks other entries' published rows (409 `slug_taken`). All under a per-type advisory lock taken
  *   first in the write transaction.
  * - Grandfathered values: format and length are checked only when the value changes.
+ * - Hooks: a beforeCreate/beforeUpdate hook that sets a pattern-less slug to anything but the documentId (or the
+ *   stored value) gets the same 422 `slug_readonly` as a client; a pattern slug set by a hook is checked like a typed one.
  */
 import { BadRequestException, HttpException, HttpStatus } from '@nestjs/common';
 import { sql, type Kysely } from 'kysely';
 import type { ContentTypeDefinition, FieldDefinition } from '@opencloudcms/schema';
 import {
-  fieldStorage, l10nTable, mainTable, parseSlugPattern, renderSlugPattern, slugPattern, SLUG_MAX_LENGTH, SLUG_RE, SYSTEM_TABLES,
+  fieldStorage, fieldValueSchema, l10nTable, mainTable, parseSlugPattern, renderSlugPattern, slugPattern, SLUG_MAX_LENGTH, SLUG_RE, SYSTEM_TABLES,
 } from '@opencloudcms/schema';
 import type { PublishedDocument } from './options';
 
@@ -98,6 +100,56 @@ export function prepareSlugInput(def: ContentTypeDefinition, body: unknown, docu
     else if (stored && !isEmpty(v) && v === stored[f.name]) delete edit()[f.name];
   }
   return out ?? src;
+}
+
+/**
+ * Update, before validation and without reading the draft (it is read in the write transaction, see
+ * `checkDeferredSlugs`). Pattern-less fields: empty or the documentId are dropped; any other value is deferred (dropped
+ * when it equals the stored value, else 422 `slug_readonly`). Pattern fields: `''` becomes null ("regenerate"); a value
+ * the field schema rejects is deferred (an old invalid value sent back unchanged is dropped, a changed one is 400);
+ * valid values stay in the body. `body`: what validation and hooks see.
+ */
+export function splitSlugInput(def: ContentTypeDefinition, body: unknown, documentId: string): { body: unknown; deferred: Row } {
+  const deferred: Row = {};
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { body, deferred };
+  const src = body as Row;
+  let out: Row | null = null;
+  const edit = () => (out ??= { ...src });
+  for (const f of slugFields(def)) {
+    if (!(f.name in src)) continue;
+    const v = src[f.name];
+    if (slugPattern(f) === null) {
+      if (!isEmpty(v) && v !== documentId) deferred[f.name] = v;
+      delete edit()[f.name];
+      continue;
+    }
+    if (v === '') edit()[f.name] = null;
+    else if (!isEmpty(v) && !fieldValueSchema(f).safeParse(v).success) {
+      deferred[f.name] = v;
+      delete edit()[f.name];
+    }
+  }
+  return { body: out ?? src, deferred };
+}
+
+/**
+ * In the update transaction, with `previous` (the draft read there): each deferred value of `splitSlugInput` equal to
+ * the stored one (in the write locale) is dropped; otherwise a pattern-less field is 422 `slug_readonly` and a pattern
+ * field the validation error (400) it would have had.
+ */
+export function checkDeferredSlugs(def: ContentTypeDefinition, deferred: Row, previous: PublishedDocument, locale: string): void {
+  const stored: Row = { ...previous.shared, ...(previous.translations[locale] ?? {}) };
+  for (const [name, v] of Object.entries(deferred)) {
+    const f = def.fields.find((x) => x.name === name);
+    if (!f) continue;
+    if (!isEmpty(stored[name]) && v === stored[name]) continue;
+    if (slugPattern(f) === null) throw readOnlyError(name);
+    const r = fieldValueSchema(f).safeParse(v);
+    throw new BadRequestException({
+      message: `Invalid ${def.apiId} data`,
+      issues: (r.success ? [] : r.error.issues).map((i) => ({ path: [name, ...i.path].join('.'), message: i.message })),
+    });
+  }
 }
 
 /** Values of `f` (draft or published document) per locale; shared fields under `null`. */
@@ -240,6 +292,10 @@ export async function applySlugs(
     const pattern = slugPattern(f);
 
     if (pattern === null) {
+      // Clients' values were checked before (`prepareSlugInput`, `checkDeferredSlugs`): a value here comes from a
+      // beforeCreate/beforeUpdate hook, and is refused like a client's so hook authors notice.
+      const sent = data[f.name];
+      if (f.name in data && !isEmpty(sent) && sent !== documentId && sent !== stored) throw readOnlyError(f.name);
       delete out[f.name];
       if (isEmpty(stored)) out[f.name] = idFallback(documentId, max);
       continue;
