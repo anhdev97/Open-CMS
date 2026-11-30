@@ -22,3 +22,6 @@ export const CORE_READY = Symbol('CORE_READY');
 export interface CoreReady {
   wait(): Promise<void>;
 }
+
+/** DI token for the project's `AuthHooks[]` (customer sign-up / sign-in lifecycle hooks). */
+export const AUTH_HOOKS = Symbol('AUTH_HOOKS');

@@ -38,3 +38,6 @@ export { OidcIdentityProvider } from './idp/oidc.identity-provider';
 export * from './idp/identity-linker';
 export * from './idp/idp.controller';
 export * from './maintenance/cleanup.service';
+export { defineAuthHooks, AuthHookError, AuthHookRunner, type AuthHooks, type AuthHookContext, type SignUpInput } from './customers/auth-hooks';
+export { CustomerService, type Customer } from './customers/customer.service';
+export type { IdentifierKind } from './customers/identifier';

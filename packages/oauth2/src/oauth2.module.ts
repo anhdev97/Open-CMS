@@ -8,11 +8,13 @@ import { loadConfig, type AuthFileConfig, type OAuth2Config } from './config/sch
 import { ApiExceptionFilter, AuthExceptionFilter } from './errors';
 import { GroupsController, PermissionsController } from './groups/groups.controller';
 import { GroupsService } from './groups/groups.service';
+import { AuthHookRunner, type AuthHooks } from './customers/auth-hooks';
+import { CustomerService } from './customers/customer.service';
 import { AuthGuard } from './guard/auth.guard';
 import { SessionAuthenticator } from './guard/session-auth.service';
 import { CleanupService } from './maintenance/cleanup.service';
 import {
-  AUTH_SETTINGS, CORE_READY, PUBLIC_PATH_PREFIXES, GRANT_REVOKER, OAUTH2_CONFIG, OAUTH2_DB, RATE_LIMITER, type CoreReady,
+  AUTH_HOOKS, AUTH_SETTINGS, CORE_READY, PUBLIC_PATH_PREFIXES, GRANT_REVOKER, OAUTH2_CONFIG, OAUTH2_DB, RATE_LIMITER, type CoreReady,
 } from './constants';
 import { IdentityLinker } from './idp/identity-linker';
 import { IDENTITY_PROVIDERS } from './idp/identity-provider';
@@ -45,6 +47,8 @@ export interface OAuth2ModuleOptions {
    * before touching the database (rejecting aborts startup). Default: ready immediately.
    */
   coreReady?: InjectionToken;
+  /** Customer sign-up / sign-in lifecycle hooks (see `defineAuthHooks`). Default none. */
+  authHooks?: AuthHooks[];
 }
 
 @Global()
@@ -79,6 +83,9 @@ export class OAuth2Module {
           inject: [OAUTH2_CONFIG],
         },
         AuditService,
+        { provide: AUTH_HOOKS, useValue: opts.authHooks ?? [] },
+        AuthHookRunner,
+        CustomerService,
         UserService,
         GroupsService,
         { provide: GRANT_REVOKER, useExisting: ProviderService },
@@ -115,6 +122,9 @@ export class OAuth2Module {
         PasswordService,
         AuditService,
         UserService,
+        CustomerService,
+        AuthHookRunner,
+        AUTH_HOOKS,
         GroupsService,
         SetupState,
         BootstrapService,
