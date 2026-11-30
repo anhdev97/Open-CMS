@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defineContentType, f, normalizeDefinition } from '../src/define';
 import type { PageKind } from '../src/pages';
-import { detailPatternsOverlap, matchDetailPath, parseDetailPath } from '../src/slug';
+import { detailPatternsOverlap, isDetailValue, matchDetailPath, parseDetailPath } from '../src/slug';
 import type { ContentTypeDefinition } from '../src/types';
 import { collectSchemaIssues } from '../src/validate';
 
@@ -104,5 +104,15 @@ describe('page kinds', () => {
   it('has a detail kind', () => {
     const k: PageKind = 'detail';
     expect(k).toBe('detail');
+  });
+});
+
+describe('isDetailValue', () => {
+  it('slug values match SLUG_RE; id values a lowercase UUID', () => {
+    expect(isDetailValue('slug', 'ao-thun')).toBe(true);
+    expect(isDetailValue('slug', 'Ao Thun')).toBe(false);
+    expect(isDetailValue('id', '3f9a2c1e-7b4d-4e2a-9c1f-0a1b2c3d4e5f')).toBe(true);
+    expect(isDetailValue('id', '3F9A2C1E-7B4D-4E2A-9C1F-0A1B2C3D4E5F')).toBe(false);
+    expect(isDetailValue('id', 'ao-thun')).toBe(false);
   });
 });

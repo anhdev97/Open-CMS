@@ -1,4 +1,4 @@
-import { PAGE_API_ID, SLUG_RE, type PageKind, type PageLayout } from '@opencloudcms/schema';
+import { isDetailValue, PAGE_API_ID, parseDetailPath, type PageKind, type PageLayout } from '@opencloudcms/schema';
 import { t } from '../i18n';
 import { api } from './api';
 import { ApiError } from './api-error';
@@ -46,7 +46,6 @@ export function typesWithoutTemplate<T extends { apiId: string; private?: boolea
   return types.filter((ty) => !ty.private && !!ty.detailPage && !taken.has(ty.apiId));
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * The detail pattern an ordinary page's path matches (spec §3 routing 4: the page wins and hides that entry's detail
@@ -55,10 +54,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export function pageHidesDetail(paths: Record<string, { path: string; slugField?: string }>, pagePath: string | null | undefined): { apiId: string; pattern: string; value: string } | null {
   if (!pagePath) return null;
   for (const [apiId, d] of Object.entries(paths)) {
-    const m = /^(\/.+)\/\{(slug|id)\}$/.exec(d.path);
-    if (!m || !pagePath.startsWith(`${m[1]}/`)) continue;
-    const value = pagePath.slice(m[1]!.length + 1);
-    if (m[2] === 'id' ? UUID_RE.test(value) : SLUG_RE.test(value)) return { apiId, pattern: d.path, value };
+    const parsed = parseDetailPath(d.path);
+    if (!parsed || !pagePath.startsWith(`${parsed.prefix}/`)) continue;
+    const value = pagePath.slice(parsed.prefix.length + 1);
+    if (isDetailValue(parsed.param, value)) return { apiId, pattern: d.path, value };
   }
   return null;
 }
@@ -220,10 +219,10 @@ export function pagePreviewUrl(id: string, locale: string, path?: string): strin
 
 /** Detail URL of `entry` (`/products/{slug}` filled from its slug field, `{id}` from its documentId), or null. */
 export function previewDetailUrl(d: { path: string; slugField?: string } | undefined, entry: Record<string, unknown>): string | null {
-  const m = d ? /^(\/.+)\/\{(slug|id)\}$/.exec(d.path) : null;
-  if (!m) return null;
-  const value = m[2] === 'id' ? entry.documentId : d!.slugField ? entry[d!.slugField] : undefined;
-  return typeof value === 'string' && value ? `${m[1]}/${value}` : null;
+  const parsed = d ? parseDetailPath(d.path) : null;
+  if (!parsed) return null;
+  const value = parsed.param === 'id' ? entry.documentId : d!.slugField ? entry[d!.slugField] : undefined;
+  return typeof value === 'string' && value ? `${parsed.prefix}/${value}` : null;
 }
 
 let shadowed: Promise<string[]> | null = null;

@@ -195,6 +195,11 @@ export function detailPatternsOverlap(a: string, b: string): boolean {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+/** Whether `value` can fill a detail path's `{slug}` (`SLUG_RE`) or `{id}` (a lowercase UUID). */
+export function isDetailValue(param: DetailParam, value: string): boolean {
+  return typeof value === 'string' && (param === 'id' ? UUID_RE : SLUG_RE).test(value);
+}
+
 /** True when `def` has a usable detail page (non-private, valid path, `{slug}` with an existing slug field). */
 function detailEnabled(def: ContentTypeDefinition): { prefix: string; param: DetailParam } | null {
   if (def.private || !def.detailPage || typeof def.detailPage !== 'object') return null;
@@ -217,7 +222,7 @@ export function matchDetailPath(defs: readonly ContentTypeDefinition[], path: st
     const parsed = detailEnabled(def);
     if (!parsed || !path.startsWith(`${parsed.prefix}/`)) continue;
     const value = path.slice(parsed.prefix.length + 1);
-    if (!(parsed.param === 'id' ? UUID_RE : SLUG_RE).test(value)) continue;
+    if (!isDetailValue(parsed.param, value)) continue;
     return { apiId: def.apiId, value, param: parsed.param };
   }
   return null;
