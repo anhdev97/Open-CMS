@@ -9,7 +9,14 @@ import { startTestDb } from '../support/db';
 
 const env = { OPENCLOUDCMS_SECRET: randomBytes(32).toString('hex'), OPENCLOUDCMS_PUBLIC_URL: 'http://localhost:3000' };
 const open: RateLimiter = { hit: () => ({ ok: true, retryAfterSec: 0 }) };
-const tick = () => new Promise((r) => setTimeout(r, 30));
+async function waitFor(cond: () => Promise<boolean> | boolean, ms = 3000): Promise<void> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await cond()) return;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  throw new Error('waitFor timed out');
+}
 
 describe('OtpService', () => {
   let ctx: Awaited<ReturnType<typeof startTestDb>>;
@@ -24,6 +31,7 @@ describe('OtpService', () => {
     return new OtpService(ctx.db, cfg, limiter, new AuditService(ctx.db), opts);
   };
   const id = { kind: 'email' as const, value: 'a@x.com', purpose: 'login' as const };
+  const stored = async (n: number) => waitFor(async () => (await rows()).length >= n);
   const rows = () => ctx.db.selectFrom('auth_customer_otps').selectAll().orderBy('created_at').execute();
 
   beforeAll(async () => { ctx = await startTestDb(); });
@@ -37,7 +45,7 @@ describe('OtpService', () => {
   it('request then verify with the right code passes, and sends in the background', async () => {
     const svc = make();
     expect(await svc.request({ ...id, deliver: true })).toEqual({ resendAfterSec: 60 });
-    await tick();
+    await waitFor(() => sent.length === 1);
     expect(sent).toEqual([{ channel: 'email', to: 'a@x.com', code: '123456', purpose: 'login' }]);
     await expect(svc.verify({ ...id, code: '123456' })).resolves.toBeUndefined();
     await expect(svc.verify({ ...id, code: '123456' })).rejects.toMatchObject({ code: 'invalid_code' });
@@ -45,12 +53,13 @@ describe('OtpService', () => {
 
   it('phone goes to the sms channel', async () => {
     await make().request({ kind: 'phone', value: '+84912345678', purpose: 'login', deliver: true });
-    await tick();
+    await waitFor(() => sent.length === 1);
     expect(sent[0]).toMatchObject({ channel: 'sms', to: '+84912345678' });
   });
 
   it('stored code_hash is not the code', async () => {
     await make().request({ ...id, deliver: true });
+    await stored(1);
     const [r] = await rows();
     expect(r!.code_hash).not.toContain('123456');
     expect(r!.code_hash).toMatch(/^[0-9a-f]{64}$/);
@@ -59,6 +68,7 @@ describe('OtpService', () => {
   it('wrong code -> invalid_code, 5th wrong -> code_expired, then even the right code fails', async () => {
     const svc = make();
     await svc.request({ ...id, deliver: true });
+    await stored(1);
     for (let n = 1; n <= 4; n++) await expect(svc.verify({ ...id, code: '000000' })).rejects.toMatchObject({ code: 'invalid_code', status: 401 });
     await expect(svc.verify({ ...id, code: '000000' })).rejects.toMatchObject({ code: 'code_expired', status: 401 });
     await expect(svc.verify({ ...id, code: '123456' })).rejects.toMatchObject({ code: 'code_expired' });
@@ -68,16 +78,18 @@ describe('OtpService', () => {
   it('wrong attempts are audited without the code', async () => {
     const svc = make();
     await svc.request({ ...id, deliver: true });
+    await stored(1);
     await expect(svc.verify({ ...id, code: '999999' })).rejects.toBeTruthy();
     const ev = await ctx.db.selectFrom('auth_audit_events').selectAll().where('type', '=', 'customer.otp_failed').execute();
     expect(ev).toHaveLength(1);
-    expect(ev[0]!.meta).toEqual({ purpose: 'login', kind: 'email' });
+    expect(ev[0]!.meta).toEqual({ purpose: 'login', kind: 'email', reason: 'wrong_code' });
     expect(JSON.stringify(ev[0])).not.toContain('999999');
   });
 
   it('concurrent verify consumes once', async () => {
     const svc = make();
     await svc.request({ ...id, deliver: true });
+    await stored(1);
     const res = await Promise.allSettled([svc.verify({ ...id, code: '123456' }), svc.verify({ ...id, code: '123456' })]);
     expect(res.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect(res.filter((r) => r.status === 'rejected')).toHaveLength(1);
@@ -88,54 +100,91 @@ describe('OtpService', () => {
     const gen = { generate: () => (++n === 1 ? '111111' : '222222') };
     const svc = make({ generator: gen });
     await svc.request({ ...id, deliver: true });
-    await ctx.db.updateTable('auth_customer_otps').set({ created_at: new Date(Date.now() - 120_000) }).execute();
+    await stored(1);
     await svc.request({ ...id, deliver: true });
-    await expect(svc.verify({ ...id, code: '111111' })).rejects.toMatchObject({ code: 'invalid_code' });
+    await stored(2);
+    const [first, second] = await rows();
+    expect(first!.consumed_at).not.toBeNull();
+    expect(second!.consumed_at).toBeNull();
     await expect(svc.verify({ ...id, code: '222222' })).resolves.toBeUndefined();
+    await expect(svc.verify({ ...id, code: '111111' })).rejects.toMatchObject({ code: 'invalid_code' });
+  });
+
+  it('parallel verifies never exceed maxAttempts; the right code is refused once attempts are used', async () => {
+    const svc = make();
+    await svc.request({ ...id, deliver: true });
+    await stored(1);
+    const calls = [...Array.from({ length: 20 }, () => '000000'), '123456'].map((code) => svc.verify({ ...id, code }).then(() => 'ok', (e) => e.code as string));
+    const out = await Promise.all(calls);
+    const [r] = await rows();
+    expect(r!.attempts).toBeLessThanOrEqual(5);
+    // 5 attempts reserved: all wrong ones, or the right one among them (then it consumed the code)
+    if (out.includes('ok')) expect(r!.consumed_at).not.toBeNull();
+    else await expect(svc.verify({ ...id, code: '123456' })).rejects.toMatchObject({ code: 'code_expired' });
+    expect(out.filter((c) => c === 'ok').length).toBeLessThanOrEqual(1);
+  });
+
+  it('once 5 attempts are used (parallel wrong codes), the correct code is refused with code_expired', async () => {
+    const svc = make();
+    await svc.request({ ...id, deliver: true });
+    await stored(1);
+    await Promise.all(Array.from({ length: 20 }, () => svc.verify({ ...id, code: '000000' }).catch(() => {})));
+    expect((await rows())[0]!.attempts).toBe(5);
+    await expect(svc.verify({ ...id, code: '123456' })).rejects.toMatchObject({ code: 'code_expired' });
   });
 
   it('a code is bound to its purpose', async () => {
     const svc = make();
     await svc.request({ ...id, deliver: true });
+    await stored(1);
     await expect(svc.verify({ ...id, purpose: 'reset', code: '123456' })).rejects.toMatchObject({ code: 'invalid_code' });
   });
 
   it('expired -> code_expired', async () => {
     const svc = make();
     await svc.request({ ...id, deliver: true });
+    await stored(1);
     await ctx.db.updateTable('auth_customer_otps').set({ expires_at: new Date(Date.now() - 1000) }).execute();
     await expect(svc.verify({ ...id, code: '123456' })).rejects.toMatchObject({ code: 'code_expired', status: 401 });
   });
 
   it('deliver:false creates no row and calls no sender, same shape', async () => {
     const r = await make().request({ ...id, deliver: false });
-    await tick();
+    await new Promise((res) => setTimeout(res, 50));
     expect(r).toEqual({ resendAfterSec: 60 });
     expect(await rows()).toHaveLength(0);
     expect(sent).toHaveLength(0);
   });
 
-  it('sender throwing: request resolves, audit customer.otp_failed (no code)', async () => {
-    const svc = make({ senders: { email: { send: async () => { throw new Error('smtp down'); } } } });
+  it('sender throwing: request resolves, audit customer.otp_failed (no code, no message)', async () => {
+    const svc = make({ senders: { email: { send: async () => { throw new Error('smtp down 123456'); } } } });
     await expect(svc.request({ ...id, deliver: true })).resolves.toEqual({ resendAfterSec: 60 });
-    await tick();
-    const ev = await ctx.db.selectFrom('auth_audit_events').selectAll().where('type', '=', 'customer.otp_failed').execute();
-    expect(ev).toHaveLength(1);
-    expect(ev[0]!.meta).toEqual({ purpose: 'login', kind: 'email' });
+    const audited = () => ctx.db.selectFrom('auth_audit_events').selectAll().where('type', '=', 'customer.otp_failed').execute();
+    await waitFor(async () => (await audited()).length === 1);
+    expect((await audited())[0]!.meta).toEqual({ purpose: 'login', kind: 'email', reason: 'delivery' });
   });
 
   it('missing sender is handled like a failure', async () => {
     await make({ senders: {} }).request({ ...id, deliver: true });
-    await tick();
-    expect(await ctx.db.selectFrom('auth_audit_events').selectAll().where('type', '=', 'customer.otp_failed').execute()).toHaveLength(1);
+    await waitFor(async () => (await ctx.db.selectFrom('auth_audit_events').selectAll().where('type', '=', 'customer.otp_failed').execute()).length === 1);
   });
 
-  it('resend cooldown from the latest row -> 429 rate_limited', async () => {
-    const svc = make();
+  it('resend cooldown -> 429 rate_limited on both deliver paths, and it is not a DB lookup', async () => {
+    const svc = make({}, new InMemoryRateLimiter());
     await svc.request({ ...id, deliver: true });
     await expect(svc.request({ ...id, deliver: true })).rejects.toMatchObject({ code: 'rate_limited', status: 429 });
-    await ctx.db.updateTable('auth_customer_otps').set({ created_at: new Date(Date.now() - 61_000) }).execute();
-    await expect(svc.request({ ...id, deliver: true })).resolves.toBeTruthy();
+  });
+
+  it('request returns without touching the database (deliver:true and false alike)', async () => {
+    let queries = 0;
+    const svc = make();
+    const db = (svc as unknown as { db: { selectFrom: unknown; transaction: unknown } }).db;
+    const origT = db.transaction;
+    (db as any).transaction = (...a: unknown[]) => { queries++; return (origT as any).apply(ctx.db, a); };
+    await svc.request({ ...id, deliver: true });
+    expect(queries).toBe(0);
+    (db as any).transaction = origT;
+    await stored(1);
   });
 
   it('cooldown also applies with deliver:false (no enumeration signal)', async () => {
