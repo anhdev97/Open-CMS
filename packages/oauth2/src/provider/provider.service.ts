@@ -89,7 +89,9 @@ export class ProviderService implements OnModuleInit, GrantRevoker {
 
   /**
    * The provider's `Client` adapter lookup: only the web client, only with the storefront enabled and at least
-   * one redirect URI. Every other client is static (or does not exist).
+   * one redirect URI. Every other client is static (or does not exist). Only the stored `redirect_uris` are read;
+   * the metadata is rebuilt from the fixed web spec, so a hand-edited row cannot change the client's auth method,
+   * scopes or grant types.
    */
   private async findAdapterClient(id: string): Promise<AdapterPayload | undefined> {
     if (!this.cfg.storefront.enabled || id !== STOREFRONT_WEB_CLIENT_ID) return undefined;
@@ -98,9 +100,14 @@ export class ProviderService implements OnModuleInit, GrantRevoker {
       .select('metadata')
       .where('client_id', '=', STOREFRONT_WEB_CLIENT_ID)
       .executeTakeFirst();
-    const meta = (typeof row?.metadata === 'string' ? JSON.parse(row.metadata) : row?.metadata) as AdapterPayload | undefined;
-    if (!meta || !Array.isArray(meta.redirect_uris) || meta.redirect_uris.length === 0) return undefined;
-    return meta;
+    const stored = (typeof row?.metadata === 'string' ? JSON.parse(row.metadata) : row?.metadata) as
+      | { redirect_uris?: unknown }
+      | undefined;
+    const uris = Array.isArray(stored?.redirect_uris)
+      ? [...new Set(stored.redirect_uris.filter((u): u is string => typeof u === 'string'))]
+      : [];
+    if (uris.length === 0) return undefined;
+    return clientMetadata(webClientSpec(this.cfg, uris)) as AdapterPayload;
   }
 
   /** Redirect URIs of the admin-managed origins allowed for the customer API (goal 14). */

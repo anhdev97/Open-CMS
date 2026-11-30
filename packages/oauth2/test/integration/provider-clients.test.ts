@@ -28,7 +28,14 @@ import { loginAs } from '../support/login';
 
 const PW = 'correct horse battery';
 const MOBILE_CB = 'com.mystore.app:/oauth/callback';
-const storefront = { enabled: true, mobile: { redirectUris: [MOBILE_CB] }, ttl: { accessToken: 321 } };
+// refreshToken > sessionAbsolute: refresh tokens must be clamped to sessionAbsolute.
+const SF_ABSOLUTE = 5_000_000;
+const storefront = {
+  enabled: true,
+  mobile: { redirectUris: [MOBILE_CB] },
+  ttl: { accessToken: 321, refreshToken: 7_776_000, sessionAbsolute: SF_ABSOLUTE },
+};
+const ADMIN_ABSOLUTE = 30 * 86400;
 
 describe('buildClients / realmOf', () => {
   const cfg = (sf: Record<string, unknown> = {}) =>
@@ -176,6 +183,9 @@ describe('provider clients and realms (storefront enabled)', () => {
     const r2 = await tokenRequest(t.url, STOREFRONT_MOBILE_CLIENT_ID, { grant_type: 'refresh_token', refresh_token: res.body.refresh_token });
     expect(r2.status).toBe(200);
     expect(r2.body.refresh_token).not.toBe(res.body.refresh_token);
+    // Mobile keeps a full (clamped) lifetime on rotation.
+    const p2 = await payload('RefreshToken', r2.body.refresh_token);
+    expect(p2.exp - p2.iat).toBe(SF_ABSOLUTE);
     const reuse = await tokenRequest(t.url, STOREFRONT_MOBILE_CLIENT_ID, { grant_type: 'refresh_token', refresh_token: res.body.refresh_token });
     expect(reuse.status).toBe(400);
   });
@@ -190,8 +200,73 @@ describe('provider clients and realms (storefront enabled)', () => {
   it('mobile client without PKCE is refused', async () => {
     const q = new URLSearchParams({ client_id: STOREFRONT_MOBILE_CLIENT_ID, response_type: 'code', scope: 'openid', redirect_uri: MOBILE_CB });
     const res = await fetch(`${t.url}/oauth2/auth?${q}`, { redirect: 'manual' });
-    const loc = res.headers.get('location') ?? '';
-    expect(loc).not.toMatch(/\/account\/login/);
+    expect(res.status).toBeGreaterThanOrEqual(300);
+    expect(res.status).toBeLessThan(400);
+    const loc = new URL(res.headers.get('location') ?? '');
+    expect(loc.protocol).toBe('com.mystore.app:');
+    expect(loc.searchParams.get('error')).toBe('invalid_request');
+    expect(loc.searchParams.get('error_description')).toMatch(/PKCE/);
+    expect(loc.searchParams.get('code')).toBeNull();
+  });
+
+  const payload = async (kind: string, id: string) => {
+    const row = await t.db.selectFrom('auth_oidc_payloads').select('payload').where('kind', '=', kind).where('id', '=', id).executeTakeFirstOrThrow();
+    return (typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload) as Record<string, any>;
+  };
+
+  async function mobileTokens(accountId: string) {
+    const c = await startCustomerInteraction(t.url, { clientId: STOREFRONT_MOBILE_CLIENT_ID, redirectUri: MOBILE_CB });
+    const { code } = await followToCode(t.url, await finishCustomerLogin(t.url, c, accountId), c.cookies, MOBILE_CB);
+    const res = await tokenRequest(t.url, STOREFRONT_MOBILE_CLIENT_ID, {
+      grant_type: 'authorization_code', code, redirect_uri: MOBILE_CB, code_verifier: c.verifier,
+    });
+    expect(res.status).toBe(200);
+    return { ...res.body, cookies: c.cookies } as Record<string, any>;
+  }
+
+  it('customer grants live storefront.ttl.sessionAbsolute; admin grants the admin value', async () => {
+    const m = await mobileTokens(customerId);
+    const rt = await payload('RefreshToken', m.refresh_token);
+    const grant = await payload('Grant', rt.grantId);
+    expect(grant.exp - grant.iat).toBe(SF_ABSOLUTE);
+
+    const a = await startInteraction(t.url);
+    const { code } = await followToCode(t.url, await finishAdminLogin(a.uid, a.cookies), a.cookies);
+    const res = await tokenRequest(
+      t.url,
+      ADMIN_CLIENT_ID,
+      { grant_type: 'authorization_code', code, redirect_uri: `${t.url}/api/auth/callback`, code_verifier: a.verifier },
+      adminClientSecret(t.app.get<OAuth2Config>(OAUTH2_CONFIG)),
+    );
+    const adminRt = await payload('RefreshToken', res.body.refresh_token);
+    const adminGrant = await payload('Grant', adminRt.grantId);
+    expect(adminGrant.exp - adminGrant.iat).toBe(ADMIN_ABSOLUTE);
+  });
+
+  it('customer refresh-token TTL is clamped to storefront sessionAbsolute', async () => {
+    const m = await mobileTokens(customerId);
+    const rt = await payload('RefreshToken', m.refresh_token);
+    expect(rt.exp - rt.iat).toBe(SF_ABSOLUTE);
+  });
+
+  it('disabled customer: authorize gives no code (login prompt) and refresh_token fails', async () => {
+    const id = (await t.app.get(CustomerService).createWithIdentifier({ kind: 'email', value: 'gone@x.com' }, true)).id;
+    const m = await mobileTokens(id);
+    // A live storefront browser session of that customer.
+    const c = await startCustomerInteraction(t.url);
+    await followToCode(t.url, await finishCustomerLogin(t.url, c, id), c.cookies, cbUrl());
+
+    await t.db.updateTable('auth_customers').set({ status: 'disabled' } as never).where('id', '=', id).execute();
+
+    const again = await startCustomerInteraction(t.url, { cookies: c.cookies });
+    expect(again.uid).toBeTruthy();
+    const end = await followUntilOutside(t.url, await finishCustomerLogin(t.url, again, id), again.cookies);
+    expect(end.pathname).toBe('/account/login');
+    expect(end.searchParams.get('code')).toBeNull();
+
+    const r = await tokenRequest(t.url, STOREFRONT_MOBILE_CLIENT_ID, { grant_type: 'refresh_token', refresh_token: m.refresh_token });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toBe('invalid_grant');
   });
 
   it('syncWebClient then authorize works without restart; unknown redirect → error', async () => {
@@ -218,6 +293,15 @@ describe('provider clients and realms (storefront enabled)', () => {
       startCustomerInteraction(t.url, { clientId: STOREFRONT_WEB_CLIENT_ID, redirectUri: 'https://evil.example/cb' }),
     ).rejects.toThrow(/400/);
 
+    // Public browser client: a rotated refresh token keeps the original expiry (no sliding lifetime).
+    const rt1 = await payload('RefreshToken', res.body.refresh_token);
+    await new Promise((r) => setTimeout(r, 1100));
+    const rot = await tokenRequest(t.url, STOREFRONT_WEB_CLIENT_ID, { grant_type: 'refresh_token', refresh_token: res.body.refresh_token });
+    expect(rot.status).toBe(200);
+    const rt2 = await payload('RefreshToken', rot.body.refresh_token);
+    expect(rt2.iat).toBeGreaterThan(rt1.iat);
+    expect(rt2.exp).toBe(rt1.exp);
+
     // A changed list applies at once: the old URI is gone, the new one works.
     await t.app.get(ProviderService).syncWebClient(['https://shop2.example/cb']);
     await expect(
@@ -230,6 +314,30 @@ describe('provider clients and realms (storefront enabled)', () => {
     await expect(
       startCustomerInteraction(t.url, { clientId: STOREFRONT_WEB_CLIENT_ID, redirectUri: 'https://shop2.example/cb' }),
     ).rejects.toThrow(/invalid_client/);
+  });
+
+  it('the web client metadata is rebuilt from the stored redirect URIs only', async () => {
+    await t.app.get(ProviderService).syncWebClient(['https://shop.example/cb']);
+    await t.db
+      .updateTable('auth_oauth_clients')
+      .set({
+        metadata: JSON.stringify({
+          client_id: STOREFRONT_WEB_CLIENT_ID,
+          redirect_uris: ['https://shop.example/cb'],
+          token_endpoint_auth_method: 'client_secret_basic',
+          client_secret: 'x'.repeat(43),
+          scope: 'openid profile email phone offline_access admin',
+          grant_types: ['authorization_code', 'refresh_token', 'client_credentials'],
+        }),
+      } as never)
+      .where('client_id', '=', STOREFRONT_WEB_CLIENT_ID)
+      .execute();
+    const client = await t.app.get(ProviderService).provider.Client.find(STOREFRONT_WEB_CLIENT_ID);
+    expect(client.clientAuthMethod).toBe('none');
+    expect(client.scope).toBe(CUSTOMER_SCOPES.join(' '));
+    expect(client.grantTypes).toEqual(['authorization_code', 'refresh_token']);
+    expect(client.redirectUris).toEqual(['https://shop.example/cb']);
+    await t.app.get(ProviderService).syncWebClient([]);
   });
 
   it('admin tokens keep the admin TTL settings, not storefront.ttl', async () => {

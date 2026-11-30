@@ -185,8 +185,15 @@ export function buildProviderConfig(d: ProviderConfigDeps): Record<string, unkno
   const isCustomer = (client: { clientId?: string } | undefined) => specOf(client)?.realm === 'customer';
   const c = () => d.customerTtls();
   // ttl.* receive `(ctx, token, client)` in v9; customer clients use storefront.ttl, everything else the admin settings.
-  const perClient = (admin: () => number, customer: () => number) => (_ctx: unknown, _token: unknown, client?: { clientId?: string }) =>
-    isCustomer(client) ? customer() : admin();
+  // `client` is undefined for artifacts built without one (e.g. the Grant from loadExistingGrant): fall back to the
+  // artifact's own clientId.
+  const perClient = (admin: () => number, customer: () => number) =>
+    (_ctx: unknown, token?: { clientId?: string }, client?: { clientId?: string }) =>
+      isCustomer(client ?? token) ? customer() : admin();
+  const refreshTtl = perClient(
+    () => Math.min(t().refreshToken, t().sessionAbsolute),
+    () => Math.min(c().refreshToken, c().sessionAbsolute),
+  );
 
   const { base, Check } = interactionPolicy();
   const policy = base();
@@ -260,10 +267,21 @@ export function buildProviderConfig(d: ProviderConfigDeps): Record<string, unkno
       AccessToken: perClient(() => t().accessToken, () => c().accessToken),
       IdToken: perClient(() => t().accessToken, () => c().accessToken),
       AuthorizationCode: () => t().authorizationCode,
-      RefreshToken: perClient(
-        () => Math.min(t().refreshToken, t().sessionAbsolute),
-        () => Math.min(c().refreshToken, c().sessionAbsolute),
-      ),
+      // v9 default kept for public browser clients (the web client): a rotated refresh token keeps the remaining
+      // lifetime of the one it replaces, so a stolen-and-rotated browser token cannot live forever. Native (mobile)
+      // and confidential clients get a full (clamped) lifetime on every rotation.
+      RefreshToken: (ctx: any, token: any, client?: any) => {
+        const rotated = ctx?.oidc?.entities?.RotatedRefreshToken;
+        if (
+          rotated
+          && client?.applicationType === 'web'
+          && client?.clientAuthMethod === 'none'
+          && !token?.isSenderConstrained?.()
+        ) {
+          return rotated.remainingTTL;
+        }
+        return refreshTtl(ctx, token, client);
+      },
       Interaction: () => t().interaction,
       Session: () => t().sessionAbsolute,
       Grant: perClient(() => t().sessionAbsolute, () => c().sessionAbsolute),
