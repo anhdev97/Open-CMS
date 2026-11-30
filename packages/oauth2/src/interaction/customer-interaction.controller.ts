@@ -13,7 +13,7 @@ import { SignInSettingsService } from '../customers/sign-in-settings.service';
 import type { AuthTables } from '../db/types';
 import { AuthError } from '../errors';
 import { Public } from '../guard/public.decorator';
-import { OtpService } from '../otp/otp.service';
+import { OtpRejectedError, OtpService } from '../otp/otp.service';
 import { assertSameOrigin } from '../security/origin';
 import { PasswordService } from '../security/password';
 import type { RateLimiter } from '../security/rate-limiter';
@@ -112,10 +112,11 @@ export class CustomerInteractionController {
     await this.limit(ctx, id, 'otp');
 
     try {
-      await this.otp.verify({ ...id, purpose: 'login', code: parsed.code });
+      // Uniform answer: a disabled account (never given a code) must look like an expired / used-up code.
+      await this.otp.verify({ ...id, purpose: 'login', code: parsed.code }, { uniformErrors: true });
     } catch (e) {
-      if (e instanceof AuthError && (e.code === 'invalid_code' || e.code === 'code_expired')) {
-        await this.failed(ctx, 'otp', e.code);
+      if (e instanceof OtpRejectedError) {
+        await this.failed(ctx, 'otp', e.reason === 'expired' || e.reason === 'exhausted' ? 'code_expired' : 'invalid_code');
       }
       throw e;
     }

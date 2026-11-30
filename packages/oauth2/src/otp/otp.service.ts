@@ -13,6 +13,20 @@ import { OTP_OPTIONS, RandomOtpGenerator, type OtpChannel, type OtpGenerator, ty
 
 const HOUR = 3600;
 
+/** Why a code was refused: no live code, past its TTL, out of attempts, or simply wrong. */
+export type OtpFailureReason = 'no_code' | 'expired' | 'exhausted' | 'wrong_code';
+
+/**
+ * A refused code. `code` is what the caller answers with; `reason` is the real cause (for audit only). With
+ * `uniformErrors` every refusal is `invalid_code`, so "no code was ever issued" (unknown / disabled / owned-by-another
+ * identifiers) cannot be told apart from "the code expired" or "attempts are used up".
+ */
+export class OtpRejectedError extends AuthError {
+  constructor(code: 'invalid_code' | 'code_expired', readonly reason: OtpFailureReason) {
+    super(code, 401);
+  }
+}
+
 @Injectable()
 export class OtpService {
   private readonly logger = new Logger('OtpService');
@@ -103,7 +117,16 @@ export class OtpService {
     }
   }
 
-  async verify(i: { kind: IdentifierKind; value: string; purpose: OtpPurpose; code: string }): Promise<void> {
+  /**
+   * Consumes the live code when it matches. Refusals throw `OtpRejectedError` (401): `invalid_code` or
+   * `code_expired`, or always `invalid_code` with `opts.uniformErrors` (every customer-facing route uses it).
+   */
+  async verify(
+    i: { kind: IdentifierKind; value: string; purpose: OtpPurpose; code: string },
+    opts: { uniformErrors?: boolean } = {},
+  ): Promise<void> {
+    const reject = (reason: OtpFailureReason) =>
+      new OtpRejectedError(opts.uniformErrors || reason === 'no_code' || reason === 'wrong_code' ? 'invalid_code' : 'code_expired', reason);
     const max = this.cfg.storefront.otp.maxAttempts;
     const now = new Date();
     const target = this.db
@@ -135,8 +158,10 @@ export class OtpService {
         .where('purpose', '=', i.purpose)
         .where('consumed_at', 'is', null)
         .limit(1)
+        .select('expires_at')
         .executeTakeFirst();
-      throw new AuthError(live ? 'code_expired' : 'invalid_code', 401);
+      if (!live) throw reject('no_code');
+      throw reject(new Date(live.expires_at) <= now ? 'expired' : 'exhausted');
     }
 
     const expected = Buffer.from(reserved.code_hash, 'hex');
@@ -154,6 +179,7 @@ export class OtpService {
     } else {
       await this.audit.record({ type: 'customer.otp_failed', meta: { purpose: i.purpose, kind: i.kind, reason: 'wrong_code' } });
     }
-    throw new AuthError(!match && reserved.attempts >= max ? 'code_expired' : 'invalid_code', 401);
+    // A match that lost the consume race is an already-used code.
+    throw reject(!match && reserved.attempts >= max ? 'exhausted' : match ? 'no_code' : 'wrong_code');
   }
 }

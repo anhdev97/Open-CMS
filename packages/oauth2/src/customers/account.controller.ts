@@ -11,7 +11,8 @@ import { AuthError } from '../errors';
 import { CurrentCustomer, CustomerAuth, type RequestCustomer } from '../guard/customer-auth.decorator';
 import type { CustomerRequest } from '../guard/customer-authenticator';
 import { Public } from '../guard/public.decorator';
-import { OtpService } from '../otp/otp.service';
+import { OtpRejectedError, OtpService } from '../otp/otp.service';
+import type { OtpPurpose } from '../otp/otp.types';
 import { assertSameOrigin } from '../security/origin';
 import { PasswordService } from '../security/password';
 import type { RateLimiter } from '../security/rate-limiter';
@@ -53,6 +54,32 @@ function identify(raw: string, region: string): Id {
 /** PasswordService's rules (admin `password.minLength`, max length) and "not equal to any of the identifiers". */
 function validatePassword(passwords: PasswordService, pw: string, identifiers: string[]): void {
   for (const v of identifiers.length ? identifiers : ['']) passwords.validate(pw, v);
+}
+
+/**
+ * Verifies with uniform errors (every refusal is `401 invalid_code`, so an identifier that never got a code — unknown,
+ * disabled, owned by another customer — looks like an expired or used-up one). The real reason is audited as
+ * `customer.otp_failed`; wrong codes are already audited by OtpService itself.
+ */
+async function verifyUniform(
+  otp: OtpService,
+  audit: AuditService,
+  i: Id & { purpose: OtpPurpose; code: string },
+  ctx: Ctx,
+  customerId?: string,
+): Promise<void> {
+  try {
+    await otp.verify(i, { uniformErrors: true });
+  } catch (e) {
+    if (e instanceof OtpRejectedError && e.reason !== 'wrong_code') {
+      await audit.record({
+        type: 'customer.otp_failed',
+        ...ctx,
+        meta: { purpose: i.purpose, kind: i.kind, reason: e.reason, ...(customerId ? { customerId } : {}) },
+      });
+    }
+    throw e;
+  }
 }
 
 /**
@@ -185,18 +212,7 @@ export class CustomerAccountController {
     const { limit, windowSec } = this.cfg.rateLimit.loginPerEmail;
     const hit = this.limiter.hit(`customer-idverify:${me.id}`, limit, windowSec);
     if (!hit.ok) throw new AuthError('rate_limited', 429, 'Too many attempts', { retryAfterSec: hit.retryAfterSec });
-    try {
-      await this.otp.verify({ ...id, purpose: 'verify', code: parsed.code });
-    } catch (e) {
-      if (e instanceof AuthError && (e.code === 'invalid_code' || e.code === 'code_expired')) {
-        await this.audit.record({
-          type: 'customer.login_failed',
-          ...ctxOf(req),
-          meta: { method: 'otp', purpose: 'verify', reason: e.code, customerId: me.id },
-        });
-      }
-      throw e;
-    }
+    await verifyUniform(this.otp, this.audit, { ...id, purpose: 'verify', code: parsed.code }, ctxOf(req), me.id);
     // Taken between request and verify (or a code issued to another customer's request): 409 identifier_taken
     // only reaches someone who received the code, i.e. who controls the identifier.
     await this.customers.addIdentifier(me.id, id.kind, id.value, true);
@@ -281,17 +297,13 @@ export class CustomerPasswordResetController {
     validatePassword(this.passwords, parsed.newPassword, [id.value]);
 
     const ctx = ctxOf(req);
-    try {
-      await this.otp.verify({ ...id, purpose: 'reset', code: parsed.code });
-    } catch (e) {
-      if (e instanceof AuthError && (e.code === 'invalid_code' || e.code === 'code_expired')) {
-        await this.audit.record({ type: 'customer.login_failed', ...ctx, meta: { method: 'otp', purpose: 'reset', reason: e.code } });
-      }
-      throw e;
-    }
+    await verifyUniform(this.otp, this.audit, { ...id, purpose: 'reset', code: parsed.code }, ctx);
     // A code only exists for an active, verified account with a password; re-check (it may have changed since).
     const account = await this.lookup(id);
     if (!account || account.status !== 'active' || !account.verified) throw new AuthError('invalid_code', 401);
+    // Only now (the code proved possession): checking the customer's other identifiers earlier would reveal them.
+    const customerIdentifiers = (await this.customers.findById(account.id))?.identifiers.map((i) => i.value) ?? [];
+    validatePassword(this.passwords, parsed.newPassword, customerIdentifiers);
 
     await this.customers.setPassword(account.id, await this.passwords.hash(parsed.newPassword));
     await this.revoker.revokeAll(account.id);

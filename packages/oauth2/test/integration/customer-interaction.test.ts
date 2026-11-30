@@ -227,6 +227,32 @@ describe('customer interaction routes', () => {
     expect(await customers().findByIdentifier('email', 'wrong@x.com')).toBeUndefined();
   });
 
+  it('expired code and exhausted attempts answer exactly like a disabled customer (no code); real reason audited', async () => {
+    const off = await customers().createWithIdentifier({ kind: 'email', value: 'uniform-off@x.com' }, true);
+    await customers().setStatus(off.id, 'disabled');
+    await customers().createWithIdentifier({ kind: 'email', value: 'uniform-on@x.com' }, true);
+    await customers().createWithIdentifier({ kind: 'email', value: 'uniform-on2@x.com' }, true);
+    const c = await startCustomerInteraction(t.url);
+    const shape = (r: { status: number; body: any }) => ({ status: r.status, body: r.body });
+    const codeRow = (value: string) => t.db.updateTable('auth_customer_otps').where('value', '=', value).where('purpose', '=', 'login');
+
+    expect((await post(t.url, c, 'otp', { identifier: 'uniform-on@x.com' })).status).toBe(202);
+    expect((await post(t.url, c, 'otp', { identifier: 'uniform-on2@x.com' })).status).toBe(202);
+    await waitForOtp(t.db, 'uniform-on@x.com');
+    await waitForOtp(t.db, 'uniform-on2@x.com');
+    await codeRow('uniform-on@x.com').set({ expires_at: new Date(Date.now() - 1000) }).execute();
+    await codeRow('uniform-on2@x.com').set({ attempts: 5 }).execute();
+
+    const disabled = shape(await post(t.url, c, 'otp/verify', { identifier: 'uniform-off@x.com', code: '123456' }));
+    const expired = shape(await post(t.url, c, 'otp/verify', { identifier: 'uniform-on@x.com', code: '123456' }));
+    const exhausted = shape(await post(t.url, c, 'otp/verify', { identifier: 'uniform-on2@x.com', code: '123456' }));
+    expect(disabled).toMatchObject({ status: 401, body: { error: { code: 'invalid_code' } } });
+    expect(expired).toEqual(disabled);
+    expect(exhausted).toEqual(disabled);
+    const reasons = (await events('customer.login_failed')).slice(-3).map((e: any) => e.meta.reason);
+    expect(reasons).toEqual(['invalid_code', 'code_expired', 'code_expired']);
+  });
+
   it('invalid identifier → 422 invalid_identifier on every route', async () => {
     const c = await startCustomerInteraction(t.url);
     for (const [path, body] of [

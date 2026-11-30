@@ -169,18 +169,37 @@ describe('customer account routes', () => {
     expect((await customerLogin(t, 'change@x.com', { password: 'another new password' })).sessionCookie).toBeTruthy();
   });
 
-  it('change ends the customer\'s other sessions, keeps the current one', async () => {
+  it('change via cookie ends the customer\'s other sessions and grants, keeps the current one', async () => {
     const me = await signedIn('others@x.com');
-    await new Promise((r) => setTimeout(r, 1100));
-    const other = await customerLogin(t, 'others@x.com');
-    const res = await call('/api/customer/account/password', { method: 'POST', cookie: me.cookie, body: { newPassword: NEW_PW } });
-    expect(res.status).toBe(204);
+    const other = await mobileAccessToken(me.id);
+    expect((await call('/api/customer/account/password', { method: 'POST', cookie: me.cookie, body: { newPassword: NEW_PW } })).status).toBe(204);
+    // A first-time set ends nothing.
+    expect((await call('/api/customer/auth/me', { bearer: other.access_token })).status).toBe(200);
     const changed = await call('/api/customer/account/password', {
       method: 'POST', cookie: me.cookie, body: { currentPassword: NEW_PW, newPassword: 'third password here' },
     });
     expect(changed.status).toBe(204);
-    expect((await call('/api/customer/auth/me', { cookie: other.sessionCookie })).status).toBe(401);
+    expect((await call('/api/customer/auth/me', { bearer: other.access_token })).status).toBe(401);
     expect((await call('/api/customer/auth/me', { cookie: me.cookie })).status).toBe(200);
+  });
+
+  it('change via bearer keeps the calling grant (access + refresh), revokes the other grants and BFF sessions', async () => {
+    const me = await signedIn('bearer-change@x.com');
+    const mine = await mobileAccessToken(me.id);
+    const other = await mobileAccessToken(me.id);
+    const set = await call('/api/customer/account/password', { method: 'POST', bearer: mine.access_token, origin: null, body: { newPassword: NEW_PW } });
+    expect(set.status).toBe(204);
+    const changed = await call('/api/customer/account/password', {
+      method: 'POST', bearer: mine.access_token, origin: null, body: { currentPassword: NEW_PW, newPassword: 'third password here' },
+    });
+    expect(changed.status).toBe(204);
+    expect((await call('/api/customer/auth/me', { bearer: mine.access_token })).status).toBe(200);
+    const refreshMine = await tokenRequest(t.url, STOREFRONT_MOBILE_CLIENT_ID, { grant_type: 'refresh_token', refresh_token: mine.refresh_token });
+    expect(refreshMine.status).toBe(200);
+    expect((await call('/api/customer/auth/me', { bearer: other.access_token })).status).toBe(401);
+    const refreshOther = await tokenRequest(t.url, STOREFRONT_MOBILE_CLIENT_ID, { grant_type: 'refresh_token', refresh_token: other.refresh_token });
+    expect(refreshOther.status).toBe(400);
+    expect((await call('/api/customer/auth/me', { cookie: me.cookie })).status).toBe(401);
   });
 
   it('new password shorter than admin password.minLength → 422 weak_password; unauthenticated → 401', async () => {
@@ -416,5 +435,100 @@ describe('customer account routes', () => {
     const last = await call(`/api/customer/account/identifiers/${phoneId}`, { method: 'DELETE', cookie: me.cookie });
     expect(last.status).toBe(409);
     expect(last.body.error.code).toBe('last_identifier');
+  });
+  // --- uniform verify errors (no oracle for account / ownership existence) ----------------------------------------
+
+  const expireCodes = (identifier: string, purpose: 'reset' | 'verify') => {
+    const id = normalizeIdentifier(identifier, 'VN')!;
+    return t.db
+      .updateTable('auth_customer_otps')
+      .set({ expires_at: new Date(Date.now() - 1000) })
+      .where('kind', '=', id.kind)
+      .where('value', '=', id.value)
+      .where('purpose', '=', purpose)
+      .execute();
+  };
+  const shape = (r: { status: number; body: any }) => ({ status: r.status, body: r.body });
+
+  it('reset confirm: expired code and exhausted attempts answer exactly like an unknown identifier', async () => {
+    const me = await signedIn('uniform-reset@x.com');
+    await call('/api/customer/account/password', { method: 'POST', cookie: me.cookie, body: { newPassword: NEW_PW } });
+    const confirm = (identifier: string, code = '123456') =>
+      call('/api/customer/auth/password-reset/confirm', { method: 'POST', body: { identifier, code, newPassword: 'reset password one' } });
+
+    await call('/api/customer/auth/password-reset', { method: 'POST', body: { identifier: 'uniform-reset@x.com' } });
+    await waitForOtp(t.db, 'uniform-reset@x.com', 'VN', 3000, 'reset');
+    await expireCodes('uniform-reset@x.com', 'reset');
+    const expired = await confirm('uniform-reset@x.com');
+    const unknown = await confirm('uniform-nobody@x.com');
+    expect(shape(expired)).toEqual(shape(unknown));
+    expect(expired.body.error.code).toBe('invalid_code');
+
+    const me2 = await signedIn('uniform-reset2@x.com');
+    await call('/api/customer/account/password', { method: 'POST', cookie: me2.cookie, body: { newPassword: NEW_PW } });
+    await call('/api/customer/auth/password-reset', { method: 'POST', body: { identifier: 'uniform-reset2@x.com' } });
+    await waitForOtp(t.db, 'uniform-reset2@x.com', 'VN', 3000, 'reset');
+    const known: unknown[] = [];
+    const none: unknown[] = [];
+    for (let i = 0; i < 5; i++) known.push(shape(await confirm('uniform-reset2@x.com', '000000')));
+    known.push(shape(await confirm('uniform-reset2@x.com'))); // right code, attempts used up
+    for (let i = 0; i < 5; i++) none.push(shape(await confirm('uniform-nobody@x.com', '000000')));
+    none.push(shape(await confirm('uniform-nobody@x.com')));
+    expect(known).toEqual(none);
+
+    // The real reason is audited (customer.otp_failed), never customer.login_failed.
+    const failed = await t.db.selectFrom('auth_audit_events').select(['type', 'meta']).where('type', 'in', ['customer.otp_failed', 'customer.login_failed']).execute();
+    expect(failed.some((e) => e.type === 'customer.otp_failed' && (e.meta as any).purpose === 'reset' && (e.meta as any).reason === 'expired')).toBe(true);
+    expect(failed.some((e) => e.type === 'customer.login_failed' && (e.meta as any).purpose === 'reset')).toBe(false);
+  });
+
+  it('identifier verify: expired code and exhausted attempts answer exactly like an identifier owned by another customer', async () => {
+    await signedIn('uniform-owner@x.com');
+    const me = await signedIn('uniform-adder@x.com');
+    const verify = (identifier: string, code = '123456') =>
+      call('/api/customer/account/identifiers/verify', { method: 'POST', cookie: me.cookie, body: { identifier, code } });
+    const add = (identifier: string) => call('/api/customer/account/identifiers', { method: 'POST', cookie: me.cookie, body: { identifier } });
+
+    await add('uniform-owner@x.com');
+    await add('uniform-free@x.com');
+    await waitForOtp(t.db, 'uniform-free@x.com', 'VN', 3000, 'verify');
+    await expireCodes('uniform-free@x.com', 'verify');
+    const expired = await verify('uniform-free@x.com');
+    const owned = await verify('uniform-owner@x.com');
+    expect(shape(expired)).toEqual(shape(owned));
+    expect(expired.body.error.code).toBe('invalid_code');
+
+    await add('uniform-free2@x.com');
+    await waitForOtp(t.db, 'uniform-free2@x.com', 'VN', 3000, 'verify');
+    const free: unknown[] = [];
+    const taken: unknown[] = [];
+    for (let i = 0; i < 5; i++) free.push(shape(await verify('uniform-free2@x.com', '000000')));
+    free.push(shape(await verify('uniform-free2@x.com')));
+    for (let i = 0; i < 5; i++) taken.push(shape(await verify('uniform-owner@x.com', '000000')));
+    taken.push(shape(await verify('uniform-owner@x.com')));
+    expect(free).toEqual(taken);
+    const failed = await t.db.selectFrom('auth_audit_events').select(['type', 'meta']).where('type', '=', 'customer.login_failed').execute();
+    expect(failed.some((e) => (e.meta as any).purpose === 'verify')).toBe(false);
+  });
+
+  it('reset confirm re-validates the new password against all of the customer\'s identifiers', async () => {
+    const me = await signedIn('0912000003');
+    await call('/api/customer/account/password', { method: 'POST', cookie: me.cookie, body: { newPassword: NEW_PW } });
+    await call('/api/customer/account/identifiers', { method: 'POST', cookie: me.cookie, body: { identifier: 'revalidate@x.com' } });
+    await waitForOtp(t.db, 'revalidate@x.com', 'VN', 3000, 'verify');
+    expect((await call('/api/customer/account/identifiers/verify', {
+      method: 'POST', cookie: me.cookie, body: { identifier: 'revalidate@x.com', code: '123456' },
+    })).status).toBe(200);
+
+    await call('/api/customer/auth/password-reset', { method: 'POST', body: { identifier: 'revalidate@x.com' } });
+    await waitForOtp(t.db, 'revalidate@x.com', 'VN', 3000, 'reset');
+    // Equal to the customer's phone number, which the reset request did not name.
+    const res = await call('/api/customer/auth/password-reset/confirm', {
+      method: 'POST', body: { identifier: 'revalidate@x.com', code: '123456', newPassword: '+84912000003' },
+    });
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe('weak_password');
+    expect(await customers().passwordHashOf(me.id)).not.toBeNull();
+    expect((await customerLogin(t, 'revalidate@x.com', { password: NEW_PW })).sessionCookie).toBeTruthy();
   });
 });
