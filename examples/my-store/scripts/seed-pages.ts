@@ -301,7 +301,7 @@ async function main() {
       kind: 'detail',
       detailApiId: 'product',
       title: 'Product detail',
-      seo: { title: 'Product - my-store' },
+      seo: { title: '{name} - my-store' },
       content: content(
         item('ProductTabs'),
         item('SectionHead', { heading: 'You may also like', linkLabel: 'All products →', slot: [item('ProductStrip')] }),
@@ -309,7 +309,7 @@ async function main() {
       translations: {
         'vi-VN': {
           title: 'Chi tiết sản phẩm',
-          seo: { title: 'Sản phẩm - my-store' },
+          seo: { title: '{name} - my-store' },
           content: content(
             item('ProductTabs', viTabs),
             item('SectionHead', { heading: 'Có thể bạn cũng thích', linkLabel: 'Tất cả sản phẩm →', slot: [item('ProductStrip')] }),

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- **Slug fields without a pattern now hold the entry id and are read-only.** A `slug` field with no `pattern` (and no
+  legacy `from`) stores the entry's `documentId`; writing any other value returns 422 `slug_readonly`, and create or
+  import scripts that sent their own slugs for such fields are refused. To keep editable slugs, add a `pattern` to the
+  field (e.g. `pattern: '{name}'`); editors can then type a custom value or use "Regenerate". Existing stored slugs are
+  not rewritten, and saving other fields still works.
+
 ### Added
 
 - **Collection lists, slug patterns and entry detail pages** (spec 2026-11-27). A `CollectionList` element puts a
