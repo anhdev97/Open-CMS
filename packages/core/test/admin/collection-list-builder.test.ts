@@ -188,7 +188,9 @@ describe('"List with heading" template', () => {
     it('picks the title-like and text fields of the type', () => {
       expect(listPlaceholderFields(question)).toEqual({ title: 'title', text: { path: 'answer', prop: 'text' } });
       expect(listPlaceholderFields(product)).toEqual({ title: 'name', text: null });
-      expect(listPlaceholderFields({ fields: [fld('heading', 'text'), fld('body', 'richText')] })).toEqual({ title: 'heading', text: { path: 'body', prop: 'html' } });
+      // No longText or other text: the first other text-like field (slug, email); a richText is never used.
+      expect(listPlaceholderFields({ fields: [fld('name', 'text'), fld('body', 'richText'), fld('slug', 'slug')] })).toEqual({ title: 'name', text: { path: 'slug', prop: 'text' } });
+      expect(listPlaceholderFields({ fields: [fld('heading', 'text'), fld('body', 'richText')] })).toEqual({ title: 'heading', text: null });
     });
 
     it.each(['en-US', 'vi-VN', 'fr-FR', 'id-ID'])('%s: picking a type binds the placeholder Heading and Text; the outer heading stays', (locale) => {

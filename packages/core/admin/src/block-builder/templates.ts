@@ -349,13 +349,17 @@ const LIST_ITEM_TEXTS = new Set(Object.values(COPY).map((c) => c.list.itemText))
 const TITLE_NAMES = ['title', 'name', 'question', 'heading', 'label'];
 const TEXT_NAMES = ['summary', 'description', 'excerpt', 'answer', 'intro', 'body'];
 
+/** Field kinds a Text `text` binding accepts (spec: text props ← text, longText, slug, email). */
+const TEXT_LIKE = ['text', 'longText', 'slug', 'email'];
+
 /**
  * Entry fields of `def` for the template's item placeholders: the first title-like text field (`title`, `name`,
- * `question`, … first) and the first other text (a `summary`/`description`/`answer`/… longText or text first, then
- * any longText, then any other text; a richText binds `Text.html`).
+ * `question`, … first) and the first other text: a `summary`/`description`/`answer`/… longText or text first, then any
+ * longText, then the first other text-like field (text, slug, email). None: the placeholder stays (a richText is not
+ * used: an empty one would hide the item text).
  */
 export function listPlaceholderFields(def: Pick<ContentTypeDefinition, 'fields'>): {
-  title: string | null; text: { path: string; prop: 'text' | 'html' } | null;
+  title: string | null; text: { path: string; prop: 'text' } | null;
 } {
   const fields = def.fields;
   const texts = fields.filter((f) => f.kind === 'text');
@@ -363,12 +367,8 @@ export function listPlaceholderFields(def: Pick<ContentTypeDefinition, 'fields'>
   const rest = fields.filter((f) => f !== title);
   const plain = rest.filter((f) => f.kind === 'longText' || f.kind === 'text');
   const named = TEXT_NAMES.map((n) => plain.find((f) => f.name === n)).find(Boolean);
-  const long = named ?? plain.find((f) => f.kind === 'longText') ?? plain[0];
-  const rich = rest.find((f) => f.kind === 'richText');
-  return {
-    title: title?.name ?? null,
-    text: long ? { path: long.name, prop: 'text' } : rich ? { path: rich.name, prop: 'html' } : null,
-  };
+  const pick = named ?? plain.find((f) => f.kind === 'longText') ?? rest.find((f) => TEXT_LIKE.includes(f.kind));
+  return { title: title?.name ?? null, text: pick ? { path: pick.name, prop: 'text' } : null };
 }
 
 const constOf = (b: unknown): string | null =>
