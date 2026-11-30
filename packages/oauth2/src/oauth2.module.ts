@@ -23,6 +23,8 @@ import { OidcIdentityProvider } from './idp/oidc.identity-provider';
 import { InteractionController } from './interaction/interaction.controller';
 import { InteractionService } from './interaction/interaction.service';
 import { ProviderService } from './provider/provider.service';
+import { OtpService } from './otp/otp.service';
+import { OTP_OPTIONS, ConsoleOtpSender, RandomOtpGenerator, type OtpOptions } from './otp/otp.types';
 import { PasswordService } from './security/password';
 import { InMemoryRateLimiter } from './security/rate-limiter';
 import { ConfigAuthSettingsProvider } from './settings/settings.provider';
@@ -49,6 +51,11 @@ export interface OAuth2ModuleOptions {
   coreReady?: InjectionToken;
   /** Customer sign-up / sign-in lifecycle hooks (see `defineAuthHooks`). Default none. */
   authHooks?: AuthHooks[];
+  /**
+   * OTP generator and senders. Default: `RandomOtpGenerator`, and outside production a `ConsoleOtpSender` per channel;
+   * in production there is no default sender.
+   */
+  otp?: OtpOptions;
 }
 
 @Global()
@@ -86,6 +93,17 @@ export class OAuth2Module {
         { provide: AUTH_HOOKS, useValue: opts.authHooks ?? [] },
         AuthHookRunner,
         CustomerService,
+        {
+          provide: OTP_OPTIONS,
+          useFactory: (): OtpOptions => {
+            const production = (opts.env ?? process.env).NODE_ENV === 'production';
+            return {
+              generator: opts.otp?.generator ?? new RandomOtpGenerator(),
+              senders: opts.otp?.senders ?? (production ? {} : { sms: new ConsoleOtpSender(), email: new ConsoleOtpSender() }),
+            };
+          },
+        },
+        OtpService,
         UserService,
         GroupsService,
         { provide: GRANT_REVOKER, useExisting: ProviderService },
@@ -123,6 +141,8 @@ export class OAuth2Module {
         AuditService,
         UserService,
         CustomerService,
+        OtpService,
+        OTP_OPTIONS,
         AuthHookRunner,
         AUTH_HOOKS,
         GroupsService,

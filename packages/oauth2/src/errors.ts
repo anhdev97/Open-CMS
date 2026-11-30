@@ -7,7 +7,8 @@ export type AuthErrorCode =
   | 'account_disabled' | 'forbidden' | 'origin_mismatch' | 'validation_failed' | 'weak_password'
   | 'not_found' | 'email_taken' | 'last_super_admin' | 'rate_limited'
   | 'idp_account_not_found' | 'idp_email_unverified' | 'login_expired' | 'invalid_state'
-  | 'system_group' | 'group_key_taken' | 'identifier_taken' | 'last_identifier';
+  | 'system_group' | 'group_key_taken' | 'identifier_taken' | 'last_identifier'
+  | 'invalid_code' | 'code_expired';
 
 export class AuthError extends Error {
   retryAfterSec?: number;

@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 
-export type KeyPurpose = 'token' | 'key' | 'cookie' | 'client-secret';
+export type KeyPurpose = 'token' | 'key' | 'cookie' | 'client-secret' | 'otp';
 
 export function deriveKey(secret: Buffer, purpose: KeyPurpose): Buffer {
   return Buffer.from(hkdfSync('sha256', secret, Buffer.alloc(0), `opencloudcms/${purpose}`, 32));
