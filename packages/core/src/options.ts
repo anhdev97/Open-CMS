@@ -50,6 +50,13 @@ export interface EntryHooks {
   /** Throw to refuse deleting. Runs inside the delete transaction (`ctx.db` is that transaction). */
   beforeDelete?(documentId: string, ctx: HookContext): unknown;
   afterDelete?(documentId: string, ctx: HookContext): unknown;
+  /**
+   * Throw to refuse a review-workflow `submit`, `withdraw` or `reject`. Runs before the transition (outside its
+   * transaction). `approve` is a publish and runs the publish hooks instead.
+   */
+  beforeTransition?(documentId: string, action: 'submit' | 'withdraw' | 'reject', ctx: HookContext): unknown;
+  /** Runs after the transition is committed. A throw propagates to the caller (the transition stays). */
+  afterTransition?(documentId: string, action: 'submit' | 'withdraw' | 'reject', ctx: HookContext): unknown;
 }
 
 export interface PublishedDocument {

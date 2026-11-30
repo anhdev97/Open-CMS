@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { defineContentType, f } from '@opencloudcms/schema';
 import { loginAs } from '../../../oauth2/test/support/login';
@@ -156,5 +157,118 @@ describe('entry hooks: actor, afterCreate, afterUpdate', () => {
     const r = await post('/api/admin/content/legacy', { title: 'x' });
     expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
     expect(r.body.data.title).toBe('x!');
+  });
+});
+
+const reviewDef = defineContentType({
+  id: 'ct_ehrevw',
+  apiId: 'reviewed',
+  displayName: 'Reviewed',
+  review: true,
+  fields: { title: f.text({ id: 'fld_ehrtit' }) },
+} as any);
+
+describe('entry hooks: workflow transitions', () => {
+  let t: CoreTestApp;
+  let cookie = '';
+  let adminId = '';
+  const log: string[] = [];
+  const actors: HookActor[] = [];
+  let refuse = false;
+
+  const call = async (p: string, init: RequestInit = {}) => {
+    const res = await fetch(`${t.baseUrl}${p}`, {
+      ...init,
+      headers: { cookie, origin: t.url, 'content-type': 'application/json', ...(init.headers as object) },
+    });
+    const text = await res.text();
+    return { status: res.status, body: text ? JSON.parse(text) : null };
+  };
+  const post = (p: string, body?: unknown) => call(p, { method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const wfState = async (id: string) =>
+    (await t.db.selectFrom('opencms_workflow' as any).select('state').where('document_id', '=', id).executeTakeFirst()) as { state: string } | undefined;
+
+  beforeAll(async () => {
+    t = await createCoreTestApp({
+      hooks: [
+        defineHooks('reviewed', {
+          beforeTransition: (id, action, ctx) => {
+            log.push(`before:${action}`);
+            actors.push(ctx.actor);
+            if (refuse) throw new ConflictException({ code: 'transition_refused', message: 'no' });
+          },
+          afterTransition: async (id, action, ctx) => {
+            const row = await ctx.db.selectFrom('opencms_workflow' as any).select('state').where('document_id', '=', id).executeTakeFirst();
+            log.push(`after:${action}:${(row as any)?.state}`);
+          },
+          beforePublish: () => {
+            log.push('beforePublish');
+          },
+          afterPublish: () => {
+            log.push('afterPublish');
+          },
+        }),
+      ],
+    });
+    const setup = await fetch(`${t.baseUrl}/api/auth/setup`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: t.url },
+      body: JSON.stringify({ email: 'admin@example.com', name: 'Admin', password: PW }),
+    });
+    expect(setup.status).toBeLessThan(300);
+    cookie = `oc_session=${(await loginAs(t, 'admin@example.com', PW)).sessionCookie}`;
+    adminId = (await call('/api/auth/me')).body.id;
+    const r = await post('/api/admin/content-types', { definition: reviewDef });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+  }, 120_000);
+  afterAll(async () => {
+    await t?.close();
+  });
+
+  const mk = async () => (await post('/api/admin/content/reviewed', { title: 't' })).body.data.documentId as string;
+
+  it('submit, withdraw, reject: before runs first, after sees the committed state; actor is the admin', async () => {
+    const id = await mk();
+    const p = `/api/admin/content/reviewed/${id}`;
+    log.length = 0;
+    actors.length = 0;
+    expect((await post(`${p}/submit`)).status).toBe(200);
+    expect(log).toEqual(['before:submit', 'after:submit:in_review']);
+    expect((await post(`${p}/withdraw`)).status).toBe(200);
+    expect((await post(`${p}/submit`)).status).toBe(200);
+    expect((await post(`${p}/reject`, { note: 'nope' })).status).toBe(200);
+    expect(log).toEqual([
+      'before:submit', 'after:submit:in_review',
+      'before:withdraw', 'after:withdraw:draft',
+      'before:submit', 'after:submit:in_review',
+      'before:reject', 'after:reject:draft',
+    ]);
+    expect(actors.every((a) => a.kind === 'admin' && a.id === adminId)).toBe(true);
+  });
+
+  it('beforeTransition throwing refuses: error status, state unchanged, no after hook', async () => {
+    const id = await mk();
+    log.length = 0;
+    refuse = true;
+    try {
+      const r = await post(`/api/admin/content/reviewed/${id}/submit`);
+      expect(r.status).toBe(409);
+      expect(r.body.error.code).toBe('transition_refused');
+    } finally {
+      refuse = false;
+    }
+    expect(log).toEqual(['before:submit']);
+    expect(await wfState(id)).toBeUndefined();
+    expect((await post(`/api/admin/content/reviewed/${id}/submit`)).status).toBe(200);
+  });
+
+  it('approve runs the publish hooks, not the transition hooks', async () => {
+    const id = await mk();
+    const p = `/api/admin/content/reviewed/${id}`;
+    expect((await post(`${p}/submit`)).status).toBe(200);
+    log.length = 0;
+    const r = await post(`${p}/approve`);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(log).toEqual(['beforePublish', 'afterPublish']);
   });
 });

@@ -442,6 +442,25 @@ export default defineHooks('product', {
 });
 ```
 
+All `EntryHooks` members (each is optional, receives a `ctx`):
+
+| Hook | When |
+| --- | --- |
+| `beforeCreate(data, ctx)` / `beforeUpdate(data, ctx)` | Before the write; may return modified data |
+| `afterCreate(entry, ctx)` / `afterUpdate(entry, ctx)` | After the write is committed, with the stored draft |
+| `beforePublish(doc, ctx)` / `afterPublish(doc, ctx)` | Around publishing (and review approval) |
+| `inPublishTransaction(documentId, ctx)` | Inside the publish transaction; `ctx.db` is that transaction |
+| `beforeUnpublish(documentId, ctx)` / `afterUnpublish(documentId, ctx)` | Around unpublishing |
+| `beforeDelete(documentId, ctx)` / `afterDelete(documentId, ctx)` | Around deleting |
+| `beforeTransition(documentId, action, ctx)` / `afterTransition(documentId, action, ctx)` | Around review `submit`, `withdraw`, `reject` (`approve` runs the publish hooks) |
+
+`ctx.actor` says who caused the change: `{ kind: 'admin', id }`, `{ kind: 'customer', id }` or `{ kind: 'system' }`
+(code calling the service without a user).
+
+Error semantics: a `before*` hook that throws aborts the operation and nothing is written (the thrown error becomes
+the response, so throw an HTTP exception such as `ConflictException` to choose the status). An `after*` hook that
+throws propagates as the request error even though the change is already committed.
+
 ## Roadmap
 
 - v0.2: markets/sites/currencies as first-class entities, RBAC scoped by market + locale, webhooks, ~~asset upload with storage adapters (local/S3/GCS via `@opencloudcms/assets`)~~ (done)

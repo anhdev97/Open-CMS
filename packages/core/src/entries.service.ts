@@ -352,7 +352,10 @@ export class EntriesService {
   async transition(apiId: string, documentId: string, action: 'submit' | 'withdraw' | 'reject', user: Pick<RequestUser, 'id' | 'permissions'>, note?: unknown) {
     const def = this.registry.get(apiId);
     this.assertNotPrivate(def);
+    const ctx = this.ctx(apiId, this.options.config.defaultLocale, adminActor(user));
+    for (const h of this.registry.hooksFor(apiId)) await h.beforeTransition?.(documentId, action, ctx);
     await this.workflow.transition(def, documentId, action, user, note);
+    for (const h of this.registry.hooksFor(apiId)) await h.afterTransition?.(documentId, action, ctx);
     return this.get(apiId, documentId, 'draft');
   }
 
