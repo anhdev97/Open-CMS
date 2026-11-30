@@ -646,6 +646,46 @@ describe('printEjectedBlockTsx: CollectionList', () => {
   });
 });
 
+describe('printEjectedBlockTsx: block-level binding without urlPattern (no list)', () => {
+  const detailPaths = { product: { path: '/products/{slug}', slugField: 'slug' } };
+  const plainSingle: ComposedBlockSpec = { ...singleSpec, binding: { apiId: 'product', mode: 'single' } };
+
+  it('single: same fields and detailLinks; entryUrl uses the detail path, no link without it', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const e = entry('a', { slug: 'ao-thun' });
+    const { composed, ejected } = same(plainSingle, [
+      { entry: e, _detailPaths: detailPaths },
+      { entry: e },
+      { entry: entry('b', { slug: 'Not A Slug' }), _detailPaths: detailPaths },
+      { entry: e, _detailPaths: detailPaths, _locale: 'vi-VN' },
+      { _editor: true },
+    ]);
+    expect(ejected.fields).toEqual(composed.fields);
+    expect(ejected.detailLinks).toEqual(composed.detailLinks);
+    expect(ejected.detailLinks).toEqual(['product']);
+    expect(html(ejected, { entry: e, _detailPaths: detailPaths })).toContain('href="/products/ao-thun"');
+  });
+
+  it('collection: same detailLinks and html with and without detail paths', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const entries = [entry('a', { slug: 'first' }), entry('b', { slug: 'second' })];
+    const linked: ComposedBlockSpec = {
+      ...collectionSpec,
+      tree: { el: 'Card', bind: { href: { from: 'entryUrl' } }, props: { ariaLabel: 'Open' }, children: [{ el: 'Heading', bind: { text: { from: 'entry', path: 'name' } } }] },
+    };
+    const { composed, ejected } = same(linked, [
+      { entries, _detailPaths: detailPaths },
+      { entries },
+      { entries: [], _detailPaths: detailPaths },
+    ]);
+    expect(ejected.detailLinks).toEqual(composed.detailLinks);
+    expect(ejected.detailLinks).toEqual(['product']);
+    const out = html(ejected, { entries, _detailPaths: detailPaths });
+    expect(out).toContain('href="/products/first"');
+    expect(out).toContain('href="/products/second"');
+  });
+});
+
 describe('printEjectedBlockTsx: tooltip with a hidden child', () => {
   const spec = (children: ComposedNode[]): ComposedBlockSpec => ({
     ...unboundSpec,

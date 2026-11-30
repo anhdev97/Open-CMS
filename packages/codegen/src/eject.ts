@@ -12,7 +12,9 @@ import {
   COLLECTION_LIST_DEFAULT_LIMIT,
   COLLECTION_LIST_MAX_LIMIT,
   collectionListsOf,
+  composedDetailLinks,
   composedKind,
+  LIST_LAYOUT_SUFFIX,
   overlayDefaultName,
   validateNodeStyle,
   type BindSource,
@@ -35,9 +37,6 @@ const has = (o: object | undefined, k: string) => !!o && Object.prototype.hasOwn
 const layoutValue = (l: NonNullable<ComposedBlockSpec['binding']>['layout']) =>
   l?.kind === 'list' ? 'list' : l?.kind === 'carousel' ? `carousel-${l.columns ?? 3}` : `grid-${l?.columns ?? 3}`;
 
-/** Same as `LIST_LAYOUT_SUFFIX` of `@opencloudcms/core/blocks`: the editor layout field of a CollectionList is `<key>__layout`. */
-const LIST_LAYOUT_SUFFIX = '__layout';
-
 /** Options of the editor layout select, as `layoutOptions` of `defineComposedBlock` (carousel values only for a carousel). */
 const layoutOptions = (l: NonNullable<ComposedBlockSpec['binding']>['layout']) => [
   { value: 'list', label: L('List', 'Danh sách', 'Liste', 'Daftar') },
@@ -51,22 +50,6 @@ const layoutOptions = (l: NonNullable<ComposedBlockSpec['binding']>['layout']) =
 const prefixed = (key: string, label: LocalizedText): LocalizedText =>
   Object.fromEntries(Object.entries(label).map(([l, t]) => [l, `${key} · ${t}`])) as LocalizedText;
 
-/** Same as `detailLinksOf` of `defineComposedBlock`: apiIds whose detail path an `entryUrl` uses. */
-function detailLinksOf(spec: ComposedBlockSpec): string[] {
-  const out = new Set<string>();
-  const walk = (n: ComposedNode, list: CollectionListProps | undefined) => {
-    const inList = n.el === 'CollectionList' ? (n.props as unknown as CollectionListProps) : list;
-    for (const s of Object.values(n.bind ?? {})) {
-      if (s.from !== 'entryUrl') continue;
-      if (list) {
-        if (!list.urlPattern && list.apiId) out.add(list.apiId);
-      } else if (spec.binding && !spec.binding.urlPattern) out.add(spec.binding.apiId);
-    }
-    for (const c of n.children ?? []) walk(c, inList);
-  };
-  walk(spec.tree, undefined);
-  return [...out];
-}
 
 /** Nodes of the elements `els`, in tree order (depth first). */
 function nodesOf(n: ComposedNode, els: readonly string[], out: ComposedNode[] = []): ComposedNode[] {
@@ -700,7 +683,7 @@ export function printEjectedBlockTsx(spec: ComposedBlockSpec): string {
   ];
 
   const assetPaths = [...imageEntryPaths(spec.tree)];
-  const detailLinks = detailLinksOf(spec);
+  const detailLinks = composedDetailLinks(spec);
   const def = [
     '  name,',
     '  label,',
