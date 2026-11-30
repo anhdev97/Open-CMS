@@ -84,7 +84,7 @@ export function EditorHeader() {
         <ArrowLeftIcon aria-hidden="true" />
         {t(m.kind === 'base' ? 'pageEditor.backBases' : 'pageEditor.back')}
       </Button>
-      <div className="flex min-w-0 flex-1 items-baseline gap-2">
+      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1">
         <h1 className="truncate text-sm font-semibold">{title || t('content.untitled')}</h1>
         {m.kind === 'base' ? (
           <span className="shrink-0 rounded-md border border-border px-1.5 py-0.5 text-xs text-muted-foreground">{t('pageEditor.base.badge')}</span>
@@ -97,15 +97,17 @@ export function EditorHeader() {
           <span className="truncate font-mono text-xs text-muted-foreground">{path}</span>
         )}
         {m.kind === 'page' && hidden && (
-          <span role="status" className="inline-flex min-w-0 items-center gap-1 self-center text-xs text-warning">
-            <TriangleAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="truncate">{t('pageEditor.hidesDetail', { pattern: hidden.pattern, value: hidden.value })}</span>
+          // Wraps (never truncated): the full warning stays readable in a narrow header; `title` repeats it.
+          <span role="status" title={t('pageEditor.hidesDetail', { pattern: hidden.pattern, value: hidden.value })} className="inline-flex min-w-0 basis-full items-start gap-1 text-xs text-warning sm:basis-auto">
+            <TriangleAlertIcon aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+            <span className="min-w-0 whitespace-normal break-words">{t('pageEditor.hidesDetail', { pattern: hidden.pattern, value: hidden.value })}</span>
           </span>
         )}
         {m.kind === 'page' && isShadowedPath(path, m.shadowedPaths) && (
-          <span role="status" className="inline-flex min-w-0 items-center gap-1 self-center text-xs text-warning">
-            <TriangleAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="truncate">{t('pageEditor.shadowed', { path: path ?? '' })}</span>
+          // Wraps (never truncated): the full warning stays readable in a narrow header; `title` repeats it.
+          <span role="status" title={t('pageEditor.shadowed', { path: path ?? '' })} className="inline-flex min-w-0 basis-full items-start gap-1 text-xs text-warning sm:basis-auto">
+            <TriangleAlertIcon aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+            <span className="min-w-0 whitespace-normal break-words">{t('pageEditor.shadowed', { path: path ?? '' })}</span>
           </span>
         )}
       </div>
