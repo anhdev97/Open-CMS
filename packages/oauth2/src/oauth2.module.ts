@@ -1,4 +1,4 @@
-import { Global, Module, type DynamicModule, type InjectionToken } from '@nestjs/common';
+import { Global, Module, RequestMethod, type DynamicModule, type InjectionToken, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { AuditService } from './audit/audit.service';
@@ -6,6 +6,9 @@ import { AuthController } from './bff/auth.controller';
 import { OidcClient, STOREFRONT_OIDC_CLIENT } from './bff/oidc-client';
 import { ADMIN_SESSION_TABLE, CUSTOMER_SESSION_TABLE, SessionStore } from './bff/session.store';
 import { CustomerAccountController, CustomerPasswordResetController } from './customers/account.controller';
+import { CorsOriginsController } from './cors/cors-origins.controller';
+import { CorsOriginsService } from './cors/cors-origins.service';
+import { CustomerCorsMiddleware } from './cors/customer-cors.middleware';
 import { CustomerAuthController } from './customers/customer-auth.controller';
 import { CustomersAdminController } from './customers/customers-admin.controller';
 import { CustomerSessionsRevoker } from './customers/customer-sessions.revoker';
@@ -69,9 +72,21 @@ export interface OAuth2ModuleOptions {
   otp?: OtpOptions;
 }
 
+/** Paths whose CORS is the customer scope of the admin-managed origins (spec goal 14). */
+export const CUSTOMER_CORS_ROUTES = [
+  { path: 'oauth2/token', method: RequestMethod.ALL },
+  { path: 'oauth2/token/revocation', method: RequestMethod.ALL },
+  { path: 'oauth2/me', method: RequestMethod.ALL },
+  { path: 'api/customer/*path', method: RequestMethod.ALL },
+];
+
 @Global()
 @Module({})
-export class OAuth2Module {
+export class OAuth2Module implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(CustomerCorsMiddleware).forRoutes(...CUSTOMER_CORS_ROUTES);
+  }
+
   static forRoot(opts: OAuth2ModuleOptions): DynamicModule {
     return {
       module: OAuth2Module,
@@ -80,6 +95,7 @@ export class OAuth2Module {
         SetupController, InteractionController, CustomerInteractionController, IdpController, AuthController, UsersController, PasswordController,
         GroupsController, PermissionsController, CustomerAuthSettingsController, CustomerAuthMethodsController,
         CustomerAuthController, CustomerAccountController, CustomerPasswordResetController, CustomersAdminController,
+        CorsOriginsController,
       ],
       providers: [
         { provide: OAUTH2_DB, useExisting: opts.dbToken },
@@ -130,6 +146,7 @@ export class OAuth2Module {
         },
         ProviderService,
         InteractionService,
+        CorsOriginsService,
         // Admin BFF client and sessions keep their class tokens; the site's customer BFF has its own.
         { provide: OidcClient, useFactory: (cfg: OAuth2Config) => new OidcClient(cfg), inject: [OAUTH2_CONFIG] },
         {
@@ -185,6 +202,7 @@ export class OAuth2Module {
         BootstrapService,
         ProviderService,
         InteractionService,
+        CorsOriginsService,
         // Admin BFF client and sessions keep their class tokens; the site's customer BFF has its own.
         { provide: OidcClient, useFactory: (cfg: OAuth2Config) => new OidcClient(cfg), inject: [OAUTH2_CONFIG] },
         {

@@ -7,7 +7,7 @@ import { HttpAdapterHost } from '@nestjs/core';
 import type { Kysely } from 'kysely';
 import { createDb, migrateUp, pendingMigrations } from '@opencloudcms/db';
 import { AssetsModule, PublicAssetsController } from '@opencloudcms/assets';
-import { OAuth2Module, type CoreReady } from '@opencloudcms/oauth2';
+import { CustomerCorsMiddleware, OAuth2Module, type CoreReady } from '@opencloudcms/oauth2';
 import { resolveConfig } from '@opencloudcms/schema';
 import { ContentCorsMiddleware } from './http/content-cors.middleware';
 import { JsonBodyParserMiddleware } from './http/body-parser.middleware';
@@ -126,6 +126,8 @@ export class OpenCloudCmsModule implements NestModule, OnModuleInit, BeforeAppli
   configure(consumer: MiddlewareConsumer): void {
     consumer.apply(JsonBodyParserMiddleware).forRoutes({ path: '*path', method: RequestMethod.ALL });
     consumer.apply(ContentCorsMiddleware).forRoutes({ path: 'api/content/*path', method: RequestMethod.ALL });
+    // Project customer routes (`@CustomerAuth()`): the customer scope of the admin-managed origins, as /api/customer.
+    consumer.apply(CustomerCorsMiddleware).forRoutes({ path: 'api/store/*path', method: RequestMethod.ALL });
   }
 
   /** Refuses to start on a database that is behind the code (unless autoMigrate). */

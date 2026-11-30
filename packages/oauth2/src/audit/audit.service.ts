@@ -11,6 +11,7 @@ export type AuditType =
   | 'customer.otp_failed' | 'customer.update' | 'customer_auth.settings_update'
   | 'customer.otp_sent' | 'customer.signup' | 'customer.login_succeeded' | 'customer.login_failed' | 'customer.logout'
   | 'customer.password_set' | 'customer.password_changed' | 'customer.password_reset'
+  | 'cors.create' | 'cors.update' | 'cors.delete'
   // Review workflow events, recorded by @opencloudcms/core (spec B §5).
   | 'content.submit' | 'content.withdraw' | 'content.reject' | 'content.publish' | 'content.approve';
 

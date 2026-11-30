@@ -49,3 +49,11 @@ export type { IdentifierKind } from './customers/identifier';
 export * from './otp/otp.types';
 export { OtpService } from './otp/otp.service';
 export { assertOtpProductionReady } from './otp/otp-guard';
+export {
+  CorsOriginsService, normalizeOrigin, CORS_CACHE_MS,
+  type CorsOrigin, type CorsOriginInput, type CorsOriginPatch, type CorsScope,
+} from './cors/cors-origins.service';
+export { CorsOriginsController } from './cors/cors-origins.controller';
+export {
+  customerCorsMiddleware, CustomerCorsMiddleware, CUSTOMER_CORS_METHODS, CORS_ALLOWED_HEADERS,
+} from './cors/customer-cors.middleware';

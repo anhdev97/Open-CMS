@@ -13,6 +13,7 @@ import type { CustomerRequest } from '../guard/customer-authenticator';
 import { Public } from '../guard/public.decorator';
 import { OtpRejectedError, OtpService } from '../otp/otp.service';
 import type { OtpPurpose } from '../otp/otp.types';
+import { CorsOriginsService } from '../cors/cors-origins.service';
 import { assertSameOrigin } from '../security/origin';
 import { PasswordService } from '../security/password';
 import type { RateLimiter } from '../security/rate-limiter';
@@ -244,8 +245,9 @@ export class CustomerAccountController {
  *
  * Enumeration safety: for an enabled kind the request answers `202` after the same lookup for every identifier;
  * unknown, unverified, password-less and disabled accounts get no code (nothing stored or sent), so confirm then
- * fails `401 invalid_code` exactly like a wrong code. A browser call must come from the site's own Origin; a call
- * without an Origin header (a mobile app) is accepted — no ambient credential is used here.
+ * fails `401 invalid_code` exactly like a wrong code. A browser call must come from the site's own Origin or an
+ * admin-managed origin allowed with customer scope; a call without an Origin header (a mobile app) is accepted — no
+ * ambient credential is used here.
  */
 @Public()
 @Controller('api/customer/auth/password-reset')
@@ -261,6 +263,7 @@ export class CustomerPasswordResetController {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(RATE_LIMITER) private readonly limiter: RateLimiter,
     @Inject(CustomerSessionsRevoker) private readonly revoker: CustomerSessionsRevoker,
+    @Inject(CorsOriginsService) private readonly cors: CorsOriginsService,
   ) {}
 
   @Post()
@@ -270,7 +273,7 @@ export class CustomerPasswordResetController {
     @Res({ passthrough: true }) res: Response,
     @Body() body: unknown,
   ): Promise<{ resendAfterSec: number }> {
-    this.begin(req, res);
+    await this.begin(req, res);
     const id = identify(parseBody(resetSchema, body).identifier, this.cfg.storefront.phoneRegion);
     // Reveals configuration (kind / password off), never accounts.
     await this.settings.assertAllowed(id.kind, 'password');
@@ -288,7 +291,7 @@ export class CustomerPasswordResetController {
   @Post('confirm')
   @HttpCode(204)
   async confirm(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Body() body: unknown): Promise<void> {
-    this.begin(req, res);
+    await this.begin(req, res);
     const parsed = parseBody(resetConfirmSchema, body);
     const id = identify(parsed.identifier, this.cfg.storefront.phoneRegion);
     await this.settings.assertAllowed(id.kind, 'password');
@@ -312,12 +315,18 @@ export class CustomerPasswordResetController {
     if (customer) await this.hooks.after('afterPasswordChange', customer, { db: this.db, ...ctx, reason: 'reset' });
   }
 
-  /** 404 while the storefront is off; no-store; a browser (Origin header present) must be the site itself. */
-  private begin(req: Request, res: Response): void {
+  /**
+   * 404 while the storefront is off; no-store; a browser (Origin header present) must be the site itself or an origin
+   * allowed with customer scope (spec goal 14).
+   */
+  private async begin(req: Request, res: Response): Promise<void> {
     if (!this.cfg.storefront.enabled) throw new AuthError('not_found', 404, 'Not found');
     res.setHeader('Cache-Control', 'no-store');
-    const origin = req.headers.origin;
-    if (origin !== undefined) assertSameOrigin(Array.isArray(origin) ? origin[0] : origin, this.cfg.publicUrl);
+    const raw = req.headers.origin;
+    if (raw === undefined) return;
+    const origin = Array.isArray(raw) ? raw[0] : raw;
+    if (origin && (await this.cors.allows(origin, 'customer'))) return;
+    assertSameOrigin(origin, this.cfg.publicUrl);
   }
 
   /** IP first; the identifier key is only created for an IP that is not limited (as customer sign-in). */
