@@ -6,7 +6,7 @@ import { safeHref } from './href';
 import type { ColorToken, SpacingToken } from '../types';
 import { RichTextHtml } from '../richtext-render';
 import {
-  ALIGN, BADGE_VARIANT, BUTTON_BASE, BUTTON_ICON_SIZE, BUTTON_SIZE, CLICKABLE, CLICKABLE_BUTTON, BUTTON_VARIANT, BUTTON_VARIANT_STYLED_BG, H, HEADING, IMAGE_ASPECT, OBJECT_FIT, RATIO, TEXT_COLOR, TEXT_SIZE, cn,
+  ALIGN, BADGE_VARIANT, BUTTON_BASE, BUTTON_ICON_SIZE, BUTTON_SIZE, CLICKABLE, CLICKABLE_BUTTON, BUTTON_VARIANT, BUTTON_VARIANT_STYLED_BG, H, HEADING, HEADING_BREAK_WORDS, IMAGE_ASPECT, OBJECT_FIT, RATIO, TEXT_COLOR, TEXT_SIZE, cn,
   type BadgeVariant, type ButtonSize, type ButtonVariant, type ImageAspect,
 } from './tokens';
 import { bpClasses, setsBackground, styleAttr, styleProps } from './style';
@@ -14,10 +14,14 @@ import { ICON_COMPONENTS, Icon } from './icon';
 
 type Styled = { style?: NodeStyle; /** Element id (scroll target, `aria-labelledby`). */ id?: string };
 
-export function Heading({ level, text, align, style, id }: Styled & { level: 1 | 2 | 3 | 4; text: string; align?: 'left' | 'center' | 'right' }) {
+export function Heading({ level, text, align, breakWords, style, id }: Styled & { level: 1 | 2 | 3 | 4; text: string; align?: 'left' | 'center' | 'right'; breakWords?: boolean }) {
   const lv = (HEADING[level] ? level : 2) as 1 | 2 | 3 | 4;
   const sp = styleProps(style, 'block');
-  return createElement(`h${lv}`, { id, className: cn(HEADING[lv], ALIGN[align as 'left'] ?? ALIGN.left, sp.className), style: styleAttr(sp) }, text);
+  return createElement(
+    `h${lv}`,
+    { id, className: cn(HEADING[lv], ALIGN[align as 'left'] ?? ALIGN.left, breakWords === true ? HEADING_BREAK_WORDS : undefined, sp.className), style: styleAttr(sp) },
+    text,
+  );
 }
 
 export function Text({ text, html, size, color, style, id }: Styled & { text?: string; html?: unknown; size?: 'sm' | 'base' | 'lg'; color?: ColorToken }) {

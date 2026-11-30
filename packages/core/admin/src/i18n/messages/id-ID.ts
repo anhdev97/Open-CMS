@@ -1099,6 +1099,7 @@ const idID: Messages = {
       gapY: 'Jarak baris',
       justify: 'Sebaran',
       wrap: 'Bungkus baris',
+      breakWords: 'Pecah kata panjang',
       fit: 'Penyesuaian',
       aspect: 'Rasio aspek',
       name: "Nama",

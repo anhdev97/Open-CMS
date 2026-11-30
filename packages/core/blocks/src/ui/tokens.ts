@@ -124,6 +124,8 @@ export const HEADING: Record<1 | 2 | 3 | 4, string> = {
   1: 'text-4xl font-bold tracking-tight', 2: 'text-3xl font-semibold tracking-tight',
   3: 'text-2xl font-semibold', 4: 'text-xl font-semibold',
 };
+/** Heading `breakWords`: long unbreakable words wrap instead of overflowing (opt-in, so existing headings keep their classes). */
+export const HEADING_BREAK_WORDS = 'break-words';
 
 // ---- Style system (`NodeStyle`): one literal class per property per breakpoint; values travel in `--ocms-*` variables.
 type BpClass = { base: string; md: string; lg: string };

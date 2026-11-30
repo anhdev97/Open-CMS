@@ -64,7 +64,11 @@ export default defineComposedBlock({
         el: 'Stack',
         props: { direction: 'vertical', gap: '4', align: 'stretch' },
         children: [
-          { el: 'Heading', props: { level: 1 }, bind: { text: { from: 'entry', path: 'name' } } },
+          {
+            el: 'Heading',
+            props: { level: 1, breakWords: true },
+            bind: { text: { from: 'entry', path: 'name' } },
+          },
           {
             el: 'Stack',
             props: { direction: 'horizontal', gap: '3', align: 'center', wrap: true },

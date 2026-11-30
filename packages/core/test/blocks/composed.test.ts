@@ -967,6 +967,19 @@ describe('examples/my-store storefront', () => {
     expect(out).toContain('role="tooltip"');
     expect(out).toMatch(/tabindex="0"[^>]*aria-describedby|aria-describedby="[^"]+"[^>]*tabindex="0"/);
     expect(out).toContain('Soft linen.');
+    // Long unbreakable names wrap at 375 px instead of overflowing.
+    expect(out).toMatch(/<h1 class="[^"]*\bbreak-words\b[^"]*">Linen shirt<\/h1>/);
+  });
+
+  it('Heading breakWords is opt-in: without it the classes are unchanged', () => {
+    const spec = (props: Record<string, unknown>): ComposedBlockSpec => ({
+      id: 'blk_headbrk1', name: 'HeadBreak', label: { 'en-US': 'H' }, category: 'content', version: 1, fields: {},
+      tree: { el: 'Heading', props, bind: { text: { from: 'const', value: 'T' } } },
+    });
+    expect(render(defineComposedBlock(spec({ level: 2 })), {})).toBe(render(defineComposedBlock(spec({ level: 2, breakWords: false })), {}));
+    expect(render(defineComposedBlock(spec({ level: 2 })), {})).not.toContain('break-words');
+    expect(render(defineComposedBlock(spec({ level: 2, breakWords: true })), {})).toContain('break-words');
+    expect(validateComposedSpec(spec({ breakWords: 'yes' })).map((i) => i.message)).toContain('breakWords must be a boolean');
   });
 
   it('ProductStrip: a carousel collection of clickable product cards linking to the product detail page', async () => {

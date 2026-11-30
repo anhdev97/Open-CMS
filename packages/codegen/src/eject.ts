@@ -449,7 +449,7 @@ function body(g: Gen, n: ComposedNode, indent: string): Out {
     }
     case 'Heading': {
       const idA = headingId(g, n) ?? idAttr(p);
-      const rest = [...tokens(p, ['align']), ...styleAttr(n)];
+      const rest = [...tokens(p, ['align']), ...(p.breakWords === true ? ['breakWords'] : []), ...styleAttr(n)];
       return jsx(element('ui.Heading', [...idA, attrLit('level', p.level ?? 2), textAttr('text', val(g, n, 'text')), ...rest], null, indent));
     }
     case 'Text': {

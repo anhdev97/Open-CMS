@@ -219,7 +219,7 @@ function renderNode(ctx: Ctx, n: ComposedNode, key?: number): ReactNode {
       );
     }
     case 'Heading':
-      return <Heading key={key} id={ctx.overlay?.heading === n ? ctx.overlay.labelId : id} level={tok<2>(p.level ?? 2)} text={h.text(val(ctx, n, 'text'))} align={tok<'left'>(p.align)} style={st} />;
+      return <Heading key={key} id={ctx.overlay?.heading === n ? ctx.overlay.labelId : id} level={tok<2>(p.level ?? 2)} text={h.text(val(ctx, n, 'text'))} align={tok<'left'>(p.align)} {...(p.breakWords === true ? { breakWords: true } : {})} style={st} />;
     case 'Text': {
       const html = val(ctx, n, 'html');
       return <Text key={key} id={id} text={h.text(val(ctx, n, 'text'))} html={html ?? undefined} size={tok<'base'>(p.size)} color={tok<ColorToken>(p.color)} style={st} />;

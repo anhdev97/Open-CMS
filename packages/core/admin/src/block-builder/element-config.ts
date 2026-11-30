@@ -70,7 +70,7 @@ export const ELEMENT_PROPS: Record<ComposedElement, readonly PropDef[]> = {
   Grid: [select('columns', [2, 3, 4, 5, 6]), spacing('gap')],
   Card: [{ name: 'bordered', kind: 'boolean' }, ACTION, ARIA_LABEL],
   Slot: [{ name: 'allow', kind: 'allow' }, { name: 'max', kind: 'number' }],
-  Heading: [select('level', [1, 2, 3, 4]), select('align', ['left', 'center', 'right'])],
+  Heading: [select('level', [1, 2, 3, 4]), select('align', ['left', 'center', 'right']), { name: 'breakWords', kind: 'boolean' }],
   Text: [select('size', ['sm', 'base', 'lg']), color('color')],
   Image: [
     select('ratio', ['auto', 'square', 'video', 'wide']), { name: 'rounded', kind: 'boolean' }, select('fit', ['cover', 'contain']),

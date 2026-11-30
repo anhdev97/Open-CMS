@@ -1157,6 +1157,7 @@ export const enUS = {
       gapY: "Row gap",
       justify: "Spread",
       wrap: "Wrap",
+      breakWords: "Break long words",
       fit: "Fit",
       aspect: "Aspect ratio",
       name: "Name",

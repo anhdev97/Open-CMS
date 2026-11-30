@@ -1099,6 +1099,7 @@ const frFR: Messages = {
       gapY: 'Espace entre lignes',
       justify: 'Répartition',
       wrap: 'Retour à la ligne',
+      breakWords: 'Couper les mots longs',
       fit: 'Ajustement',
       aspect: 'Format',
       name: "Nom",

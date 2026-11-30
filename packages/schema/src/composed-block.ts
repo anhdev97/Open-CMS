@@ -195,7 +195,7 @@ const enumLeaf = (allowed: readonly string[], add: (p: (string | number)[], m: s
   if (typeof v !== 'string' || !allowed.includes(v)) add(p, `must be one of ${allowed.join(', ')}`);
 };
 
-/** Checks the layout props Columns, Stack and Image accept; other props stay unchecked. */
+/** Checks the layout props Columns, Stack, Heading, Overlay and Image accept; other props stay unchecked. */
 function checkLayoutProps(
   el: unknown, props: Record<string, unknown>, path: (string | number)[], add: (p: (string | number)[], m: string) => void,
 ): void {
@@ -217,6 +217,8 @@ function checkLayoutProps(
     if (props.align !== undefined) checkResponsive(props.align, at('align'), enumLeaf(['start', 'center', 'end', 'stretch'], add));
     if (props.justify !== undefined) enumLeaf(['start', 'center', 'end', 'between'], add)(props.justify, at('justify'));
     if (props.wrap !== undefined && typeof props.wrap !== 'boolean') add(at('wrap'), 'wrap must be a boolean');
+  } else if (el === 'Heading') {
+    if (props.breakWords !== undefined && typeof props.breakWords !== 'boolean') add(at('breakWords'), 'breakWords must be a boolean');
   } else if (el === 'Overlay') {
     if (props.variant !== undefined) enumLeaf(['modal', 'drawer'], add)(props.variant, at('variant'));
     if (props.side !== undefined) {

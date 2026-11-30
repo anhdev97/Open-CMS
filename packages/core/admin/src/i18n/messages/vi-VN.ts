@@ -1099,6 +1099,7 @@ const viVN: Messages = {
       gapY: 'Khoảng cách hàng',
       justify: 'Phân bố',
       wrap: 'Xuống dòng',
+      breakWords: 'Ngắt từ dài',
       fit: 'Cách hiển thị',
       aspect: 'Tỉ lệ khung',
       name: "Tên",
