@@ -52,6 +52,8 @@ export class InteractionController {
     res.setHeader('Cache-Control', 'no-store');
     try {
       const interaction = await this.interactions.details(req, res, uid);
+      // Customer interactions have their own login page and routes; this one only describes admin interactions.
+      if (realmOf(interaction.params?.client_id) !== 'admin') throw new AuthError('not_found', 404, 'Not found');
       const hint = interaction.params?.login_hint;
       return {
         loginHint: typeof hint === 'string' ? hint : undefined,

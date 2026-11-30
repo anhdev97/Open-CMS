@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Inject, Param, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, HttpCode, Inject, Logger, Param, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { Kysely } from 'kysely';
 import { z } from 'zod';
@@ -51,6 +51,8 @@ const AMR: Record<Method, string> = { otp: 'otp', password: 'pwd' };
 @Public()
 @Controller('oauth2/interaction')
 export class CustomerInteractionController {
+  private readonly logger = new Logger('CustomerInteraction');
+
   constructor(
     @Inject(OAUTH2_CONFIG) private readonly cfg: OAuth2Config,
     @Inject(OAUTH2_DB) private readonly db: Kysely<AuthTables>,
@@ -249,22 +251,19 @@ export class CustomerInteractionController {
 
   /**
    * Sign-up after a verified OTP: `beforeSignUp` and the insert share one transaction (hooks get it as `ctx.db`), so
-   * a rejecting hook or a failing insert leaves no customer. The identifier the hooks return is normalized again; it
-   * is stored verified only when it is the one the code was sent to.
+   * a rejecting hook or a failing insert leaves no customer. Hooks may set the name only: the identifier is always the
+   * one the code was just verified for, stored verified (a different identifier from a hook is ignored and logged).
    */
   private async signUp(id: Id, name: string | undefined, ctx: Ctx): Promise<Customer> {
-    const region = this.cfg.storefront.phoneRegion;
     const customer = await this.db.transaction().execute(async (trx) => {
       const input: SignUpInput = name === undefined ? { identifier: { ...id } } : { identifier: { ...id }, name };
       const out = await this.hooks.beforeSignUp(input, { db: trx, ip: ctx.ip, userAgent: ctx.userAgent });
-      const raw = out.identifier as { kind?: unknown; value?: unknown } | undefined;
-      const final = typeof raw?.value === 'string' ? normalizeIdentifier(raw.value, region) : null;
-      if (!final || raw?.kind !== final.kind) {
-        throw new AuthError('invalid_identifier', 422, 'The sign-up hook returned an invalid identifier');
+      const back = out.identifier as { kind?: unknown; value?: unknown } | undefined;
+      if (back && (back.kind !== id.kind || back.value !== id.value)) {
+        this.logger.warn('beforeSignUp returned a different identifier; ignored (hooks may only change the name)');
       }
-      const verified = final.kind === id.kind && final.value === id.value;
       const finalName = typeof out.name === 'string' && out.name.trim() ? out.name.trim() : null;
-      return this.customers.createWithIdentifier({ ...final, name: finalName }, verified, trx);
+      return this.customers.createWithIdentifier({ ...id, name: finalName }, true, trx);
     });
     await this.audit.record({
       type: 'customer.signup',

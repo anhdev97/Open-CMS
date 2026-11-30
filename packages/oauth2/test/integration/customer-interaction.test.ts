@@ -139,11 +139,13 @@ describe('customer interaction routes', () => {
   });
 
   it('a hook write inside beforeSignUp is rolled back when a later step fails (one transaction)', async () => {
-    // The hook returns an identifier that is already taken: the insert fails after the hook ran.
-    await customers().createWithIdentifier({ kind: 'email', value: 'taken@x.com' }, true);
-    hooks.beforeSignUp.mockImplementation(async (_input, ctx) => {
-      await ctx.db.insertInto('auth_customers').values({ name: 'hook-row' } as never).execute();
-      return { identifier: { kind: 'email', value: 'TAKEN@x.com' } };
+    // The hook itself claims the identifier through ctx.db, so the insert that follows fails (409).
+    hooks.beforeSignUp.mockImplementation(async (input, ctx) => {
+      const row = await ctx.db.insertInto('auth_customers').values({ name: 'hook-row' } as never).returning('id').executeTakeFirstOrThrow();
+      await ctx.db
+        .insertInto('auth_customer_identifiers')
+        .values({ customer_id: row.id, kind: input.identifier.kind, value: input.identifier.value } as never)
+        .execute();
     });
     const c = await startCustomerInteraction(t.url);
     expect((await post(t.url, c, 'otp', { identifier: 'rollback@x.com' })).status).toBe(202);
@@ -155,25 +157,28 @@ describe('customer interaction routes', () => {
     expect(await customers().findByIdentifier('email', 'rollback@x.com')).toBeUndefined();
   });
 
-  it('beforeSignUp returning an invalid identifier → 422 invalid_identifier and no customer', async () => {
-    hooks.beforeSignUp.mockImplementation(() => ({ identifier: { kind: 'email', value: 'not an identifier' } }));
-    const before = await countCustomers();
+  it('beforeSignUp cannot change the identifier: a different one is ignored, its name is used, the original is verified', async () => {
+    hooks.beforeSignUp.mockImplementation(() => ({ identifier: { kind: 'email', value: 'other@x.com' }, name: 'Hooked' }));
     const c = await startCustomerInteraction(t.url);
-    expect((await post(t.url, c, 'otp', { identifier: 'badhook@x.com' })).status).toBe(202);
-    await waitForOtp(t.db, 'badhook@x.com');
-    const v = await post(t.url, c, 'otp/verify', { identifier: 'badhook@x.com', code: '123456' });
-    expect(v.status).toBe(422);
-    expect(v.body.error.code).toBe('invalid_identifier');
-    expect(await countCustomers()).toBe(before);
+    const resume = await customerOtpSignIn(t, c, 'typed@x.com');
+    expect(await customers().findByIdentifier('email', 'other@x.com')).toBeUndefined();
+    const cust = await customers().findByIdentifier('email', 'typed@x.com');
+    expect(cust).toMatchObject({ name: 'Hooked' });
+    expect(cust!.identifiers).toEqual([expect.objectContaining({ kind: 'email', value: 'typed@x.com', verified: true })]);
+    expect((await exchange(c, resume)).sub).toBe(cust!.id);
   });
 
-  it('beforeSignUp changing the identifier: the account is created with the normalized one, unverified', async () => {
-    hooks.beforeSignUp.mockImplementation(() => ({ identifier: { kind: 'email', value: ' Other@X.com ' } }));
-    const c = await startCustomerInteraction(t.url);
-    await customerOtpSignIn(t, c, 'typed@x.com');
-    expect(await customers().findByIdentifier('email', 'typed@x.com')).toBeUndefined();
-    const cust = await customers().findByIdentifier('email', 'other@x.com');
-    expect(cust!.identifiers).toEqual([expect.objectContaining({ value: 'other@x.com', verified: false })]);
+  it('beforeSignUp returning an invalid identifier or another kind: ignored too', async () => {
+    hooks.beforeSignUp.mockImplementationOnce(() => ({ identifier: { kind: 'email', value: 'not an identifier' } }));
+    await customerOtpSignIn(t, await startCustomerInteraction(t.url), 'badhook@x.com');
+    expect((await customers().findByIdentifier('email', 'badhook@x.com'))!.identifiers[0]).toMatchObject({ verified: true });
+
+    hooks.beforeSignUp.mockImplementationOnce(() => ({ identifier: { kind: 'phone', value: '+84912345777' }, name: 'P' }));
+    await customerOtpSignIn(t, await startCustomerInteraction(t.url), 'kindhook@x.com');
+    expect(await customers().findByIdentifier('phone', '+84912345777')).toBeUndefined();
+    const cust = await customers().findByIdentifier('email', 'kindhook@x.com');
+    expect(cust).toMatchObject({ name: 'P' });
+    expect(cust!.identifiers).toEqual([expect.objectContaining({ kind: 'email', value: 'kindhook@x.com', verified: true })]);
   });
 
   it('existing customer: verify marks the identifier verified, no sign-up hooks, same account', async () => {
@@ -359,6 +364,16 @@ describe('customer interaction routes', () => {
       body: JSON.stringify({ email: 'admin@x.com', password: PW }),
     });
     expect(ok.status).toBe(200);
+  });
+
+  it('admin GET /oauth2/interaction/:uid on a customer interaction → 404; on an admin one → 200', async () => {
+    const c = await startCustomerInteraction(t.url);
+    const r = await c.cookies.fetch(`${t.url}/oauth2/interaction/${c.uid}`);
+    expect(r.status).toBe(404);
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(((await r.json()) as any).error.code).toBe('not_found');
+    const a = await startInteraction(t.url);
+    expect((await a.cookies.fetch(`${t.url}/oauth2/interaction/${a.uid}`)).status).toBe(200);
   });
 
   it('unknown / expired interaction → { redirectTo: <loginPath>?error=login_expired }', async () => {
