@@ -2,7 +2,10 @@
 // of existing elements, inserted with constant text in the admin's current locale and edited freely afterwards.
 // Inserting a template adds no block fields. Relative imports only (root vitest).
 import type { ComposedElement, ComposedNode, NodeStyle } from '@opencloudcms/schema';
+import type { ContentTypeDefinition } from '../lib/types';
 import { puckPropsOf, type BuilderPuckData, type PuckItem } from './tree-puck';
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 export type TemplateId = 'nav-menu' | 'mobile-nav' | 'faq' | 'product-tabs' | 'banner-carousel' | 'contact-form' | 'list-with-heading';
 
@@ -337,4 +340,90 @@ export function expandTemplates(data: BuilderPuckData): BuilderPuckData | null {
   };
   const content = fix(data.content) as PuckItem[];
   return content === data.content ? null : { ...data, content };
+}
+
+/** Placeholder texts of the "List with heading" item Card (every locale): its Heading, then its Text. */
+const LIST_ITEM_TITLES = new Set(Object.values(COPY).map((c) => c.list.item));
+const LIST_ITEM_TEXTS = new Set(Object.values(COPY).map((c) => c.list.itemText));
+
+const TITLE_NAMES = ['title', 'name', 'question', 'heading', 'label'];
+const TEXT_NAMES = ['summary', 'description', 'excerpt', 'answer', 'intro', 'body'];
+
+/**
+ * Entry fields of `def` for the template's item placeholders: the first title-like text field (`title`, `name`,
+ * `question`, … first) and the first other text (a `summary`/`description`/`answer`/… longText or text first, then
+ * any longText, then any other text; a richText binds `Text.html`).
+ */
+export function listPlaceholderFields(def: Pick<ContentTypeDefinition, 'fields'>): {
+  title: string | null; text: { path: string; prop: 'text' | 'html' } | null;
+} {
+  const fields = def.fields;
+  const texts = fields.filter((f) => f.kind === 'text');
+  const title = TITLE_NAMES.map((n) => texts.find((f) => f.name === n)).find(Boolean) ?? texts[0] ?? null;
+  const rest = fields.filter((f) => f !== title);
+  const plain = rest.filter((f) => f.kind === 'longText' || f.kind === 'text');
+  const named = TEXT_NAMES.map((n) => plain.find((f) => f.name === n)).find(Boolean);
+  const long = named ?? plain.find((f) => f.kind === 'longText') ?? plain[0];
+  const rich = rest.find((f) => f.kind === 'richText');
+  return {
+    title: title?.name ?? null,
+    text: long ? { path: long.name, prop: 'text' } : rich ? { path: rich.name, prop: 'html' } : null,
+  };
+}
+
+const constOf = (b: unknown): string | null =>
+  isObj(b) && b.from === 'const' && typeof b.value === 'string' ? b.value : null;
+
+/**
+ * When a CollectionList gets a content type (picked, or filled on insert), its item template's Heading / Text still
+ * holding the "List with heading" placeholder text are bound to the type's fields (`listPlaceholderFields`). Nodes
+ * the user changed are left alone. Null when nothing changes.
+ */
+export function bindListPlaceholders(
+  prev: BuilderPuckData | null | undefined, next: BuilderPuckData, types: readonly Pick<ContentTypeDefinition, 'apiId' | 'fields'>[],
+): BuilderPuckData | null {
+  const before = new Map<string, unknown>();
+  const index = (items: unknown) => {
+    if (!Array.isArray(items)) return;
+    for (const it of items as PuckItem[]) {
+      if (!isObj(it) || !isObj(it.props)) continue;
+      if (it.type === 'CollectionList') before.set(String(it.props.id), it.props.apiId);
+      index(it.props.children);
+    }
+  };
+  index(prev?.content);
+  let changed = false;
+  const rebind = (items: unknown, target: ReturnType<typeof listPlaceholderFields> | null): unknown => {
+    if (!Array.isArray(items)) return items;
+    let any = false;
+    const out = (items as PuckItem[]).map((it) => {
+      if (!isObj(it) || !isObj(it.props)) return it;
+      let scope = target;
+      if (it.type === 'CollectionList') {
+        const apiId = it.props.apiId;
+        const def = typeof apiId === 'string' && apiId && before.get(String(it.props.id)) !== apiId ? types.find((t) => t.apiId === apiId) : undefined;
+        scope = def ? listPlaceholderFields(def) : null;
+      }
+      let props = it.props;
+      const bind = isObj(props.bind) ? (props.bind as Record<string, unknown>) : null;
+      if (target && bind) {
+        const value = constOf(bind.text);
+        if (it.type === 'Heading' && value !== null && LIST_ITEM_TITLES.has(value) && target.title) {
+          props = { ...props, bind: { ...bind, text: { from: 'entry', path: target.title } } };
+        } else if (it.type === 'Text' && value !== null && LIST_ITEM_TEXTS.has(value) && target.text) {
+          const { text: _drop, ...others } = bind;
+          props = { ...props, bind: { ...others, [target.text.prop]: { from: 'entry', path: target.text.path } } };
+        }
+      }
+      const kids = props.children;
+      const nextKids = rebind(kids, scope);
+      if (props === it.props && nextKids === kids) return it;
+      any = true;
+      return { ...it, props: { ...props, ...(nextKids !== kids ? { children: nextKids } : {}) } };
+    });
+    if (any) changed = true;
+    return any ? out : items;
+  };
+  const content = rebind(next.content, null) as PuckItem[];
+  return changed ? { ...next, content } : null;
 }

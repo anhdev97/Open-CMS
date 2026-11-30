@@ -12,9 +12,10 @@ import {
   listSampleBinding,
   treeLists,
 } from '../../admin/src/block-builder/collection-list';
+import { listKeyIssue } from '../../admin/src/block-builder/ListField';
 import { buildBuilderConfig, paletteCategories, paletteInsertTarget, slotRules } from '../../admin/src/block-builder/element-config';
 import { bindableTypes, emptySpec, sourceOptions } from '../../admin/src/block-builder/logic';
-import { BUILDER_TEMPLATES, expandTemplates, templateName } from '../../admin/src/block-builder/templates';
+import { BUILDER_TEMPLATES, bindListPlaceholders, expandTemplates, listPlaceholderFields, templateName } from '../../admin/src/block-builder/templates';
 import { puckToTree, treeToPuck, type BuilderPuckData, type PuckItem } from '../../admin/src/block-builder/tree-puck';
 import type { ContentTypeDefinition, FieldDefinition } from '../../admin/src/lib/types';
 
@@ -163,5 +164,86 @@ describe('"List with heading" template', () => {
     const list = tree.children![0]!.children!.find((c) => c.el === 'CollectionList')!;
     expect(list.props).toMatchObject({ key: 'list', apiId: 'question' });
     expect(tree.children![0]!.children!.map((c) => c.el)).toEqual(['Heading', 'Text', 'CollectionList', 'Button']);
+  });
+
+  describe('item placeholders bind to the list type (B3)', () => {
+    const inserted = (locale = 'en-US') => {
+      const tpl = BUILDER_TEMPLATES.find((t) => t.id === 'list-with-heading')!;
+      let n = 0;
+      const toPuck = (node: ComposedNode): PuckItem => ({
+        type: node.el,
+        props: {
+          id: `${node.el}-${++n}`,
+          ...(node.el === 'CollectionList' ? { listKey: 'list', apiId: '' } : {}),
+          ...(node.bind ? { bind: structuredClone(node.bind) } : {}),
+          ...(node.children ? { children: node.children.map(toPuck) } : {}),
+        },
+      });
+      return data(toPuck(tpl.tree(locale)));
+    };
+    const withType = (d: BuilderPuckData, apiId: string): BuilderPuckData =>
+      JSON.parse(JSON.stringify(d).replace('"apiId":""', `"apiId":"${apiId}"`).replace(/"apiId":"(question|product)"/, `"apiId":"${apiId}"`));
+    const cardOf = (d: BuilderPuckData) => puckToTree(d).children!.find((c) => c.el === 'CollectionList')!.children![0]!;
+
+    it('picks the title-like and text fields of the type', () => {
+      expect(listPlaceholderFields(question)).toEqual({ title: 'title', text: { path: 'answer', prop: 'text' } });
+      expect(listPlaceholderFields(product)).toEqual({ title: 'name', text: null });
+      expect(listPlaceholderFields({ fields: [fld('heading', 'text'), fld('body', 'richText')] })).toEqual({ title: 'heading', text: { path: 'body', prop: 'html' } });
+    });
+
+    it.each(['en-US', 'vi-VN', 'fr-FR', 'id-ID'])('%s: picking a type binds the placeholder Heading and Text; the outer heading stays', (locale) => {
+      const before = inserted(locale);
+      const after = bindListPlaceholders(before, withType(before, 'question'), TYPES)!;
+      const card = cardOf(after);
+      expect(card.children!.map((c) => c.bind)).toEqual([{ text: { from: 'entry', path: 'title' } }, { text: { from: 'entry', path: 'answer' } }]);
+      expect(puckToTree(after).children![0]!.bind!.text).toMatchObject({ from: 'const' });
+      const spec = { ...emptySpec(), name: 'Questions', label: { 'en-US': 'Questions' }, tree: puckToTree(after) };
+      expect(validateComposedSpec(spec, { detailTypes: new Set(['question']) })).toEqual([]);
+    });
+
+    it('nodes the user changed are left alone; unchanged type changes nothing', () => {
+      const before = inserted();
+      const edited: BuilderPuckData = JSON.parse(JSON.stringify(before).replace('"Item title"', '"My own title"'));
+      const after = bindListPlaceholders(edited, withType(edited, 'question'), TYPES)!;
+      expect(cardOf(after).children!.map((c) => c.bind)).toEqual([
+        { text: { from: 'const', value: 'My own title' } },
+        { text: { from: 'entry', path: 'answer' } },
+      ]);
+      expect(bindListPlaceholders(after, after, TYPES)).toBeNull();
+      // Switching the type again: the bound nodes no longer hold placeholders, so they stay.
+      expect(bindListPlaceholders(after, withType(after, 'product'), TYPES)).toBeNull();
+    });
+
+    it('a type without a text field keeps the Text placeholder', () => {
+      const before = inserted();
+      const card = cardOf(bindListPlaceholders(before, withType(before, 'product'), TYPES)!);
+      expect(card.children!.map((c) => c.bind)).toEqual([{ text: { from: 'entry', path: 'name' } }, { text: { from: 'const', value: 'Item summary' } }]);
+    });
+  });
+});
+
+describe('list key inline check (B2)', () => {
+  it('reports reserved names like the spec validator', () => {
+    expect(listKeyIssue('region', [], {}, 'block')).toBe('"region" is a reserved name: choose another key.');
+    for (const k of ['entry', 'entries', 'layout', 'slot', 'slot3', 'id', 'puck', 'constructor']) expect(listKeyIssue(k, [], {}, 'block'), k).toMatch(/reserved/);
+    expect(listKeyIssue('name', [], {}, 'overlay')).toMatch(/reserved/);
+    expect(listKeyIssue('pageContent', [], {}, 'layout')).toMatch(/reserved/);
+    expect(listKeyIssue('name', [], {}, 'block')).toBeNull();
+  });
+  it('keeps the format, taken and field checks', () => {
+    expect(listKeyIssue('Bad', [], {}, 'block')).not.toBeNull();
+    expect(listKeyIssue('list', ['list'], {}, 'block')).toMatch(/list/);
+    expect(listKeyIssue('title', [], { title: {} }, 'block')).toMatch(/field/);
+    expect(listKeyIssue('faq', [], {}, 'block')).toBeNull();
+  });
+  it('agrees with validateComposedSpec for every reserved key', () => {
+    for (const key of ['region', 'entry', 'layout', 'slot2', 'faq']) {
+      const spec = {
+        id: 'blk_keys0001', name: 'Keys', label: { 'en-US': 'Keys' }, category: 'Content', version: 1, fields: {},
+        tree: { el: 'Stack', children: [{ el: 'CollectionList', props: { key, apiId: 'question' }, children: [{ el: 'Text', props: { text: 'x' } }] }] },
+      };
+      const reserved = validateComposedSpec(spec).some((i) => i.message.includes('reserved'));
+      expect(listKeyIssue(key, [], {}, 'block') !== null, key).toBe(reserved);
+    }
   });
 });

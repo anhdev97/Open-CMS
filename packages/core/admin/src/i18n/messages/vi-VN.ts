@@ -1355,6 +1355,7 @@ const viVN: Messages = {
       keyInvalid: "Bắt đầu bằng chữ thường, sau đó là chữ hoặc số (tối đa 32 ký tự).",
       keyTaken: "Đã có danh sách khác trong khối này tên \"{key}\".",
       keyField: "\"{key}\" là một trường của khối: hãy chọn khoá khác.",
+      keyReserved: "\"{key}\" là tên dành riêng: hãy chọn khoá khác.",
       typeNone: "Chọn loại nội dung",
       limitHint: "Từ 1 đến {max} mục.",
       urlPatternHint: "Để trống để liên kết tới trang chi tiết của mục.",

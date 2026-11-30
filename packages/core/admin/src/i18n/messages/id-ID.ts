@@ -1355,6 +1355,7 @@ const idID: Messages = {
       keyInvalid: "Awali dengan huruf kecil, lalu huruf atau angka (maksimal 32).",
       keyTaken: "Daftar lain di blok ini sudah bernama \"{key}\".",
       keyField: "\"{key}\" adalah field blok: pilih kunci lain.",
+      keyReserved: "\"{key}\" adalah nama yang dicadangkan: pilih kunci lain.",
       typeNone: "Pilih tipe konten",
       limitHint: "Dari 1 sampai {max} entri.",
       urlPatternHint: "Kosongkan untuk menautkan ke halaman detail entri.",

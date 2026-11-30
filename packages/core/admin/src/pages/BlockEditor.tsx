@@ -55,7 +55,7 @@ import {
   type ResetNote,
 } from '../block-builder/logic';
 import { canvasFieldValues, imageEntryPaths, loadSamples, placeholderEntry } from '../block-builder/sample-data';
-import { expandTemplates } from '../block-builder/templates';
+import { bindListPlaceholders, expandTemplates } from '../block-builder/templates';
 import { ListField } from '../block-builder/ListField';
 import { bindScope, detailPathsOf, detailTypesOf, fillListDefaults, listSampleBinding, puckLists, treeLists } from '../block-builder/collection-list';
 import { LIST_KEY_PROP } from '../block-builder/tree-puck';
@@ -244,8 +244,8 @@ function Builder({ meta, types: allTypes, detail, theme, startKind = 'block' }: 
   const scopeRef = useRef(model.scope!);
   scopeRef.current = model.scope!;
   // New lists take the first content type (dropped from the palette or inside a template).
-  const listDefaults = useRef({ fields: draft.fields as Record<string, unknown>, apiId: types[0]?.apiId });
-  listDefaults.current = { fields: draft.fields, apiId: types[0]?.apiId };
+  const listDefaults = useRef({ fields: draft.fields as Record<string, unknown>, apiId: types[0]?.apiId, types });
+  listDefaults.current = { fields: draft.fields, apiId: types[0]?.apiId, types };
 
   // ---- Puck ----
   const collection = draft.binding?.mode === 'collection';
@@ -328,7 +328,9 @@ function Builder({ meta, types: allTypes, detail, theme, startKind = 'block' }: 
     const expanded = expandTemplates(next);
     const placed = (expanded ? (hoistOverlay(expanded) ?? keepOverlayRoot(prev, expanded) ?? expanded) : null) ?? hoistOverlay(next) ?? keepOverlayRoot(prev, next);
     // New CollectionLists get a free key (`list`, `list2`, …) and a content type.
-    const fixed = fillListDefaults(prev, placed ?? next, listDefaults.current.fields, listDefaults.current.apiId) ?? placed;
+    const filled = fillListDefaults(prev, placed ?? next, listDefaults.current.fields, listDefaults.current.apiId) ?? placed;
+    // A list that got its content type: the "List with heading" placeholder texts bind to the type's fields.
+    const fixed = bindListPlaceholders(prev, filled ?? next, listDefaults.current.types) ?? filled;
     latest.current = fixed ?? next;
     setTree(puckToTree(latest.current));
     if (fixed) queueMicrotask(() => getPuck.current?.().dispatch({ type: 'setData', data: fixed as unknown as Data }));

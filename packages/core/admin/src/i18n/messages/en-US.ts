@@ -1413,6 +1413,7 @@ export const enUS = {
       keyInvalid: "Use a lowercase letter, then letters or digits (at most 32).",
       keyTaken: "Another list in this block is already called \"{key}\".",
       keyField: "\"{key}\" is a field of the block: choose another key.",
+      keyReserved: "\"{key}\" is a reserved name: choose another key.",
       typeNone: "Choose a content type",
       limitHint: "From 1 to {max} entries.",
       urlPatternHint: "Leave empty to link to the entry's detail page.",

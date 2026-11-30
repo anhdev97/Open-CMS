@@ -7,9 +7,11 @@ import {
   COLLECTION_LIST_DEFAULT_LIMIT,
   COLLECTION_LIST_KEY_RE,
   COLLECTION_LIST_MAX_LIMIT,
+  isReservedListKey,
   localizedText,
   SUPPORTED_LOCALES,
   type CollectionListProps,
+  type ComposedBlockKind,
   type LocalizedText,
 } from '@opencloudcms/schema';
 import { Button } from '../components/ui/button';
@@ -24,6 +26,18 @@ import { useBuilder } from './context';
 import { defaultFilterValue, filterValueKind, filterableFields, isListy, sortableFields, unindexedFields } from './logic';
 
 const usePuck = createUsePuck();
+
+/**
+ * Inline problem of a CollectionList key, as `validateComposedSpec` reports it: format, another list's key, a manual
+ * field, or a reserved name (`isReservedListKey`: `region`, `entry`, `entries`, `layout`, `slot…`, core props…).
+ */
+export function listKeyIssue(key: string, taken: readonly string[], fields: Record<string, unknown>, kind: ComposedBlockKind): string | null {
+  if (!COLLECTION_LIST_KEY_RE.test(key)) return t('blockBuilder.list.keyInvalid');
+  if (taken.includes(key)) return t('blockBuilder.list.keyTaken', { key });
+  if (Object.prototype.hasOwnProperty.call(fields, key)) return t('blockBuilder.list.keyField', { key });
+  if (isReservedListKey(key, kind)) return t('blockBuilder.list.keyReserved', { key });
+  return null;
+}
 type Part = 'listKey' | 'apiId' | 'filter' | 'sort' | 'limit' | 'layout' | 'emptyText' | 'urlPattern' | 'editor';
 type Filter = NonNullable<CollectionListProps['filter']>;
 type Sort = CollectionListProps['sort'];
@@ -47,13 +61,7 @@ export const ListField: CustomFieldRender<unknown> = ({ field, name, id, value, 
     case 'listKey': {
       const v = typeof value === 'string' ? value : '';
       const taken = selected && m.listKeys ? m.listKeys(String(selected.id)) : [];
-      const issue = !COLLECTION_LIST_KEY_RE.test(v)
-        ? t('blockBuilder.list.keyInvalid')
-        : taken.includes(v)
-          ? t('blockBuilder.list.keyTaken', { key: v })
-          : Object.prototype.hasOwnProperty.call(m.draft.fields, v)
-            ? t('blockBuilder.list.keyField', { key: v })
-            : null;
+      const issue = listKeyIssue(v, taken, m.draft.fields, m.kind);
       return (
         <FieldShell id={id} label={label}>
           <Input id={id} className="font-mono" value={v} readOnly={ro} aria-invalid={issue ? true : undefined} onChange={(e) => onChange(e.target.value)} />

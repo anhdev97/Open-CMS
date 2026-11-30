@@ -1355,6 +1355,7 @@ const frFR: Messages = {
       keyInvalid: "Commencez par une minuscule, puis des lettres ou des chiffres (32 au plus).",
       keyTaken: "Une autre liste de ce bloc s'appelle déjà « {key} ».",
       keyField: "« {key} » est un champ du bloc : choisissez une autre clé.",
+      keyReserved: "« {key} » est un nom réservé : choisissez une autre clé.",
       typeNone: "Choisissez un type de contenu",
       limitHint: "De 1 à {max} entrées.",
       urlPatternHint: "Laissez vide pour lier la page de détail de l'entrée.",
