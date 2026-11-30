@@ -10,11 +10,13 @@ import { GroupsController, PermissionsController } from './groups/groups.control
 import { GroupsService } from './groups/groups.service';
 import { AuthHookRunner, type AuthHooks } from './customers/auth-hooks';
 import { CustomerService } from './customers/customer.service';
+import { CustomerAuthMethodsController, CustomerAuthSettingsController } from './customers/sign-in-settings.controller';
+import { SignInSettingsService } from './customers/sign-in-settings.service';
 import { AuthGuard } from './guard/auth.guard';
 import { SessionAuthenticator } from './guard/session-auth.service';
 import { CleanupService } from './maintenance/cleanup.service';
 import {
-  AUTH_HOOKS, AUTH_SETTINGS, CORE_READY, PUBLIC_PATH_PREFIXES, GRANT_REVOKER, OAUTH2_CONFIG, OAUTH2_DB, RATE_LIMITER, type CoreReady,
+  AUTH_HOOKS, AUTH_SETTINGS, OAUTH2_ENV, CORE_READY, PUBLIC_PATH_PREFIXES, GRANT_REVOKER, OAUTH2_CONFIG, OAUTH2_DB, RATE_LIMITER, type CoreReady,
 } from './constants';
 import { IdentityLinker } from './idp/identity-linker';
 import { IDENTITY_PROVIDERS } from './idp/identity-provider';
@@ -67,7 +69,7 @@ export class OAuth2Module {
       global: true,
       controllers: [
         SetupController, InteractionController, IdpController, AuthController, UsersController, PasswordController,
-        GroupsController, PermissionsController,
+        GroupsController, PermissionsController, CustomerAuthSettingsController, CustomerAuthMethodsController,
       ],
       providers: [
         { provide: OAUTH2_DB, useExisting: opts.dbToken },
@@ -92,7 +94,9 @@ export class OAuth2Module {
         AuditService,
         { provide: AUTH_HOOKS, useValue: opts.authHooks ?? [] },
         AuthHookRunner,
+        { provide: OAUTH2_ENV, useValue: opts.env ?? process.env },
         CustomerService,
+        SignInSettingsService,
         {
           provide: OTP_OPTIONS,
           useFactory: (): OtpOptions => {
@@ -141,6 +145,7 @@ export class OAuth2Module {
         AuditService,
         UserService,
         CustomerService,
+        SignInSettingsService,
         OtpService,
         OTP_OPTIONS,
         AuthHookRunner,

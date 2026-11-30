@@ -25,3 +25,6 @@ export interface CoreReady {
 
 /** DI token for the project's `AuthHooks[]` (customer sign-up / sign-in lifecycle hooks). */
 export const AUTH_HOOKS = Symbol('AUTH_HOOKS');
+
+/** DI token for the process environment the module was configured with (defaults to `process.env`). */
+export const OAUTH2_ENV = Symbol('OAUTH2_ENV');
