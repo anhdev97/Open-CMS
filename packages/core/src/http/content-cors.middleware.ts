@@ -1,7 +1,6 @@
 import { Inject, Injectable, type NestMiddleware } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { CORS_ALLOWED_HEADERS, CorsOriginsService } from '@opencloudcms/oauth2';
-import { OPENCLOUDCMS_OPTIONS, type ResolvedOpenCloudCmsOptions } from '../options';
 import { ContentRegistry } from '../registry.service';
 
 /** `/api/content/<segment>` routes that are not content types (`@opencloudcms/assets`' public asset lookup). */
@@ -19,23 +18,18 @@ function contentSegment(url: string): string | null {
 }
 
 /**
- * CORS for the public delivery API only: exact origins from `cors.origins` merged with the admin-managed origins
- * allowed with content scope (`CorsOriginsService`, spec goal 14), read-only methods, no credentials, always
+ * CORS for the public delivery API only: origins allowed with content scope by `CorsOriginsService` (the
+ * admin-managed ones and `cors.origins` from code config, spec goal 14), read-only methods, no credentials, always
  * `Vary: Origin`.
  * Only routes the public API serves get CORS headers and a 204 preflight: for an unknown or private apiId the
  * preflight answers the same 404 as a GET (and no CORS headers), so a private type cannot be told from a missing one.
  */
 @Injectable()
 export class ContentCorsMiddleware implements NestMiddleware {
-  private readonly origins: ReadonlySet<string>;
-
   constructor(
-    @Inject(OPENCLOUDCMS_OPTIONS) options: ResolvedOpenCloudCmsOptions,
     @Inject(ContentRegistry) private readonly registry: ContentRegistry,
     @Inject(CorsOriginsService) private readonly corsOrigins: CorsOriginsService,
-  ) {
-    this.origins = new Set(options.cors?.origins ?? []);
-  }
+  ) {}
 
   use(req: Request, res: Response, next: NextFunction): void {
     this.handle(req, res, next).catch(next);
@@ -57,7 +51,7 @@ export class ContentCorsMiddleware implements NestMiddleware {
       next();
       return;
     }
-    if (origin && (this.origins.has(origin) || (await this.corsOrigins.allows(origin, 'content')))) {
+    if (origin && (await this.corsOrigins.allows(origin, 'content'))) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', CORS_ALLOWED_HEADERS);

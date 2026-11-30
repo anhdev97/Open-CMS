@@ -46,3 +46,5 @@ export const AUTH_HOOKS = Symbol('AUTH_HOOKS');
 
 /** DI token for the process environment the module was configured with (defaults to `process.env`). */
 export const OAUTH2_ENV = Symbol('OAUTH2_ENV');
+/** Code-config CORS origins (core's `cors.origins`, raw): content scope, read-only in the admin. */
+export const CORS_CONFIG_ORIGINS = Symbol('CORS_CONFIG_ORIGINS');

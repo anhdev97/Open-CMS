@@ -27,7 +27,7 @@ import { CustomerAuthenticator } from './guard/customer-authenticator';
 import { CleanupService } from './maintenance/cleanup.service';
 import {
   ADMIN_SESSIONS, CUSTOMER_OIDC_CLIENT, CUSTOMER_SESSIONS,
-  AUTH_HOOKS, AUTH_SETTINGS, OAUTH2_ENV, CORE_READY, PUBLIC_PATH_PREFIXES, GRANT_REVOKER, OAUTH2_CONFIG, OAUTH2_DB, RATE_LIMITER, type CoreReady,
+  AUTH_HOOKS, AUTH_SETTINGS, CORS_CONFIG_ORIGINS, OAUTH2_ENV, CORE_READY, PUBLIC_PATH_PREFIXES, GRANT_REVOKER, OAUTH2_CONFIG, OAUTH2_DB, RATE_LIMITER, type CoreReady,
 } from './constants';
 import { IdentityLinker } from './idp/identity-linker';
 import { IDENTITY_PROVIDERS } from './idp/identity-provider';
@@ -70,6 +70,8 @@ export interface OAuth2ModuleOptions {
    * in production there is no default sender.
    */
   otp?: OtpOptions;
+  /** Origins from code config (core's `cors.origins`): allowed for the Content API, shown read-only in the admin. */
+  configOrigins?: string[];
 }
 
 /** Paths whose CORS is the customer scope of the admin-managed origins (spec goal 14). */
@@ -121,6 +123,7 @@ export class OAuth2Module implements NestModule {
         { provide: AUTH_HOOKS, useValue: opts.authHooks ?? [] },
         AuthHookRunner,
         { provide: OAUTH2_ENV, useValue: opts.env ?? process.env },
+        { provide: CORS_CONFIG_ORIGINS, useValue: opts.configOrigins ?? [] },
         CustomerService,
         SignInSettingsService,
         {

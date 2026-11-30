@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CorsOriginsService } from '../../src/cors/cors-origins.service';
 import { UserService } from '../../src/users/user.service';
 import { createTestApp, type TestApp } from '../support/app';
@@ -13,6 +13,7 @@ describe('CORS origins managed in the admin', () => {
   let t: TestApp;
   let admin: string;
   let contenter: string;
+  let adminId: string;
 
   const api = async (path: string, o: { cookie?: string; method?: string; body?: unknown } = {}) => {
     const method = o.method ?? 'GET';
@@ -30,9 +31,9 @@ describe('CORS origins managed in the admin', () => {
     });
 
   beforeAll(async () => {
-    t = await createTestApp({}, { auth: { storefront: { enabled: true } } });
+    t = await createTestApp({}, { auth: { storefront: { enabled: true } }, configOrigins: ['https://Config.Example/', 'http://legacy.example'] });
     const users = t.app.get(UserService);
-    await users.create({ email: 'admin@x.com', name: 'Admin', password: PW });
+    adminId = (await users.create({ email: 'admin@x.com', name: 'Admin', password: PW })).id;
     const gid = (await t.db.selectFrom('auth_groups').select('id').where('key', '=', 'contenter').executeTakeFirstOrThrow()).id;
     await users.create({ email: 'content@x.com', name: 'C', password: PW, groupIds: [gid] });
     admin = (await loginAs(t, 'admin@x.com', PW)).sessionCookie!;
@@ -41,13 +42,64 @@ describe('CORS origins managed in the admin', () => {
   afterAll(async () => {
     await t?.close();
   });
+  // Every test starts without stored origins (through the service, so the cache and the web client follow).
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    const svc = t.app.get(CorsOriginsService);
+    for (const o of await svc.list()) await svc.remove(o.id, adminId);
+  });
 
   it('needs settings.cors', async () => {
     expect((await api('/api/admin/cors-origins', { cookie: contenter })).status).toBe(403);
     const r = await api('/api/admin/cors-origins');
     expect(r.status).toBe(200);
     expect(r.headers.get('cache-control')).toBe('no-store');
-    expect(r.body).toEqual({ data: [] });
+    // Code-config origins are listed read-only (normalized), apart from the stored ones.
+    expect(r.body).toEqual({ data: [], config: ['https://config.example', 'http://legacy.example'] });
+  });
+
+  it('config origins count as content scope only', async () => {
+    const svc = t.app.get(CorsOriginsService);
+    expect(await svc.allows('https://config.example', 'content')).toBe(true);
+    expect(await svc.allows('http://legacy.example', 'content')).toBe(true);
+    expect(await svc.allows('https://config.example', 'customer')).toBe(false);
+    const pre = await preflight('/api/customer/auth/me', 'https://config.example');
+    expect(pre.headers.get('access-control-allow-origin')).toBeNull();
+  });
+
+  it('keeps serving the last good list when a reload fails', async () => {
+    const svc = t.app.get(CorsOriginsService);
+    await api('/api/admin/cors-origins', { method: 'POST', body: { origin: 'https://kept.example', allowCustomer: true } });
+    expect(await svc.allows('https://kept.example', 'customer')).toBe(true);
+    // Make the cache stale, then fail the reload.
+    (svc as unknown as { cache: { at: number } }).cache.at = 0;
+    const spy = vi.spyOn(svc, 'list').mockRejectedValue(new Error('db down'));
+    expect(await svc.allows('https://kept.example', 'customer')).toBe(true);
+    const pre = await preflight('/api/customer/auth/me', 'https://kept.example');
+    expect(pre.headers.get('access-control-allow-origin')).toBe('https://kept.example');
+    expect(spy).toHaveBeenCalled();
+  });
+
+  it('concurrent writes keep the web client in step with the stored redirect URIs', async () => {
+    const origins = ['https://a.example', 'https://b.example', 'https://c.example', 'https://d.example'];
+    const made = await Promise.all(
+      origins.map((o) => api('/api/admin/cors-origins', { method: 'POST', body: { origin: o, allowCustomer: true, redirectUris: [`${o}/cb`] } })),
+    );
+    expect(made.map((m) => m.status)).toEqual([201, 201, 201, 201]);
+    const row = await t.db.selectFrom('auth_oauth_clients').select('metadata').where('client_id', '=', STOREFRONT_WEB).executeTakeFirstOrThrow();
+    expect([...((row.metadata as { redirect_uris: string[] }).redirect_uris)].sort()).toEqual(origins.map((o) => `${o}/cb`));
+    // Concurrent patches of one row: none lost (each sets a different field).
+    const id = made[0]!.body.data.id;
+    await Promise.all([
+      api(`/api/admin/cors-origins/${id}`, { method: 'PATCH', body: { label: 'L' } }),
+      api(`/api/admin/cors-origins/${id}`, { method: 'PATCH', body: { allowContent: true } }),
+      api(`/api/admin/cors-origins/${id}`, { method: 'PATCH', body: { redirectUris: ['https://a.example/cb2'] } }),
+    ]);
+    const got = (await api('/api/admin/cors-origins')).body.data.find((o: any) => o.id === id);
+    expect(got).toMatchObject({ label: 'L', allowContent: true, redirectUris: ['https://a.example/cb2'] });
+    const row2 = await t.db.selectFrom('auth_oauth_clients').select('metadata').where('client_id', '=', STOREFRONT_WEB).executeTakeFirstOrThrow();
+    expect((row2.metadata as { redirect_uris: string[] }).redirect_uris).toContain('https://a.example/cb2');
+    expect((row2.metadata as { redirect_uris: string[] }).redirect_uris).not.toContain('https://a.example/cb');
   });
 
   it('validates origins and redirect URIs', async () => {
@@ -61,6 +113,9 @@ describe('CORS origins managed in the admin', () => {
     await bad({ origin: 'https://shop.example?x=1' }, 'invalid_origin');
     await bad({ origin: 'ftp://shop.example' }, 'invalid_origin');
     await bad({ origin: 'not a url' }, 'invalid_origin');
+    await bad({ origin: 'https://*.example' }, 'invalid_origin');
+    await bad({ origin: 'https://*' }, 'invalid_origin');
+    await bad({ origin: 'https://shop.example.' }, 'invalid_origin');
     await bad({ origin: SHOP, allowCustomer: true, redirectUris: ['https://other.example/cb'] }, 'invalid_redirect_uri');
     await bad({ origin: SHOP, allowCustomer: true, redirectUris: [`${SHOP}/cb#frag`] }, 'invalid_redirect_uri');
     await bad({ origin: SHOP, extra: 1 }, 'validation_failed');
@@ -104,6 +159,15 @@ describe('CORS origins managed in the admin', () => {
     expect(tok.headers.get('access-control-allow-credentials')).toBeNull();
     const me = await fetch(`${t.url}/api/customer/auth/me`, { headers: { origin: SHOP } });
     expect(me.headers.get('access-control-allow-origin')).toBe(SHOP);
+    // Userinfo without a token: 401 whose WWW-Authenticate the page may read.
+    const info = await fetch(`${t.url}/oauth2/me`, { headers: { origin: SHOP } });
+    expect(info.status).toBe(401);
+    expect(info.headers.get('www-authenticate')).toBeTruthy();
+    expect(info.headers.get('access-control-allow-origin')).toBe(SHOP);
+    expect(info.headers.get('access-control-expose-headers')).toBe('WWW-Authenticate');
+    const evilInfo = await fetch(`${t.url}/oauth2/me`, { headers: { origin: 'https://evil.example' } });
+    expect(evilInfo.status).toBe(401);
+    expect([...evilInfo.headers.keys()].filter((k) => k.startsWith('access-control-'))).toEqual([]);
 
     // Another origin: no CORS headers, still Vary.
     const other = await preflight('/api/customer/auth/me', 'https://evil.example');
@@ -125,6 +189,10 @@ describe('CORS origins managed in the admin', () => {
     const patched = await api(`/api/admin/cors-origins/${id}`, { method: 'PATCH', body: { redirectUris: [`${SHOP}/auth/cb`] } });
     expect(patched.status).toBe(200);
     expect(patched.body.data.redirectUris).toEqual([`${SHOP}/auth/cb`]);
+    // Stored normalized: a mixed-case host is the same URI.
+    const mixed = await api(`/api/admin/cors-origins/${id}`, { method: 'PATCH', body: { redirectUris: ['https://SHOP.Example/auth/cb', `${SHOP}/auth/cb`] } });
+    expect(mixed.status).toBe(200);
+    expect(mixed.body.data.redirectUris).toEqual([`${SHOP}/auth/cb`]);
     expect((await startCustomerInteraction(t.url, { clientId: STOREFRONT_WEB, redirectUri: `${SHOP}/auth/cb` })).uid).toBeTruthy();
     // A patched origin re-checks the stored redirect URIs.
     const moved = await api(`/api/admin/cors-origins/${id}`, { method: 'PATCH', body: { origin: 'https://shop2.example' } });
@@ -154,6 +222,7 @@ describe('CORS origins managed in the admin', () => {
     expect(await svc.allows('https://nobody.example', 'content')).toBe(false);
     const list = await api('/api/admin/cors-origins');
     expect(list.body.data.map((o: any) => o.origin)).toEqual(['https://content.example']);
+    expect(list.body.config).toEqual(['https://config.example', 'http://legacy.example']);
   });
 
   it('public password reset accepts an origin allowed with customer scope, refuses others', async () => {

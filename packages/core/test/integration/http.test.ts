@@ -153,6 +153,12 @@ describe('HTTP layer owned by core', () => {
       expect((await call(PUBLIC, { headers: { origin: 'https://content.example' } })).headers.get('access-control-allow-origin')).toBeNull();
     });
 
+    it('lists the code-config origins read-only next to the stored ones', async () => {
+      const res = await call('/api/admin/cors-origins', { headers: { cookie } });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: [], config: [ALLOWED] });
+    });
+
     it('/api/store/** gets the customer scope: preflight 204 with customer methods; others get no CORS', async () => {
       const shop = await addOrigin({ origin: 'https://store.example', allowCustomer: true });
       const content = await addOrigin({ origin: 'https://reader.example', allowContent: true });

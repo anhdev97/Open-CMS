@@ -45,9 +45,10 @@ export class CorsOriginsController {
 
   @Get()
   @RequirePermission('settings.cors')
-  async list(@Res({ passthrough: true }) res: Response): Promise<{ data: CorsOrigin[] }> {
+  async list(@Res({ passthrough: true }) res: Response): Promise<{ data: CorsOrigin[]; config: string[] }> {
     res.setHeader('Cache-Control', 'no-store');
-    return { data: await this.origins.list() };
+    // `config`: origins from code config (`cors.origins`, content scope), read-only.
+    return { data: await this.origins.list(), config: this.origins.config() };
   }
 
   @Post()

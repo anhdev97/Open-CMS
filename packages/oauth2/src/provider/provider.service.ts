@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { HttpAdapterHost, ModuleRef } from '@nestjs/core';
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import { buildClients, clientMetadata, realmOf, webClientSpec } from '../clients/clients';
 import type { OAuth2Config } from '../config/schema';
 import {
@@ -108,12 +108,13 @@ export class ProviderService implements OnModuleInit, GrantRevoker {
    * Stores the `opencloudcms-storefront-web` client's metadata (public, PKCE, refresh tokens) with these redirect
    * URIs (also its post-logout URIs) in auth_oauth_clients. The client is not a static provider client: the
    * provider reads this row through the adapter on every request (findAdapterClient), so the change applies on
-   * every instance without restart. An empty list makes the client unknown.
+   * every instance without restart. An empty list makes the client unknown. `trx`: write inside the caller's
+   * transaction (CorsOriginsService serializes its writes with this).
    */
-  async syncWebClient(redirectUris: string[]): Promise<void> {
+  async syncWebClient(redirectUris: string[], trx?: Transaction<AuthTables>): Promise<void> {
     const uris = [...new Set(redirectUris)];
     const json = JSON.stringify(clientMetadata(webClientSpec(this.cfg, uris)));
-    await this.db
+    await (trx ?? this.db)
       .insertInto('auth_oauth_clients')
       .values({ client_id: STOREFRONT_WEB_CLIENT_ID, metadata: json, created_at: new Date(), updated_at: new Date() })
       .onConflict((oc) => oc.column('client_id').doUpdateSet({ metadata: json, updated_at: new Date() }))

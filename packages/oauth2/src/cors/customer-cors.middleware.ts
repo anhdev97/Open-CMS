@@ -7,6 +7,8 @@ export const CORS_ALLOWED_HEADERS = 'Authorization, Content-Type';
 
 type Handler = (req: Request, res: Response, next: NextFunction) => void;
 
+const isProviderPath = (req: Request) => /^\/oauth2\//i.test(req.originalUrl ?? req.url);
+
 /**
  * oidc-provider (mounted at /oauth2) runs its own CORS unless the answer already has `Access-Control-*` headers: it
  * echoes any Origin until the client is known (so every early error, e.g. an unknown client, would carry it). For an
@@ -39,6 +41,8 @@ export function customerCorsMiddleware(service: CorsOriginsService): Handler {
         res.setHeader('Access-Control-Allow-Methods', CUSTOMER_CORS_METHODS);
         res.setHeader('Access-Control-Allow-Headers', CORS_ALLOWED_HEADERS);
         res.setHeader('Access-Control-Max-Age', '600');
+        // oidc-provider's 401s (userinfo, revocation) explain themselves in WWW-Authenticate.
+        if (isProviderPath(req)) res.setHeader('Access-Control-Expose-Headers', 'WWW-Authenticate');
       }
       if (preflight) {
         res.status(204).end();

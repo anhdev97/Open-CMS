@@ -62,6 +62,8 @@ export async function createTestApp(
     configureApp?: (app: INestApplication) => void;
     authHooks?: AuthHooks[];
     otp?: OtpOptions;
+    /** Code-config CORS origins (core's `cors.origins`): content scope, read-only. */
+    configOrigins?: string[];
   } = {},
 ): Promise<TestApp> {
   const testDb = opts.db ?? (await startTestDb());
@@ -97,7 +99,7 @@ export async function createTestApp(
     const mod = await Test.createTestingModule({
       imports: [
         TestDbModule,
-        OAuth2Module.forRoot({ dbToken: TEST_DB, env: fullEnv, auth: opts.auth, coreReady: coreReadyToken, authHooks: opts.authHooks, otp: opts.otp }),
+        OAuth2Module.forRoot({ dbToken: TEST_DB, env: fullEnv, auth: opts.auth, coreReady: coreReadyToken, authHooks: opts.authHooks, otp: opts.otp, configOrigins: opts.configOrigins }),
       ],
     }).compile();
     app = mod.createNestApplication({ logger: false });

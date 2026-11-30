@@ -92,6 +92,7 @@ export class OpenCloudCmsModule implements NestModule, OnModuleInit, BeforeAppli
           publicPathPrefixes: ['/api/content/'],
           auth: input.auth,
           env: input.env,
+          configOrigins: input.cors?.origins,
         }),
         AssetsModule.forRoot({ dbToken: OPENCLOUDCMS_DB, assets: input.assets ?? null }),
       ],
