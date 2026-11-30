@@ -1,4 +1,5 @@
 import {
+  composedDetailLinks,
   COLLECTION_LIST_DEFAULT_LIMIT,
   COLLECTION_LIST_MAX_LIMIT,
   collectionListsOf,
@@ -65,26 +66,6 @@ function imageEntryPaths(n: ComposedNode, out = new Set<string>()): Set<string> 
   }
   for (const c of n.children ?? []) imageEntryPaths(c, out);
   return out;
-}
-
-/**
- * apiIds whose detail path an `entryUrl` of the tree uses: inside a CollectionList without its own `urlPattern` the
- * list's type; elsewhere the binding's type when the binding has no `urlPattern` (decision 6, 9).
- */
-function detailLinksOf(spec: ComposedBlockSpec): string[] {
-  const out = new Set<string>();
-  const walk = (n: ComposedNode, list: CollectionListProps | undefined) => {
-    const inList = n.el === 'CollectionList' ? (n.props as unknown as CollectionListProps) : list;
-    for (const s of Object.values(n.bind ?? {})) {
-      if (s.from !== 'entryUrl') continue;
-      if (list) {
-        if (!list.urlPattern && list.apiId) out.add(list.apiId);
-      } else if (spec.binding && !spec.binding.urlPattern) out.add(spec.binding.apiId);
-    }
-    for (const c of n.children ?? []) walk(c, inList);
-  };
-  walk(spec.tree, undefined);
-  return [...out];
 }
 
 /** Options of the editor `layout` select (carousel values only for a carousel spec layout). */
@@ -233,7 +214,7 @@ export function defineComposedBlock(spec: ComposedBlockSpec): ComposedBlockDefin
   Object.assign(fields, generated);
 
   const assetPaths = [...imageEntryPaths(spec.tree)];
-  const detailLinks = detailLinksOf(spec);
+  const detailLinks = composedDetailLinks(spec);
   return {
     name: spec.name,
     label: spec.label,

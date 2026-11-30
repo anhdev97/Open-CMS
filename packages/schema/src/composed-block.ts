@@ -394,6 +394,39 @@ export interface ValidateComposedOptions {
 /** Key names a CollectionList may not take (besides manual field names and the other lists' keys). */
 const RESERVED_LIST_KEY_RE = /^(entry|entries|layout|slot\d*|region)$/;
 
+/**
+ * True when `key` is reserved for a CollectionList of a spec of `kind`: generated field names (`entry`, `entries`,
+ * `layout`, `slot…`, `region`), core block props, `Object.prototype` names, `name` in an overlay and `pageContent`
+ * in a layout. Manual field names and the other lists' keys are checked separately.
+ */
+export function isReservedListKey(key: string, kind: ComposedBlockKind = 'block'): boolean {
+  return RESERVED_LIST_KEY_RE.test(key) || RESERVED_BLOCK_PROPS.includes(key) || key in Object.prototype
+    || (kind === 'overlay' && key === 'name') || (kind === 'layout' && key === 'pageContent');
+}
+
+/** Suffix of a CollectionList's generated editor layout field: `<key>__layout`. */
+export const LIST_LAYOUT_SUFFIX = '__layout';
+
+/**
+ * apiIds whose detail path an `entryUrl` of the tree uses: inside a CollectionList without its own `urlPattern` the
+ * list's type; elsewhere the binding's type when the binding has no `urlPattern` (decisions 6, 9).
+ */
+export function composedDetailLinks(spec: Pick<ComposedBlockSpec, 'tree' | 'binding'>): string[] {
+  const out = new Set<string>();
+  const walk = (n: ComposedNode, list: CollectionListProps | undefined) => {
+    const inList = n.el === 'CollectionList' ? (n.props as unknown as CollectionListProps) : list;
+    for (const s of Object.values(n.bind ?? {})) {
+      if (s.from !== 'entryUrl') continue;
+      if (list) {
+        if (!list.urlPattern && list.apiId) out.add(list.apiId);
+      } else if (spec.binding && !spec.binding.urlPattern) out.add(spec.binding.apiId);
+    }
+    for (const c of n.children ?? []) walk(c, inList);
+  };
+  walk(spec.tree, undefined);
+  return [...out];
+}
+
 export function validateComposedSpec(spec: unknown, opts: ValidateComposedOptions = {}): ComposedIssue[] {
   const issues: ComposedIssue[] = [];
   const add = (path: (string | number)[], message: string) => issues.push({ path, message });
@@ -601,8 +634,7 @@ export function validateComposedSpec(spec: unknown, opts: ValidateComposedOption
         const kp = [...pp, 'key'];
         if (listKeys.has(key)) add(kp, `duplicate CollectionList key "${key}"`);
         else if (fieldNames.has(key)) add(kp, `key collides with field "${key}"`);
-        else if (RESERVED_LIST_KEY_RE.test(key) || RESERVED_BLOCK_PROPS.includes(key) || key in Object.prototype
-          || (specKind === 'overlay' && key === 'name') || (specKind === 'layout' && key === 'pageContent')) {
+        else if (isReservedListKey(key, specKind)) {
           add(kp, `"${key}" is reserved`);
         }
         listKeys.add(key);

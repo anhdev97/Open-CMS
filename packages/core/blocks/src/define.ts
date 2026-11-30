@@ -1,4 +1,4 @@
-import { BLOCK_FIELD_KEY_RE, COLLECTION_LIST_KEY_RE, OVERLAY_NAME_RE, RESERVED_BLOCK_PROPS, validateButtonAction, validateComposedSpec, validateLocalizedText, type BlockManifest } from '@opencloudcms/schema';
+import { BLOCK_FIELD_KEY_RE, COLLECTION_LIST_KEY_RE, LIST_LAYOUT_SUFFIX, OVERLAY_NAME_RE, RESERVED_BLOCK_PROPS, validateButtonAction, validateComposedSpec, validateLocalizedText, type BlockManifest } from '@opencloudcms/schema';
 import { optionValue } from './fields';
 import { MAX_TRACKS, tracksValid } from './tracks';
 import { COLOR_TOKENS, SPACING_TOKENS, type BlockDefinition, type BlockField, type BlockRegistry } from './types';
@@ -17,7 +17,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 /** Field name prefix of the slot of each `Region` of a layout block (`region__header`). */
 export const REGION_FIELD_PREFIX = 'region__';
 /** Field name suffix of the editor layout select of a CollectionList (`list__layout`); manual fields never use `__`. */
-export const LIST_LAYOUT_SUFFIX = '__layout';
+export { LIST_LAYOUT_SUFFIX };
 const BLOCK_KINDS = ['block', 'layout', 'overlay'];
 const show = (v: unknown) => JSON.stringify(v);
 /** `['tree', 'children', 0, 'el']` → `tree.children.0.el`. */

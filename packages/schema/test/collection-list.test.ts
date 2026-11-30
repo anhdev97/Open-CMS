@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  collectionListsOf, composedFieldNameIssue, ELEMENT_BINDABLE, INTERACTIVE_ELEMENTS, isBreakingChange, validateComposedSpec,
+  collectionListsOf, composedDetailLinks, composedFieldNameIssue, isReservedListKey, ELEMENT_BINDABLE, INTERACTIVE_ELEMENTS, isBreakingChange, validateComposedSpec,
   type ComposedBlockSpec, type ComposedNode,
 } from '../src/composed-block';
 
@@ -182,5 +182,28 @@ describe('isBreakingChange with lists', () => {
     expect(isBreakingChange(a, mut(a, (x) => (x.tree.children[1].props.key = 'faqs')))).toBe(true);
     expect(isBreakingChange(a, mut(a, (x) => (x.tree.children[1].props.apiId = 'product')))).toBe(true);
     expect(isBreakingChange(a, mut(a, (x) => (x.tree.children[1].props.limit = 4)))).toBe(false);
+  });
+});
+
+describe('shared CollectionList helpers', () => {
+  it('isReservedListKey matches the validator rule', () => {
+    for (const k of ['region', 'entry', 'entries', 'layout', 'slot', 'slot2', 'id', 'puck', 'constructor']) expect(isReservedListKey(k)).toBe(true);
+    for (const k of ['list', 'list2', 'questions', 'name', 'pageContent']) expect(isReservedListKey(k)).toBe(false);
+    expect(isReservedListKey('name', 'overlay')).toBe(true);
+    expect(isReservedListKey('pageContent', 'layout')).toBe(true);
+  });
+  it('composedDetailLinks lists the types whose detail path an entryUrl uses', () => {
+    expect(composedDetailLinks(questions())).toEqual(['question']);
+    const withPattern = questions();
+    (withPattern.tree.children![1].props as Record<string, unknown>).urlPattern = '/q/{slug}';
+    expect(composedDetailLinks(withPattern)).toEqual([]);
+    expect(composedDetailLinks({
+      binding: { apiId: 'product', mode: 'single' },
+      tree: { el: 'Card', bind: { href: { from: 'entryUrl' } } },
+    })).toEqual(['product']);
+    expect(composedDetailLinks({
+      binding: { apiId: 'product', mode: 'single', urlPattern: '/p/{slug}' },
+      tree: { el: 'Card', bind: { href: { from: 'entryUrl' } } },
+    })).toEqual([]);
   });
 });
