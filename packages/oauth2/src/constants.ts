@@ -13,6 +13,16 @@ export const CUSTOMER_SCOPES = ['openid', 'profile', 'email', 'phone', 'offline_
 export const SESSION_COOKIE = 'oc_session';
 export const LOGIN_COOKIE = 'oc_login';
 export const IDP_COOKIE = 'oc_idp';
+/** The site's customer BFF session cookie (httpOnly, `path=/`). */
+export const CUSTOMER_SESSION_COOKIE = 'oc_customer';
+/** Sealed PKCE/state of a customer BFF login (path `/api/customer/auth`, 600 s). */
+export const CUSTOMER_LOGIN_COOKIE = 'oc_customer_login';
+/** The admin SessionStore (also under its class token `SessionStore`). */
+export const ADMIN_SESSIONS = Symbol('ADMIN_SESSIONS');
+/** SessionStore over `auth_customer_sessions` (customer TTLs from `storefront.ttl`). */
+export const CUSTOMER_SESSIONS = Symbol('CUSTOMER_SESSIONS');
+/** OidcClient of the site's customer BFF (`opencloudcms-storefront`); the admin one keeps the class token `OidcClient`. */
+export const CUSTOMER_OIDC_CLIENT = Symbol('CUSTOMER_OIDC_CLIENT');
 export const RATE_LIMITER = Symbol('RATE_LIMITER');
 export const GRANT_REVOKER = Symbol('GRANT_REVOKER');
 export const OAUTH2_CONFIG = Symbol('OAUTH2_CONFIG');

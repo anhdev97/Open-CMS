@@ -1,10 +1,13 @@
 import { Global, Module, type DynamicModule, type InjectionToken } from '@nestjs/common';
+import type { Kysely } from 'kysely';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { AuditService } from './audit/audit.service';
 import { AuthController } from './bff/auth.controller';
-import { OidcClient } from './bff/oidc-client';
-import { SessionStore } from './bff/session.store';
+import { OidcClient, STOREFRONT_OIDC_CLIENT } from './bff/oidc-client';
+import { ADMIN_SESSION_TABLE, CUSTOMER_SESSION_TABLE, SessionStore } from './bff/session.store';
+import { CustomerAuthController } from './customers/customer-auth.controller';
 import { loadConfig, type AuthFileConfig, type OAuth2Config } from './config/schema';
+import type { AuthTables } from './db/types';
 import { ApiExceptionFilter, AuthExceptionFilter } from './errors';
 import { GroupsController, PermissionsController } from './groups/groups.controller';
 import { GroupsService } from './groups/groups.service';
@@ -16,6 +19,7 @@ import { AuthGuard } from './guard/auth.guard';
 import { SessionAuthenticator } from './guard/session-auth.service';
 import { CleanupService } from './maintenance/cleanup.service';
 import {
+  ADMIN_SESSIONS, CUSTOMER_OIDC_CLIENT, CUSTOMER_SESSIONS,
   AUTH_HOOKS, AUTH_SETTINGS, OAUTH2_ENV, CORE_READY, PUBLIC_PATH_PREFIXES, GRANT_REVOKER, OAUTH2_CONFIG, OAUTH2_DB, RATE_LIMITER, type CoreReady,
 } from './constants';
 import { IdentityLinker } from './idp/identity-linker';
@@ -30,7 +34,7 @@ import { OtpService } from './otp/otp.service';
 import { OTP_OPTIONS, ConsoleOtpSender, RandomOtpGenerator, type OtpOptions } from './otp/otp.types';
 import { PasswordService } from './security/password';
 import { InMemoryRateLimiter } from './security/rate-limiter';
-import { ConfigAuthSettingsProvider } from './settings/settings.provider';
+import { ConfigAuthSettingsProvider, type AuthSettingsProvider } from './settings/settings.provider';
 import { BootstrapService } from './setup/bootstrap.service';
 import { SetupController } from './setup/setup.controller';
 import { SetupState } from './setup/setup-state';
@@ -71,6 +75,7 @@ export class OAuth2Module {
       controllers: [
         SetupController, InteractionController, CustomerInteractionController, IdpController, AuthController, UsersController, PasswordController,
         GroupsController, PermissionsController, CustomerAuthSettingsController, CustomerAuthMethodsController,
+        CustomerAuthController,
       ],
       providers: [
         { provide: OAUTH2_DB, useExisting: opts.dbToken },
@@ -121,8 +126,26 @@ export class OAuth2Module {
         },
         ProviderService,
         InteractionService,
-        OidcClient,
-        SessionStore,
+        // Admin BFF client and sessions keep their class tokens; the site's customer BFF has its own.
+        { provide: OidcClient, useFactory: (cfg: OAuth2Config) => new OidcClient(cfg), inject: [OAUTH2_CONFIG] },
+        {
+          provide: CUSTOMER_OIDC_CLIENT,
+          useFactory: (cfg: OAuth2Config) => new OidcClient(cfg, STOREFRONT_OIDC_CLIENT),
+          inject: [OAUTH2_CONFIG],
+        },
+        {
+          provide: SessionStore,
+          useFactory: (db: Kysely<AuthTables>, cfg: OAuth2Config, settings: AuthSettingsProvider) =>
+            new SessionStore(db, cfg, settings, ADMIN_SESSION_TABLE),
+          inject: [OAUTH2_DB, OAUTH2_CONFIG, AUTH_SETTINGS],
+        },
+        { provide: ADMIN_SESSIONS, useExisting: SessionStore },
+        {
+          provide: CUSTOMER_SESSIONS,
+          useFactory: (db: Kysely<AuthTables>, cfg: OAuth2Config) =>
+            new SessionStore(db, cfg, { getTtls: async () => cfg.storefront.ttl }, CUSTOMER_SESSION_TABLE),
+          inject: [OAUTH2_DB, OAUTH2_CONFIG],
+        },
         SessionAuthenticator,
         // Spec §6.4: only IdPs that are configured; today the single generic OIDC one.
         {
@@ -156,8 +179,26 @@ export class OAuth2Module {
         BootstrapService,
         ProviderService,
         InteractionService,
-        OidcClient,
-        SessionStore,
+        // Admin BFF client and sessions keep their class tokens; the site's customer BFF has its own.
+        { provide: OidcClient, useFactory: (cfg: OAuth2Config) => new OidcClient(cfg), inject: [OAUTH2_CONFIG] },
+        {
+          provide: CUSTOMER_OIDC_CLIENT,
+          useFactory: (cfg: OAuth2Config) => new OidcClient(cfg, STOREFRONT_OIDC_CLIENT),
+          inject: [OAUTH2_CONFIG],
+        },
+        {
+          provide: SessionStore,
+          useFactory: (db: Kysely<AuthTables>, cfg: OAuth2Config, settings: AuthSettingsProvider) =>
+            new SessionStore(db, cfg, settings, ADMIN_SESSION_TABLE),
+          inject: [OAUTH2_DB, OAUTH2_CONFIG, AUTH_SETTINGS],
+        },
+        { provide: ADMIN_SESSIONS, useExisting: SessionStore },
+        {
+          provide: CUSTOMER_SESSIONS,
+          useFactory: (db: Kysely<AuthTables>, cfg: OAuth2Config) =>
+            new SessionStore(db, cfg, { getTtls: async () => cfg.storefront.ttl }, CUSTOMER_SESSION_TABLE),
+          inject: [OAUTH2_DB, OAUTH2_CONFIG],
+        },
         SessionAuthenticator,
         IDENTITY_PROVIDERS,
         IdentityLinker,

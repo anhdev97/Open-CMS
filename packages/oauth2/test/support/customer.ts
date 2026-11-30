@@ -5,7 +5,7 @@ import { ProviderService } from '../../src/provider/provider.service';
 import type { Kysely } from 'kysely';
 import type { AuthTables } from '../../src/db/types';
 import { normalizeIdentifier } from '../../src/customers/identifier';
-import { CookieJar, startInteraction, submitAutoForms, type StartedInteraction, type StartInteractionOptions } from './interaction';
+import { CookieJar, followToCode, startInteraction, submitAutoForms, type StartedInteraction, type StartInteractionOptions } from './interaction';
 
 export const STOREFRONT = 'opencloudcms-storefront';
 export const STOREFRONT_MOBILE = 'opencloudcms-storefront-mobile';
@@ -164,4 +164,54 @@ export async function customerOtpSignIn(
   const res = await customerInteractionPost(t.url, started, 'otp/verify', body);
   if (res.status !== 200) throw new Error(`customer otp verify ${res.status}: ${JSON.stringify(res.body)}`);
   return new URL(res.body.redirectTo, t.url).toString();
+}
+
+export interface CustomerLoginResult {
+  /** The browser: holds `oc_customer` (and the provider's own cookies) after a successful sign-in. */
+  cookies: CookieJar;
+  /** Value of the `oc_customer` cookie set by the callback (undefined if none was set). */
+  sessionCookie?: string;
+  /** Set-Cookie lines of the callback response. */
+  callbackSetCookies: string[];
+  /** Location of the callback's 302. */
+  finalLocation: string;
+}
+
+/**
+ * Drives the site's customer BFF like a browser: `GET /api/customer/auth/login` → `/oauth2/auth` → `/account/login?uid`
+ * → OTP sign-in through the real interaction routes (`code`, default `123456`: needs `FixedOtpGenerator`) or, with
+ * `opts.password`, password sign-in → provider resume redirects → `GET /api/customer/auth/callback`.
+ * `opts.cookies` reuses a browser (switching accounts there makes the provider answer with an auto-submitting
+ * logout form, which is followed).
+ */
+export async function customerLogin(
+  t: { url: string; db: Kysely<AuthTables> },
+  identifier: string,
+  opts: { returnTo?: string; cookies?: CookieJar; password?: string; code?: string; name?: string } = {},
+): Promise<CustomerLoginResult> {
+  const cookies = opts.cookies ?? new CookieJar();
+  const q = opts.returnTo !== undefined ? `?${new URLSearchParams({ returnTo: opts.returnTo })}` : '';
+  const login = await cookies.fetch(`${t.url}/api/customer/auth/login${q}`);
+  const authUrl = login.headers.get('location');
+  if (login.status !== 302 || !authUrl) throw new Error(`customer login ${login.status}: ${await login.text()}`);
+  const toLogin = await cookies.fetch(new URL(authUrl, t.url).toString());
+  const loc = new URL(toLogin.headers.get('location') ?? '', t.url);
+  const uid = loc.searchParams.get('uid');
+  if (!uid) throw new Error(`unexpected authorize answer ${toLogin.status} ${loc}`);
+  const started: StartedInteraction = { uid, cookies, verifier: '', state: '', nonce: '' };
+
+  let resume: string;
+  if (opts.password !== undefined) {
+    const res = await customerInteractionPost(t.url, started, 'password', { identifier, password: opts.password });
+    if (res.status !== 200) throw new Error(`customer password ${res.status}: ${JSON.stringify(res.body)}`);
+    resume = new URL(res.body.redirectTo, t.url).toString();
+  } else {
+    resume = await customerOtpSignIn(t, started, identifier, { code: opts.code, name: opts.name });
+  }
+  const { location } = await followToCode(t.url, resume, cookies, `${t.url}/api/customer/auth/callback`);
+  const cb = await cookies.fetch(location);
+  const callbackSetCookies = cb.headers.getSetCookie();
+  const line = callbackSetCookies.find((l) => l.startsWith('oc_customer='));
+  const sessionCookie = line ? line.split(';')[0]!.slice('oc_customer='.length) || undefined : undefined;
+  return { cookies, sessionCookie, callbackSetCookies, finalLocation: cb.headers.get('location') ?? '' };
 }
