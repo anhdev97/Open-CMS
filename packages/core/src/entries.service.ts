@@ -4,7 +4,7 @@ import type { ContentTypeDefinition, FieldDefinition, Locale } from '@opencloudc
 import { AuthError, type RequestUser } from '@opencloudcms/oauth2';
 import { EntryRepository, type ListQuery, type PrepareData, type Status } from './entry.repository';
 import { PrivateAssetOwnership } from './private-assets';
-import { OPENCLOUDCMS_DB, OPENCLOUDCMS_OPTIONS, type HookContext, type ResolvedOpenCloudCmsOptions } from './options';
+import { OPENCLOUDCMS_DB, OPENCLOUDCMS_OPTIONS, type HookActor, type HookContext, type ResolvedOpenCloudCmsOptions } from './options';
 import { ContentRegistry } from './registry.service';
 import { applySlugs, checkDeferredSlugs, checkPublishSlugs, hasSlugPatterns, lockSlugs, prepareSlugInput, slugFields, splitSlugInput } from './slugs';
 import { WorkflowService } from './workflow.service';
@@ -27,6 +27,8 @@ export interface ListParams {
 
 /** Write options for trusted server-side callers. */
 export interface EntryWriteOptions {
+  /** Reported to hooks as `ctx.actor`. Default `system`. */
+  actor?: HookActor;
   /**
    * @internal Bypasses the admin API's `readOnly` rule. Only `PrivateEntriesService` sets it; request handlers must
    * never pass it.
@@ -57,6 +59,9 @@ function sameValue(field: FieldDefinition, sent: unknown, stored: unknown): bool
   return canonical(sent) === canonical(stored);
 }
 
+const SYSTEM: HookActor = { kind: 'system' };
+const adminActor = (user: { id?: string }): HookActor => (user.id ? { kind: 'admin', id: user.id } : SYSTEM);
+
 const readOnlyError = (paths: string[]) =>
   new UnprocessableEntityException({
     code: 'read_only',
@@ -75,8 +80,8 @@ export class EntriesService {
     @Inject(PrivateAssetOwnership) private readonly assetOwnership: PrivateAssetOwnership,
   ) {}
 
-  private ctx(apiId: string, locale: string): HookContext {
-    return { apiId, locale, db: this.db };
+  private ctx(apiId: string, locale: string, actor: HookActor = SYSTEM): HookContext {
+    return { apiId, locale, db: this.db, actor };
   }
 
   private locale(locale?: string): string {
@@ -196,7 +201,7 @@ export class EntriesService {
     let data = this.validate(def, prepareSlugInput(def, body, null, null), 'draft');
     if (!opts.writeReadOnly) this.checkReadOnlyCreate(def, data);
     for (const h of this.registry.hooksFor(apiId)) {
-      const r = await h.beforeCreate?.(data, this.ctx(apiId, loc));
+      const r = await h.beforeCreate?.(data, this.ctx(apiId, loc, opts.actor));
       if (r && typeof r === 'object') data = r as Row;
     }
     await this.assetOwnership.assertNoPrivate(def, data);
@@ -207,7 +212,9 @@ export class EntriesService {
       (trx, id) => this.assetOwnership.attach(trx, def, id, data),
       this.slugStep(def, data, loc, 'create'),
     );
-    return this.get(apiId, documentId, 'draft', loc);
+    const created = await this.get(apiId, documentId, 'draft', loc);
+    for (const h of this.registry.hooksFor(apiId)) await h.afterCreate?.(created.data, this.ctx(apiId, loc, opts.actor));
+    return created;
   }
 
   /** `user` absent = trusted server-side call: the In review lock (B7) does not apply. */
@@ -216,16 +223,17 @@ export class EntriesService {
     documentId: string,
     body: unknown,
     locale?: string,
-    user?: Pick<RequestUser, 'permissions'>,
+    user?: Pick<RequestUser, 'permissions'> & { id?: string },
     opts?: { expectedUpdatedAt?: string } & EntryWriteOptions,
   ) {
     const def = this.registry.get(apiId);
     const loc = this.locale(locale);
+    const actor = opts?.actor ?? (user ? adminActor(user) : SYSTEM);
     const slugInput = splitSlugInput(def, body, documentId);
     let data = this.validate(def, slugInput.body, 'draft');
     if (!opts?.writeReadOnly) data = await this.stripReadOnlyUpdate(def, documentId, data, loc);
     for (const h of this.registry.hooksFor(apiId)) {
-      const r = await h.beforeUpdate?.(data, { ...this.ctx(apiId, loc), documentId });
+      const r = await h.beforeUpdate?.(data, { ...this.ctx(apiId, loc, actor), documentId });
       if (r && typeof r === 'object') data = r as Row;
     }
     await this.assetOwnership.assertNoPrivate(def, data);
@@ -249,7 +257,9 @@ export class EntriesService {
       this.slugStep(def, data, loc, 'update', slugInput.deferred),
     );
     if (replaced.length) await this.assetOwnership.deleteDetached(replaced);
-    return this.get(apiId, documentId, 'draft', loc);
+    const updated = await this.get(apiId, documentId, 'draft', loc);
+    for (const h of this.registry.hooksFor(apiId)) await h.afterUpdate?.(updated.data, { ...this.ctx(apiId, loc, actor), documentId });
+    return updated;
   }
 
   /**
@@ -289,7 +299,7 @@ export class EntriesService {
     });
     if (issues.length) throw new BadRequestException({ message: `Cannot publish ${apiId}: validation failed`, issues });
 
-    const ctx = { ...this.ctx(apiId, this.options.config.defaultLocale), force: opts.force === true };
+    const ctx = { ...this.ctx(apiId, this.options.config.defaultLocale, adminActor(user)), force: opts.force === true };
     for (const h of this.registry.hooksFor(apiId)) await h.beforePublish?.(doc, ctx);
     await this.repo.publish(def, documentId, doc, async (trx) => {
       if (hasSlugPatterns(def)) {
@@ -307,32 +317,34 @@ export class EntriesService {
     return this.get(apiId, documentId, 'published');
   }
 
-  async unpublish(apiId: string, documentId: string, user: Pick<RequestUser, 'permissions'>, opts: { force?: boolean } = {}) {
+  async unpublish(apiId: string, documentId: string, user: Pick<RequestUser, 'permissions'> & { id?: string }, opts: { force?: boolean } = {}) {
     const def = this.registry.get(apiId);
     this.assertNotPrivate(def);
     this.assertCanPublish(def, user);
     // Guards run in the unpublish transaction (ctx.db is it), so they can lock and see what they guard.
+    const actor = adminActor(user);
     const removed = await this.db.transaction().execute(async (trx) => {
-      const ctx = { ...this.ctx(apiId, this.options.config.defaultLocale), db: trx, force: opts.force === true };
+      const ctx = { ...this.ctx(apiId, this.options.config.defaultLocale, actor), db: trx, force: opts.force === true };
       for (const h of this.registry.hooksFor(apiId)) await h.beforeUnpublish?.(documentId, ctx);
       return this.repo.unpublish(def, documentId, trx);
     });
     if (!removed) throw new NotFoundException(`${apiId} ${documentId} is not published`);
-    for (const h of this.registry.hooksFor(apiId)) await h.afterUnpublish?.(documentId, this.ctx(apiId, this.options.config.defaultLocale));
+    for (const h of this.registry.hooksFor(apiId)) await h.afterUnpublish?.(documentId, this.ctx(apiId, this.options.config.defaultLocale, actor));
     return { ok: true };
   }
 
-  async remove(apiId: string, documentId: string) {
+  async remove(apiId: string, documentId: string, opts: { actor?: HookActor } = {}) {
     const def = this.registry.get(apiId);
+    const actor = opts.actor ?? SYSTEM;
     const guard = async (trx: Kysely<any>) => {
       // In the delete transaction (ctx.db is it), so guards can lock and see what they guard.
-      const ctx = { ...this.ctx(apiId, this.options.config.defaultLocale), db: trx };
+      const ctx = { ...this.ctx(apiId, this.options.config.defaultLocale, actor), db: trx };
       for (const h of this.registry.hooksFor(apiId)) await h.beforeDelete?.(documentId, ctx);
       await this.workflow.guardDelete(trx, def, documentId);
     };
     if (!(await this.repo.delete(def, documentId, guard))) throw new NotFoundException(`${apiId} ${documentId} not found`);
     await this.assetOwnership.deleteOwned(def, documentId);
-    for (const h of this.registry.hooksFor(apiId)) await h.afterDelete?.(documentId, this.ctx(apiId, this.options.config.defaultLocale));
+    for (const h of this.registry.hooksFor(apiId)) await h.afterDelete?.(documentId, this.ctx(apiId, this.options.config.defaultLocale, actor));
     return { ok: true };
   }
 

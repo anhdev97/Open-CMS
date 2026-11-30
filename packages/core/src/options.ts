@@ -9,10 +9,15 @@ export const OPENCLOUDCMS_DB = Symbol('OPENCLOUDCMS_DB');
 /** Provides a `CoreReady` holder that OpenCloudCmsModule settles once the database is known to be migrated. */
 export const CORE_READY_CORE = Symbol('CORE_READY_CORE');
 
+/** Who caused the write: an admin user, a storefront customer, or trusted server-side code. */
+export type HookActor = { kind: 'admin'; id: string } | { kind: 'customer'; id: string } | { kind: 'system' };
+
 export interface HookContext {
   apiId: string;
   locale: string;
   db: Kysely<any>;
+  /** Always set. Admin API calls run as the signed-in admin; server-side calls as `system` unless they name a customer or user. */
+  actor: HookActor;
   /**
    * Set on publish / unpublish when the request asked to skip checks that honour it (pages: publish `{ force: true }`
    * skips unknown-block checks; unpublish `?force=true` unpublishes a base page that pages still use).
@@ -24,6 +29,10 @@ export interface EntryHooks {
   /** May return modified data. Throw to reject. */
   beforeCreate?(data: Record<string, unknown>, ctx: HookContext): unknown;
   beforeUpdate?(data: Record<string, unknown>, ctx: HookContext & { documentId: string }): unknown;
+  /** Runs after the entry is committed, with the stored draft. A throw propagates to the caller (the write stays). */
+  afterCreate?(entry: Record<string, unknown>, ctx: HookContext): unknown;
+  /** Runs after the update is committed, with the updated draft. A throw propagates to the caller (the write stays). */
+  afterUpdate?(entry: Record<string, unknown>, ctx: HookContext & { documentId: string }): unknown;
   /** Throw to block publishing (e.g. business validation). */
   beforePublish?(document: PublishedDocument, ctx: HookContext): unknown;
   /**

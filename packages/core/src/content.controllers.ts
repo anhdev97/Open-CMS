@@ -153,8 +153,8 @@ export class AdminContentController {
 
   @RequirePermission('content.create')
   @Post(':apiId')
-  async create(@Param('apiId') apiId: string, @Body() body: unknown, @Query('locale') locale?: string) {
-    return this.withPageWarnings(apiId, await this.entries.create(apiId, body, locale));
+  async create(@Param('apiId') apiId: string, @Body() body: unknown, @CurrentUser() user: RequestUser, @Query('locale') locale?: string) {
+    return this.withPageWarnings(apiId, await this.entries.create(apiId, body, locale, { actor: { kind: 'admin', id: user.id } }));
   }
 
   /** Partial update of the draft; `If-Match: <updatedAt ISO>` enables the stale-draft check (409 `stale_draft`). */
@@ -229,8 +229,8 @@ export class AdminContentController {
 
   @RequirePermission('content.delete')
   @Delete(':apiId/:documentId')
-  remove(@Param('apiId') apiId: string, @Param('documentId', ParseUUIDPipe) documentId: string) {
-    return this.entries.remove(apiId, documentId);
+  remove(@Param('apiId') apiId: string, @Param('documentId', ParseUUIDPipe) documentId: string, @CurrentUser() user: RequestUser) {
+    return this.entries.remove(apiId, documentId, { actor: { kind: 'admin', id: user.id } });
   }
 
   @RequirePermission('content.read')
