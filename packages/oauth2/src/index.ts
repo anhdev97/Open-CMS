@@ -11,6 +11,8 @@ export * from './guard/current-user.decorator';
 export * from './permissions';
 export * from './guard/auth.guard';
 export * from './guard/session-auth.service';
+export { CustomerAuth, CurrentCustomer, CUSTOMER_AUTH_KEY, type RequestCustomer } from './guard/customer-auth.decorator';
+export { CustomerAuthenticator, type CustomerRequest, type RequestCustomerAuth } from './guard/customer-authenticator';
 export * from './setup/bootstrap.service';
 export * from './setup/setup-state';
 export * from './setup/setup.controller';

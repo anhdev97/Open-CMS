@@ -5,7 +5,7 @@ import type { Request, Response } from 'express';
 import { AuditService } from '../audit/audit.service';
 import { isSecureUrl, parseCookies, serializeCookie } from '../bff/cookies';
 import type { OidcClient } from '../bff/oidc-client';
-import type { SessionRow, SessionStore } from '../bff/session.store';
+import type { SessionStore } from '../bff/session.store';
 import type { OAuth2Config } from '../config/schema';
 import {
   CUSTOMER_LOGIN_COOKIE, CUSTOMER_OIDC_CLIENT, CUSTOMER_SESSION_COOKIE, CUSTOMER_SESSIONS, GRANT_REVOKER, OAUTH2_CONFIG, OAUTH2_DB,
@@ -13,9 +13,11 @@ import {
 } from '../constants';
 import type { AuthTables } from '../db/types';
 import { AuthError } from '../errors';
+import { CurrentCustomer, CustomerAuth, type RequestCustomer } from '../guard/customer-auth.decorator';
+import type { CustomerRequest } from '../guard/customer-authenticator';
 import { Public } from '../guard/public.decorator';
+import { ProviderService } from '../provider/provider.service';
 import { deriveKey, open, seal, sha256 } from '../security/crypto';
-import { assertSameOrigin } from '../security/origin';
 import { sanitizeCustomerReturnTo } from '../security/return-to';
 import type { GrantRevoker } from '../users/user.service';
 import { AuthHookRunner } from './auth-hooks';
@@ -31,12 +33,6 @@ interface LoginState {
   returnTo: string;
 }
 
-/** A resolved customer BFF session (Task 10's `@CustomerAuth()` replaces the resolution). */
-interface CustomerSession {
-  session: SessionRow;
-  customer: Customer;
-}
-
 const random = () => randomBytes(32).toString('base64url');
 const first = (v: unknown): string | undefined =>
   typeof v === 'string' ? v : Array.isArray(v) && typeof v[0] === 'string' ? v[0] : undefined;
@@ -47,8 +43,8 @@ const methodOf = (amr: string[] | undefined): 'otp' | 'password' => (amr?.includ
 /**
  * The site's customer BFF (spec goal 7): the same design as the admin BFF (`/api/auth`), as the confidential
  * client `opencloudcms-storefront`, with its own cookies (`oc_customer_login`, `oc_customer`) and table
- * (`auth_customer_sessions`). No token reaches the browser. Every route is `@Public()` for the admin AuthGuard;
- * `me` and `logout` resolve the customer session themselves. All routes answer 404 while the storefront is off.
+ * (`auth_customer_sessions`). No token reaches the browser. `login` / `callback` are `@Public()`; `me` / `logout` are
+ * `@CustomerAuth()` (the site's cookie or a mobile/web bearer token). All routes answer 404 while the storefront is off.
  */
 @Controller('api/customer/auth')
 export class CustomerAuthController {
@@ -65,6 +61,7 @@ export class CustomerAuthController {
     @Inject(AuthHookRunner) private readonly hooks: AuthHookRunner,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(GRANT_REVOKER) private readonly revoker: GrantRevoker,
+    @Inject(ProviderService) private readonly providers: ProviderService,
   ) {
     this.cookieKey = deriveKey(cfg.secret, 'cookie');
     this.secure = isSecureUrl(cfg.publicUrl);
@@ -144,6 +141,8 @@ export class CustomerAuthController {
         await this.revoker.destroyProviderSessions(tokens.sub!);
         return res.redirect(302, this.loginError('account_disabled'));
       }
+      // No stale session survives a new sign-in in this browser (same or another customer).
+      await this.endPreviousSession(parseCookies(req.headers.cookie)[CUSTOMER_SESSION_COOKIE]);
       const { cookieValue } = await this.sessions.create(customer.id, tokens, { ip, userAgent });
       sessionCookie = serializeCookie(CUSTOMER_SESSION_COOKIE, cookieValue, {
         path: '/',
@@ -166,78 +165,66 @@ export class CustomerAuthController {
     res.redirect(302, st.returnTo);
   }
 
-  @Public()
+  @CustomerAuth()
   @Get('me')
-  async me(
-    @Req() req: Request,
+  me(
+    @CurrentCustomer() customer: RequestCustomer,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<Pick<Customer, 'id' | 'name' | 'identifiers'>> {
+  ): Pick<RequestCustomer, 'id' | 'name' | 'identifiers'> {
     this.assertEnabled();
     res.setHeader('Cache-Control', 'no-store');
-    const { customer } = await this.resolveSession(req, res);
     return { id: customer.id, name: customer.name, identifiers: customer.identifiers };
   }
 
-  @Public()
+  /**
+   * Cookie (the site): revokes the session's refresh token, deletes the session row and clears `oc_customer`.
+   * Bearer (mobile/web): revokes the token's grant (its refresh tokens then fail). Both end the customer's provider
+   * sessions and fire `afterSignOut` with the credential's client id. Origin is checked by the guard (cookie only).
+   */
+  @CustomerAuth()
   @Post('logout')
   @HttpCode(200)
-  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<{ redirectTo: string }> {
+  async logout(
+    @Req() req: CustomerRequest,
+    @CurrentCustomer() current: RequestCustomer,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<{ redirectTo: string }> {
     this.assertEnabled();
     res.setHeader('Cache-Control', 'no-store');
-    // Cookie-authenticated write: Origin first, before touching the session (the admin guard does not run here).
-    assertSameOrigin(first(req.headers.origin), this.cfg.publicUrl);
-    const { session, customer } = await this.resolveSession(req, res);
-    if (session.refreshToken) {
-      try {
-        await this.oidc.revoke(session.refreshToken);
-      } catch (e) {
-        this.fail('Customer refresh token revocation failed', e);
-      }
+    const auth = req.customerAuth!;
+    if (auth.via === 'cookie') {
+      const session = await this.sessions.getByHash(auth.idHash).catch(() => undefined);
+      if (session?.refreshToken) await this.revokeRefreshToken(session.refreshToken);
+      await this.sessions.delete(auth.idHash);
+      this.clearCookie(res);
+    } else {
+      await this.providers.revokeGrant(auth.grantId);
     }
-    await this.sessions.delete(session.idHash);
     // Provider sessions are keyed by account id; a customer id never equals an admin user id (separate tables, uuids).
-    await this.revoker.destroyProviderSessions(customer.id);
-    this.clearCookie(res);
+    await this.revoker.destroyProviderSessions(current.id);
     const ip = req.ip;
     const userAgent = first(req.headers['user-agent']);
-    await this.audit.record({ type: 'customer.logout', ip, userAgent, meta: { customerId: customer.id } });
-    await this.hooks.after('afterSignOut', customer, { db: this.db, ip, userAgent, clientId: STOREFRONT_CLIENT_ID });
+    await this.audit.record({ type: 'customer.logout', ip, userAgent, meta: { customerId: current.id, clientId: current.clientId } });
+    const customer = await this.customers.findById(current.id);
+    if (customer) await this.hooks.after('afterSignOut', customer, { db: this.db, ip, userAgent, clientId: current.clientId });
     return { redirectTo: '/' };
   }
 
-  /**
-   * The customer behind `oc_customer`, or 401 `unauthenticated` (clearing the cookie). An expired session, or
-   * one whose customer is gone or disabled, is deleted together with the customer's provider sessions.
-   * Task 10 replaces this with `@CustomerAuth()` (which adds access-token refresh).
-   */
-  private async resolveSession(req: Request, res: Response): Promise<CustomerSession> {
-    const unauthenticated = (): AuthError => {
-      this.clearCookie(res);
-      return new AuthError('unauthenticated', 401, 'Authentication required');
-    };
-    const cookie = parseCookies(req.headers.cookie)[CUSTOMER_SESSION_COOKIE];
-    if (!cookie) throw unauthenticated();
+  /** Deletes the session behind an incoming `oc_customer` cookie (and revokes its refresh token), if any. */
+  private async endPreviousSession(cookie: string | undefined): Promise<void> {
+    if (!cookie) return;
     const idHash = sha256(cookie);
-    let session: SessionRow | undefined;
+    const previous = await this.sessions.getByHash(idHash).catch(() => undefined);
+    if (previous?.refreshToken) await this.revokeRefreshToken(previous.refreshToken);
+    await this.sessions.delete(idHash);
+  }
+
+  private async revokeRefreshToken(refreshToken: string): Promise<void> {
     try {
-      session = await this.sessions.get(cookie);
+      await this.oidc.revoke(refreshToken);
     } catch (e) {
-      this.fail('Customer session row unreadable; deleting it', e);
-      await this.sessions.delete(idHash);
-      throw unauthenticated();
+      this.fail('Customer refresh token revocation failed', e);
     }
-    if (!session) throw unauthenticated();
-    const end = async (): Promise<AuthError> => {
-      await this.sessions.delete(idHash);
-      await this.revoker.destroyProviderSessions(session.userId);
-      return unauthenticated();
-    };
-    const now = Date.now();
-    if (session.idleExpiresAt.getTime() <= now || session.absoluteExpiresAt.getTime() <= now) throw await end();
-    const customer = await this.customers.findById(session.userId);
-    if (!customer || customer.status !== 'active') throw await end();
-    await this.sessions.touch(idHash);
-    return { session, customer };
   }
 
   private assertEnabled(): void {

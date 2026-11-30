@@ -9,6 +9,8 @@ import { SetupState } from '../setup/setup-state';
 import { REQUIRED_PERMISSIONS_KEY, type RequestUser } from './current-user.decorator';
 import type { Permission } from '../permissions';
 import { IS_PUBLIC_KEY } from './public.decorator';
+import { CUSTOMER_AUTH_KEY } from './customer-auth.decorator';
+import { CustomerAuthenticator } from './customer-authenticator';
 import { SessionAuthenticator, type AuthenticatedRequest } from './session-auth.service';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -25,6 +27,10 @@ const scopePath = (req: AuthenticatedRequest): string => {
 /**
  * Global guard (APP_GUARD) for `/api/**` (spec §6.5). Routes outside `/api` (host app, `/admin`, `/oauth2`
  * Nest routes) pass untouched; `@Public()` handlers pass.
+ *
+ * `@CustomerAuth()` routes (any path, checked first) are authenticated by the customer realm only, through
+ * CustomerAuthenticator (cookie or bearer; Origin check for cookie writes only). Every other route keeps the admin
+ * behaviour, which a customer cookie or bearer token never satisfies.
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -34,16 +40,23 @@ export class AuthGuard implements CanActivate {
     @Inject(PUBLIC_PATH_PREFIXES) private readonly publicPrefixes: string[],
     @Inject(SetupState) private readonly setup: SetupState,
     @Inject(SessionAuthenticator) private readonly auth: SessionAuthenticator,
+    @Inject(CustomerAuthenticator) private readonly customerAuth: CustomerAuthenticator,
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     if (ctx.getType() !== 'http') return true;
     const req = ctx.switchToHttp().getRequest<AuthenticatedRequest>();
+    const targets = [ctx.getHandler(), ctx.getClass()];
+    const mode = this.modeOf(ctx);
+    if (mode === 'customer') {
+      await this.customerAuth.authenticate(req, ctx.switchToHttp().getResponse<Response>());
+      return true;
+    }
+
     const path = scopePath(req);
     if (path !== '/api' && !path.startsWith('/api/')) return true;
     if (this.publicPrefixes.some((p) => path.startsWith(p))) return true;
-    const targets = [ctx.getHandler(), ctx.getClass()];
-    if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, targets)) return true;
+    if (mode === 'public') return true;
 
     if (await this.setup.isRequired()) throw new AuthError('setup_required', 409, 'Setup is required');
 
@@ -61,5 +74,17 @@ export class AuthGuard implements CanActivate {
       if (!user.permissions.includes(p)) throw new AuthError('forbidden', 403, `Missing permission: ${p}`);
     }
     return true;
+  }
+
+  /**
+   * The handler's own `@Public()` / `@CustomerAuth()` wins over the class's; on the same level `@CustomerAuth()` wins
+   * (the stricter reading). Neither → the admin path.
+   */
+  private modeOf(ctx: ExecutionContext): 'public' | 'customer' | 'admin' {
+    for (const target of [ctx.getHandler(), ctx.getClass()]) {
+      if (this.reflector.get<boolean>(CUSTOMER_AUTH_KEY, target)) return 'customer';
+      if (this.reflector.get<boolean>(IS_PUBLIC_KEY, target)) return 'public';
+    }
+    return 'admin';
   }
 }

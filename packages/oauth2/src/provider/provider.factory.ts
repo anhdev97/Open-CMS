@@ -151,6 +151,22 @@ export interface ProviderConfigDeps {
   findUser(id: string): Promise<AuthUser | undefined>;
   findCustomer(id: string): Promise<Customer | undefined>;
   customerTtls(): StorefrontTtls;
+  /**
+   * Called once per successful `authorization_code` exchange at /oauth2/token (never for refresh), after the
+   * tokens were issued and before the answer is sent. Errors are logged by the caller's own code; a throw here
+   * is swallowed so the client still gets its tokens.
+   */
+  onCodeExchanged?(e: CodeExchange): Promise<void>;
+}
+
+/** A successful authorization-code exchange (see ProviderConfigDeps.onCodeExchanged). */
+export interface CodeExchange {
+  clientId: string;
+  accountId: string;
+  /** `amr` of the login result the code was issued for (Ruling R2: customer interactions set ['otp'] | ['pwd']). */
+  amr?: string[];
+  ip?: string;
+  userAgent?: string;
 }
 
 /** Static provider clients (with their derived secrets): every spec except the adapter-served web client. */
@@ -375,6 +391,33 @@ export async function createProvider(d: ProviderConfigDeps): Promise<OidcProvide
     await d.ttls.refresh();
     await next();
   });
+  if (d.onCodeExchanged) {
+    const onCodeExchanged = d.onCodeExchanged;
+    // 'grant.success' is emitted by the token endpoint after the grant handler issued the tokens; the event is
+    // synchronous, so it only marks the request and the middleware below awaits the callback before answering.
+    const succeeded = new WeakSet<object>();
+    (provider as unknown as { on(ev: string, fn: (ctx: any) => void): void }).on('grant.success', (ctx: any) => {
+      if (ctx?.oidc?.params?.grant_type === 'authorization_code') succeeded.add(ctx);
+    });
+    provider.use(async (ctx, next) => {
+      await next();
+      if (!succeeded.has(ctx)) return;
+      const code = ctx.oidc?.entities?.AuthorizationCode;
+      const clientId: string | undefined = ctx.oidc?.client?.clientId;
+      if (!code?.accountId || !clientId || code.clientId !== clientId) return;
+      try {
+        await onCodeExchanged({
+          clientId,
+          accountId: code.accountId,
+          amr: Array.isArray(code.amr) ? code.amr : undefined,
+          ip: ctx.ip,
+          userAgent: ctx.get?.('user-agent') || undefined,
+        });
+      } catch {
+        /* the tokens are issued; the callback logs its own failures */
+      }
+    });
+  }
   return provider;
 }
 

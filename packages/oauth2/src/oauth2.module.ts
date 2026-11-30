@@ -17,6 +17,7 @@ import { CustomerAuthMethodsController, CustomerAuthSettingsController } from '.
 import { SignInSettingsService } from './customers/sign-in-settings.service';
 import { AuthGuard } from './guard/auth.guard';
 import { SessionAuthenticator } from './guard/session-auth.service';
+import { CustomerAuthenticator } from './guard/customer-authenticator';
 import { CleanupService } from './maintenance/cleanup.service';
 import {
   ADMIN_SESSIONS, CUSTOMER_OIDC_CLIENT, CUSTOMER_SESSIONS,
@@ -147,6 +148,7 @@ export class OAuth2Module {
           inject: [OAUTH2_DB, OAUTH2_CONFIG],
         },
         SessionAuthenticator,
+        CustomerAuthenticator,
         // Spec §6.4: only IdPs that are configured; today the single generic OIDC one.
         {
           provide: IDENTITY_PROVIDERS,
@@ -200,6 +202,7 @@ export class OAuth2Module {
           inject: [OAUTH2_DB, OAUTH2_CONFIG],
         },
         SessionAuthenticator,
+        CustomerAuthenticator,
         IDENTITY_PROVIDERS,
         IdentityLinker,
       ],

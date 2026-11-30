@@ -1,9 +1,12 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { HttpAdapterHost, ModuleRef } from '@nestjs/core';
 import { sql, type Kysely } from 'kysely';
-import { buildClients, clientMetadata, webClientSpec } from '../clients/clients';
+import { buildClients, clientMetadata, realmOf, webClientSpec } from '../clients/clients';
 import type { OAuth2Config } from '../config/schema';
-import { AUTH_SETTINGS, CORE_READY, OAUTH2_CONFIG, OAUTH2_DB, STOREFRONT_WEB_CLIENT_ID, type CoreReady } from '../constants';
+import {
+  AUTH_SETTINGS, CORE_READY, OAUTH2_CONFIG, OAUTH2_DB, STOREFRONT_CLIENT_ID, STOREFRONT_WEB_CLIENT_ID, type CoreReady,
+} from '../constants';
+import { AuthHookRunner } from '../customers/auth-hooks';
 import { CustomerService } from '../customers/customer.service';
 import type { AuthTables } from '../db/types';
 import { deriveKey } from '../security/crypto';
@@ -17,6 +20,7 @@ import {
   TtlSnapshot,
   upsertAdminClient,
   withClientFinder,
+  type CodeExchange,
   type OidcProvider,
 } from './provider.factory';
 import { ensureSigningKey } from './signing-keys';
@@ -60,6 +64,7 @@ export class ProviderService implements OnModuleInit, GrantRevoker {
       findUser: (id) => users.findById(id),
       findCustomer: (id) => customers.findById(id),
       customerTtls: () => this.cfg.storefront.ttl,
+      onCodeExchanged: (e) => this.afterCodeExchange(e),
     });
     await this.moduleRef.get(BootstrapService, { strict: false }).run();
 
@@ -69,6 +74,34 @@ export class ProviderService implements OnModuleInit, GrantRevoker {
       return;
     }
     http.getInstance().use('/oauth2', ...providerMountHandlers(this.cfg.publicUrl, this.instance.callback()));
+  }
+
+  /**
+   * `afterSignIn` for customer sign-ins of the public clients (mobile, web): fired once, when the client exchanges
+   * its authorization code (never on refresh). The site's BFF (`opencloudcms-storefront`) fires its own in its
+   * callback, so it is skipped here; admin-realm codes are not customer sign-ins.
+   */
+  private async afterCodeExchange(e: CodeExchange): Promise<void> {
+    if (realmOf(e.clientId) !== 'customer' || e.clientId === STOREFRONT_CLIENT_ID) return;
+    try {
+      const customer = await this.moduleRef.get(CustomerService, { strict: false }).findById(e.accountId);
+      if (!customer || customer.status !== 'active') return;
+      await this.moduleRef.get(AuthHookRunner, { strict: false }).after('afterSignIn', customer, {
+        db: this.db,
+        ip: e.ip,
+        userAgent: e.userAgent,
+        method: e.amr?.includes('pwd') ? 'password' : 'otp',
+        clientId: e.clientId,
+      });
+    } catch (err) {
+      this.logger.warn(`afterSignIn after code exchange failed: ${(err as Error)?.name ?? 'Error'}`);
+    }
+  }
+
+  /** Destroys one Grant and every code/token issued under it (a public client's logout). */
+  async revokeGrant(grantId: string): Promise<void> {
+    await new this.adapter('Grant').revokeByGrantId(grantId);
+    await new this.adapter('Grant').destroy(grantId);
   }
 
   /**

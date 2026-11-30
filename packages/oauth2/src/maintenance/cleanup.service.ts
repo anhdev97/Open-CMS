@@ -5,7 +5,10 @@ import type { AuthTables } from '../db/types';
 
 const INTERVAL_MS = 3600 * 1000;
 
-/** Deletes expired provider payloads and BFF sessions: once on boot, then hourly. */
+/**
+ * Deletes expired provider payloads, expired admin and customer BFF sessions, and OTP rows that can no longer be
+ * used (expired or consumed; OTP rate limits do not read them): once on boot, then hourly.
+ */
 @Injectable()
 export class CleanupService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('OAuth2Cleanup');
@@ -13,13 +16,26 @@ export class CleanupService implements OnModuleInit, OnModuleDestroy {
 
   constructor(@Inject(OAUTH2_DB) private readonly db: Kysely<AuthTables>) {}
 
-  async run(now = new Date()): Promise<{ payloads: number; sessions: number }> {
+  async run(now = new Date()): Promise<{ payloads: number; sessions: number; customerSessions: number; otps: number }> {
     const p = await this.db.deleteFrom('auth_oidc_payloads').where('expires_at', '<', now).executeTakeFirst();
     const s = await this.db
       .deleteFrom('auth_sessions')
       .where((eb) => eb.or([eb('idle_expires_at', '<', now), eb('absolute_expires_at', '<', now)]))
       .executeTakeFirst();
-    return { payloads: Number(p.numDeletedRows), sessions: Number(s.numDeletedRows) };
+    const cs = await this.db
+      .deleteFrom('auth_customer_sessions')
+      .where((eb) => eb.or([eb('idle_expires_at', '<', now), eb('absolute_expires_at', '<', now)]))
+      .executeTakeFirst();
+    const o = await this.db
+      .deleteFrom('auth_customer_otps')
+      .where((eb) => eb.or([eb('expires_at', '<', now), eb('consumed_at', 'is not', null)]))
+      .executeTakeFirst();
+    return {
+      payloads: Number(p.numDeletedRows),
+      sessions: Number(s.numDeletedRows),
+      customerSessions: Number(cs.numDeletedRows),
+      otps: Number(o.numDeletedRows),
+    };
   }
 
   onModuleInit(): void {
