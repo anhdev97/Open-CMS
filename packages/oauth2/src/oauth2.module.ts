@@ -7,6 +7,7 @@ import { OidcClient, STOREFRONT_OIDC_CLIENT } from './bff/oidc-client';
 import { ADMIN_SESSION_TABLE, CUSTOMER_SESSION_TABLE, SessionStore } from './bff/session.store';
 import { CustomerAccountController, CustomerPasswordResetController } from './customers/account.controller';
 import { CustomerAuthController } from './customers/customer-auth.controller';
+import { CustomersAdminController } from './customers/customers-admin.controller';
 import { CustomerSessionsRevoker } from './customers/customer-sessions.revoker';
 import { loadConfig, type AuthFileConfig, type OAuth2Config } from './config/schema';
 import type { AuthTables } from './db/types';
@@ -78,7 +79,7 @@ export class OAuth2Module {
       controllers: [
         SetupController, InteractionController, CustomerInteractionController, IdpController, AuthController, UsersController, PasswordController,
         GroupsController, PermissionsController, CustomerAuthSettingsController, CustomerAuthMethodsController,
-        CustomerAuthController, CustomerAccountController, CustomerPasswordResetController,
+        CustomerAuthController, CustomerAccountController, CustomerPasswordResetController, CustomersAdminController,
       ],
       providers: [
         { provide: OAUTH2_DB, useExisting: opts.dbToken },

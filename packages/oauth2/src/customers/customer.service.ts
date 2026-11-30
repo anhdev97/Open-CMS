@@ -3,7 +3,7 @@ import { sql, type Kysely, type Transaction } from 'kysely';
 import { OAUTH2_DB } from '../constants';
 import type { AuthTables } from '../db/types';
 import { AuthError } from '../errors';
-import type { IdentifierKind } from './identifier';
+import { normalizeIdentifier, type IdentifierKind } from './identifier';
 
 export interface Customer {
   id: string;
@@ -167,18 +167,37 @@ export class CustomerService {
 
   async list(opts: { q?: string; limit: number; offset: number }): Promise<{ items: Customer[]; total: number }> {
     const q = opts.q?.trim();
-    const like = q ? `%${q.replace(/[\\%_]/g, (m) => `\\${m}`).toLowerCase()}%` : undefined;
+    const esc = (v: string) => v.replace(/[\\%_]/g, (m) => `\\${m}`);
+    // Identifier matching: raw prefix (e.g. `+8491`, `zed@`), the normalized form's prefix (`0912 345 678` -> `+84912345678`),
+    // and, for phone-like input typed in national form, the digits without the leading trunk `0` anywhere after the `+`.
+    const prefixes: string[] = [];
+    const contains: string[] = [];
+    if (q) {
+      prefixes.push(`${esc(q.toLowerCase())}%`);
+      const n = normalizeIdentifier(q, 'VN');
+      if (n) prefixes.push(`${esc(n.value.toLowerCase())}%`);
+      if (/^[\d\s().+-]+$/.test(q)) {
+        const digits = q.replace(/\D/g, '').replace(/^0+/, '');
+        if (digits) contains.push(`%${digits}%`);
+      }
+    }
+    const nameLike = q ? `%${esc(q.toLowerCase())}%` : undefined;
     const filter = <T extends { where: (...a: never[]) => T }>(qb: T): T =>
-      like
+      q
         ? (qb as any).where((eb: any) =>
             eb.or([
-              eb(sql`lower(coalesce(c.name, ''))`, 'like', like),
+              eb(sql`lower(coalesce(c.name, ''))`, 'like', nameLike),
               eb.exists(
                 eb
                   .selectFrom('auth_customer_identifiers as i')
                   .select(sql`1`.as('one'))
                   .whereRef('i.customer_id', '=', 'c.id')
-                  .where('i.value', 'like', like),
+                  .where((ib: any) =>
+                    ib.or([
+                      ...prefixes.map((p) => ib(sql`lower(i.value)`, 'like', p)),
+                      ...contains.map((p) => ib.and([ib('i.kind', '=', 'phone'), ib('i.value', 'like', p)])),
+                    ]),
+                  ),
               ),
             ]),
           )
