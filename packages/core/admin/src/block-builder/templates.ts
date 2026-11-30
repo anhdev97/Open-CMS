@@ -349,25 +349,27 @@ const LIST_ITEM_TEXTS = new Set(Object.values(COPY).map((c) => c.list.itemText))
 const TITLE_NAMES = ['title', 'name', 'question', 'heading', 'label'];
 const TEXT_NAMES = ['summary', 'description', 'excerpt', 'answer', 'intro', 'body'];
 
-/** Field kinds a Text `text` binding accepts (spec: text props ← text, longText, slug, email). */
-const TEXT_LIKE = ['text', 'longText', 'slug', 'email'];
+/** Plain text kinds the item text may bind to (never `slug`: a slug is not prose). */
+const TEXT_LIKE = ['text', 'longText', 'email'];
+/** Names that hold ids, slugs or enum-like codes, never prose. */
+const NOT_PROSE_RE = /^(slug|id|uuid|code|sku|key|status|type|kind|locale)$|(Id|Slug|Code|Key)$/;
 
 /**
  * Entry fields of `def` for the template's item placeholders: the first title-like text field (`title`, `name`,
- * `question`, … first) and the first other text: a `summary`/`description`/`answer`/… longText or text first, then any
- * longText, then the first other text-like field (text, slug, email). None: the placeholder stays (a richText is not
- * used: an empty one would hide the item text).
+ * `question`, … first) and the first other prose: a `summary`/`description`/`answer`/… longText or text first, then any
+ * longText, then the first other plain text field (text, longText, email). Slug fields (kind `slug` or named `slug`),
+ * id-like and enum-like names and richText (an empty one would hide the item text) are never used. None: the
+ * placeholder text stays visible.
  */
 export function listPlaceholderFields(def: Pick<ContentTypeDefinition, 'fields'>): {
   title: string | null; text: { path: string; prop: 'text' } | null;
 } {
-  const fields = def.fields;
-  const texts = fields.filter((f) => f.kind === 'text');
+  const prose = def.fields.filter((f) => TEXT_LIKE.includes(f.kind) && !NOT_PROSE_RE.test(f.name));
+  const texts = prose.filter((f) => f.kind === 'text');
   const title = TITLE_NAMES.map((n) => texts.find((f) => f.name === n)).find(Boolean) ?? texts[0] ?? null;
-  const rest = fields.filter((f) => f !== title);
-  const plain = rest.filter((f) => f.kind === 'longText' || f.kind === 'text');
-  const named = TEXT_NAMES.map((n) => plain.find((f) => f.name === n)).find(Boolean);
-  const pick = named ?? plain.find((f) => f.kind === 'longText') ?? rest.find((f) => TEXT_LIKE.includes(f.kind));
+  const rest = prose.filter((f) => f !== title);
+  const named = TEXT_NAMES.map((n) => rest.find((f) => f.name === n)).find(Boolean);
+  const pick = named ?? rest.find((f) => f.kind === 'longText') ?? rest[0];
   return { title: title?.name ?? null, text: pick ? { path: pick.name, prop: 'text' } : null };
 }
 

@@ -188,8 +188,12 @@ describe('"List with heading" template', () => {
     it('picks the title-like and text fields of the type', () => {
       expect(listPlaceholderFields(question)).toEqual({ title: 'title', text: { path: 'answer', prop: 'text' } });
       expect(listPlaceholderFields(product)).toEqual({ title: 'name', text: null });
-      // No longText or other text: the first other text-like field (slug, email); a richText is never used.
-      expect(listPlaceholderFields({ fields: [fld('name', 'text'), fld('body', 'richText'), fld('slug', 'slug')] })).toEqual({ title: 'name', text: { path: 'slug', prop: 'text' } });
+      // my-store Product shape: name, slug, richText description, money… — no prose left: the placeholder stays.
+      const storeProduct = { fields: [fld('name', 'text'), fld('slug', 'slug'), fld('description', 'richText'), fld('price', 'money' as never), fld('featured', 'boolean')] };
+      expect(listPlaceholderFields(storeProduct)).toEqual({ title: 'name', text: null });
+      // Never a slug (kind or name), id-like or enum-like field.
+      expect(listPlaceholderFields({ fields: [fld('name', 'text'), fld('slug', 'text'), fld('sku', 'text'), fld('brandId', 'text'), fld('status', 'text')] })).toEqual({ title: 'name', text: null });
+      expect(listPlaceholderFields({ fields: [fld('name', 'text'), fld('code', 'text'), fld('tagline', 'text')] })).toEqual({ title: 'name', text: { path: 'tagline', prop: 'text' } });
       expect(listPlaceholderFields({ fields: [fld('heading', 'text'), fld('body', 'richText')] })).toEqual({ title: 'heading', text: null });
     });
 
@@ -214,6 +218,16 @@ describe('"List with heading" template', () => {
       expect(bindListPlaceholders(after, after, TYPES)).toBeNull();
       // Switching the type again: the bound nodes no longer hold placeholders, so they stay.
       expect(bindListPlaceholders(after, withType(after, 'product'), TYPES)).toBeNull();
+    });
+
+    it('Product (name, slug, richText): the item text keeps its placeholder, the heading binds the name', () => {
+      const storeProduct: ContentTypeDefinition = {
+        id: 'ct_sp', apiId: 'storeProduct', displayName: 'Product',
+        fields: [fld('name', 'text'), fld('slug', 'slug'), fld('description', 'richText'), fld('featured', 'boolean')],
+      };
+      const before = inserted();
+      const card = cardOf(bindListPlaceholders(before, withType(before, 'storeProduct'), [...TYPES, storeProduct])!);
+      expect(card.children!.map((c) => c.bind)).toEqual([{ text: { from: 'entry', path: 'name' } }, { text: { from: 'const', value: 'Item summary' } }]);
     });
 
     it('a type without a text field keeps the Text placeholder', () => {
