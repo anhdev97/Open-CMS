@@ -18,17 +18,23 @@ export default defineComposedBlock({
   },
   fields: {},
   tree: {
-    el: 'Stack',
-    props: { gap: '2' },
+    el: 'Box',
+    bind: { href: { from: 'entryUrl' } },
     children: [
       {
-        el: 'Image',
-        props: { aspect: '4/3', fit: 'cover' },
-        bind: { src: { from: 'entry', path: 'images' } },
-        style: { margin: { b: '6px' } },
+        el: 'Stack',
+        props: { gap: '2' },
+        children: [
+          {
+            el: 'Image',
+            props: { aspect: '4/3', fit: 'cover' },
+            bind: { src: { from: 'entry', path: 'images' } },
+            style: { margin: { b: '6px' } },
+          },
+          { el: 'Heading', props: { level: 3 }, bind: { text: { from: 'entry', path: 'name' } } },
+          { el: 'Price', bind: { value: { from: 'entry', path: 'price' } } },
+        ],
       },
-      { el: 'Heading', props: { level: 3 }, bind: { text: { from: 'entry', path: 'name' } } },
-      { el: 'Price', bind: { value: { from: 'entry', path: 'price' } } },
     ],
   },
 });

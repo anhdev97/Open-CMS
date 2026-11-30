@@ -802,6 +802,14 @@ describe('examples/my-store storefront', () => {
     expect(out).toContain('<h3');
     expect(out).toContain('Linen shirt');
     expect(out).not.toContain('data-slot="card"');
+    // Cards link to the product detail pages (no urlPattern: the type's detail path).
+    const def = defineComposedBlock(spec);
+    expect(def.detailLinks).toEqual(['product']);
+    const linked = render(def, {
+      entries: [{ ...product(1, 'Linen shirt'), slug: 'linen-shirt' }],
+      _detailPaths: { product: { path: '/products/{slug}', slugField: 'slug' } },
+    });
+    expect(linked).toContain('href="/products/linen-shirt"');
   });
 
   // Base pages and overlays (spec 2026-11-25): the StoreFrame layout of the "Store" base page, the contact modal
