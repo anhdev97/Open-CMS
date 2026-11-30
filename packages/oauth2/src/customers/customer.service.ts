@@ -104,11 +104,12 @@ export class CustomerService {
       .execute();
   }
 
-  async addIdentifier(customerId: string, kind: IdentifierKind, value: string): Promise<Customer> {
+  /** `verified: true` stores it verified in the same insert (self-service add after a `verify` code). */
+  async addIdentifier(customerId: string, kind: IdentifierKind, value: string, verified = false): Promise<Customer> {
     try {
       await this.db
         .insertInto('auth_customer_identifiers')
-        .values({ customer_id: customerId, kind, value } as never)
+        .values({ customer_id: customerId, kind, value, verified_at: verified ? sql`now()` : null } as never)
         .execute();
     } catch (e) {
       if (isUniqueViolation(e)) throw new AuthError('identifier_taken', 409, 'Identifier already in use');
@@ -136,6 +137,12 @@ export class CustomerService {
       await t.deleteFrom('auth_customer_identifiers').where('id', '=', identifierId).execute();
     });
     return (await this.findById(customerId))!;
+  }
+
+  /** The stored password hash (null: none set); undefined when the customer does not exist. */
+  async passwordHashOf(id: string): Promise<string | null | undefined> {
+    const row = await this.db.selectFrom('auth_customers').select('password_hash').where('id', '=', id).executeTakeFirst();
+    return row ? row.password_hash : undefined;
   }
 
   async setPassword(customerId: string, hash: string | null): Promise<void> {

@@ -179,6 +179,13 @@ export class SessionStore {
     return row?.grant_id ?? undefined;
   }
 
+  /** Deletes every session of `ownerId` (a user or customer id, per the store's table), except `exceptIdHash`. */
+  async deleteByOwner(ownerId: string, exceptIdHash?: string): Promise<void> {
+    let q = this.db.deleteFrom(this.table).where(this.ownerColumn, '=', ownerId);
+    if (exceptIdHash) q = q.where('id_hash', '<>', exceptIdHash);
+    await q.execute();
+  }
+
   async delete(idHash: string): Promise<void> {
     await this.db.deleteFrom(this.table).where('id_hash', '=', idHash).execute();
   }

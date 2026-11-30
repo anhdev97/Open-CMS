@@ -10,6 +10,7 @@ export type AuditType =
   | 'group.create' | 'group.update' | 'group.delete' | 'user.groups.update' | 'user.identity.unlink'
   | 'customer.otp_failed' | 'customer_auth.settings_update'
   | 'customer.otp_sent' | 'customer.signup' | 'customer.login_succeeded' | 'customer.login_failed' | 'customer.logout'
+  | 'customer.password_set' | 'customer.password_changed' | 'customer.password_reset'
   // Review workflow events, recorded by @opencloudcms/core (spec B §5).
   | 'content.submit' | 'content.withdraw' | 'content.reject' | 'content.publish' | 'content.approve';
 

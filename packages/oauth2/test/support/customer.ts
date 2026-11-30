@@ -125,8 +125,14 @@ export async function customerInteractionPost(
   return { status: res.status, headers: res.headers, body: text ? JSON.parse(text) : undefined };
 }
 
-/** Waits until the background OTP send stored a live (unconsumed) login code for `identifier`. */
-export async function waitForOtp(db: Kysely<AuthTables>, identifier: string, region = 'VN', ms = 3000): Promise<void> {
+/** Waits until the background OTP send stored a live (unconsumed) code of `purpose` (default login) for `identifier`. */
+export async function waitForOtp(
+  db: Kysely<AuthTables>,
+  identifier: string,
+  region = 'VN',
+  ms = 3000,
+  purpose: 'login' | 'reset' | 'verify' = 'login',
+): Promise<void> {
   const id = normalizeIdentifier(identifier, region);
   if (!id) throw new Error(`invalid identifier ${identifier}`);
   const end = Date.now() + ms;
@@ -136,7 +142,7 @@ export async function waitForOtp(db: Kysely<AuthTables>, identifier: string, reg
       .select('id')
       .where('kind', '=', id.kind)
       .where('value', '=', id.value)
-      .where('purpose', '=', 'login')
+      .where('purpose', '=', purpose)
       .where('consumed_at', 'is', null)
       .executeTakeFirst();
     if (row) return;

@@ -5,7 +5,9 @@ import { AuditService } from './audit/audit.service';
 import { AuthController } from './bff/auth.controller';
 import { OidcClient, STOREFRONT_OIDC_CLIENT } from './bff/oidc-client';
 import { ADMIN_SESSION_TABLE, CUSTOMER_SESSION_TABLE, SessionStore } from './bff/session.store';
+import { CustomerAccountController, CustomerPasswordResetController } from './customers/account.controller';
 import { CustomerAuthController } from './customers/customer-auth.controller';
+import { CustomerSessionsRevoker } from './customers/customer-sessions.revoker';
 import { loadConfig, type AuthFileConfig, type OAuth2Config } from './config/schema';
 import type { AuthTables } from './db/types';
 import { ApiExceptionFilter, AuthExceptionFilter } from './errors';
@@ -76,7 +78,7 @@ export class OAuth2Module {
       controllers: [
         SetupController, InteractionController, CustomerInteractionController, IdpController, AuthController, UsersController, PasswordController,
         GroupsController, PermissionsController, CustomerAuthSettingsController, CustomerAuthMethodsController,
-        CustomerAuthController,
+        CustomerAuthController, CustomerAccountController, CustomerPasswordResetController,
       ],
       providers: [
         { provide: OAUTH2_DB, useExisting: opts.dbToken },
@@ -149,6 +151,7 @@ export class OAuth2Module {
         },
         SessionAuthenticator,
         CustomerAuthenticator,
+        CustomerSessionsRevoker,
         // Spec §6.4: only IdPs that are configured; today the single generic OIDC one.
         {
           provide: IDENTITY_PROVIDERS,

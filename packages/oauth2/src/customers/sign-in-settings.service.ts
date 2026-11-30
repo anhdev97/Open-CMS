@@ -46,6 +46,11 @@ export class SignInSettingsService {
     if (!m[method]) throw new AuthError('method_disabled', 422, `${method} sign-in is disabled for ${kind}`);
   }
 
+  /** The kind is on (whatever its methods): adding an identifier of a kind that is off → 422 identifier_kind_disabled. */
+  async assertKindEnabled(kind: IdentifierKind): Promise<void> {
+    if (!(await this.get())[kind].enabled) throw new AuthError('identifier_kind_disabled', 422, `${kind} sign-in is disabled`);
+  }
+
   async put(methods: SignInMethods, actorId: string, meta: { ip?: string; userAgent?: string } = {}): Promise<SignInMethods> {
     if (!KINDS.some((k) => usable(methods[k]))) {
       throw new AuthError('no_sign_in_method', 422, 'At least one identifier kind with one sign-in method must stay enabled');
