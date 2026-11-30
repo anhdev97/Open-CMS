@@ -353,8 +353,12 @@ export class EntriesService {
     const def = this.registry.get(apiId);
     this.assertNotPrivate(def);
     const ctx = this.ctx(apiId, this.options.config.defaultLocale, adminActor(user));
-    for (const h of this.registry.hooksFor(apiId)) await h.beforeTransition?.(documentId, action, ctx);
-    await this.workflow.transition(def, documentId, action, user, note);
+    // Runs in the transition transaction after the permission, note, existence and state checks and the row lock.
+    const guard = async (trx: Kysely<any>) => {
+      const tctx = { ...ctx, db: trx };
+      for (const h of this.registry.hooksFor(apiId)) await h.beforeTransition?.(documentId, action, tctx);
+    };
+    await this.workflow.transition(def, documentId, action, user, note, guard);
     for (const h of this.registry.hooksFor(apiId)) await h.afterTransition?.(documentId, action, ctx);
     return this.get(apiId, documentId, 'draft');
   }

@@ -175,6 +175,8 @@ describe('entry hooks: workflow transitions', () => {
   const log: string[] = [];
   const actors: HookActor[] = [];
   let refuse = false;
+  let failAfter = false;
+  let lockedState: string | undefined;
 
   const call = async (p: string, init: RequestInit = {}) => {
     const res = await fetch(`${t.baseUrl}${p}`, {
@@ -192,14 +194,17 @@ describe('entry hooks: workflow transitions', () => {
     t = await createCoreTestApp({
       hooks: [
         defineHooks('reviewed', {
-          beforeTransition: (id, action, ctx) => {
+          beforeTransition: async (id, action, ctx) => {
             log.push(`before:${action}`);
             actors.push(ctx.actor);
+            const row = await ctx.db.selectFrom('opencms_workflow' as any).select('state').where('document_id', '=', id).executeTakeFirst();
+            lockedState = (row as any)?.state;
             if (refuse) throw new ConflictException({ code: 'transition_refused', message: 'no' });
           },
           afterTransition: async (id, action, ctx) => {
             const row = await ctx.db.selectFrom('opencms_workflow' as any).select('state').where('document_id', '=', id).executeTakeFirst();
             log.push(`after:${action}:${(row as any)?.state}`);
+            if (failAfter) throw new ConflictException({ code: 'after_failed', message: 'after' });
           },
           beforePublish: () => {
             log.push('beforePublish');
@@ -270,5 +275,42 @@ describe('entry hooks: workflow transitions', () => {
     const r = await post(`${p}/approve`);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(log).toEqual(['beforePublish', 'afterPublish']);
+  });
+
+  it('a refused transition does not call beforeTransition', async () => {
+    const id = await mk();
+    const p = `/api/admin/content/reviewed/${id}`;
+    expect((await post(`${p}/submit`)).status).toBe(200);
+    log.length = 0;
+    const twice = await post(`${p}/submit`);
+    expect(twice.status).toBe(409);
+    expect(twice.body.error.code).toBe('invalid_transition');
+    expect((await post(`${p}/reject`, { note: '  ' })).status).toBe(422);
+    expect((await post(`/api/admin/content/reviewed/00000000-0000-4000-8000-000000000000/submit`)).status).toBe(404);
+    expect(log).toEqual([]);
+  });
+
+  it('beforeTransition runs in the transition transaction and sees the locked workflow row', async () => {
+    const id = await mk();
+    const p = `/api/admin/content/reviewed/${id}`;
+    lockedState = 'unset';
+    expect((await post(`${p}/submit`)).status).toBe(200);
+    expect(lockedState).toBe('draft'); // row created and locked, new state not yet written
+    lockedState = 'unset';
+    expect((await post(`${p}/reject`, { note: 'x' })).status).toBe(200);
+    expect(lockedState).toBe('in_review');
+  });
+
+  it('afterTransition throwing: the request errors but the new state is committed', async () => {
+    const id = await mk();
+    failAfter = true;
+    try {
+      const r = await post(`/api/admin/content/reviewed/${id}/submit`);
+      expect(r.status).toBe(409);
+      expect(r.body.error.code).toBe('after_failed');
+    } finally {
+      failAfter = false;
+    }
+    expect((await wfState(id))?.state).toBe('in_review');
   });
 });

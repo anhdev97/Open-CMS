@@ -452,7 +452,7 @@ All `EntryHooks` members (each is optional, receives a `ctx`):
 | `inPublishTransaction(documentId, ctx)` | Inside the publish transaction; `ctx.db` is that transaction |
 | `beforeUnpublish(documentId, ctx)` / `afterUnpublish(documentId, ctx)` | Around unpublishing |
 | `beforeDelete(documentId, ctx)` / `afterDelete(documentId, ctx)` | Around deleting |
-| `beforeTransition(documentId, action, ctx)` / `afterTransition(documentId, action, ctx)` | Around review `submit`, `withdraw`, `reject` (`approve` runs the publish hooks) |
+| `beforeTransition(documentId, action, ctx)` / `afterTransition(documentId, action, ctx)` | Review `submit`, `withdraw`, `reject` (`approve` runs the publish hooks); `before` runs in the transition transaction (`ctx.db`) once the transition is allowed, `after` runs after commit |
 
 `ctx.actor` says who caused the change: `{ kind: 'admin', id }`, `{ kind: 'customer', id }` or `{ kind: 'system' }`
 (code calling the service without a user).
