@@ -1,15 +1,24 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { HttpAdapterHost, ModuleRef } from '@nestjs/core';
 import { sql, type Kysely } from 'kysely';
+import { buildClients, clientMetadata, webClientSpec } from '../clients/clients';
 import type { OAuth2Config } from '../config/schema';
-import { AUTH_SETTINGS, CORE_READY, OAUTH2_CONFIG, OAUTH2_DB, type CoreReady } from '../constants';
+import { AUTH_SETTINGS, CORE_READY, OAUTH2_CONFIG, OAUTH2_DB, STOREFRONT_WEB_CLIENT_ID, type CoreReady } from '../constants';
+import { CustomerService } from '../customers/customer.service';
 import type { AuthTables } from '../db/types';
 import { deriveKey } from '../security/crypto';
 import type { AuthSettingsProvider } from '../settings/settings.provider';
 import { BootstrapService } from '../setup/bootstrap.service';
 import { UserService, type GrantRevoker } from '../users/user.service';
-import { createKyselyAdapter, type AdapterConstructor } from './kysely.adapter';
-import { createProvider, providerMountHandlers, TtlSnapshot, upsertAdminClient, type OidcProvider } from './provider.factory';
+import { createKyselyAdapter, type AdapterConstructor, type AdapterPayload } from './kysely.adapter';
+import {
+  createProvider,
+  providerMountHandlers,
+  TtlSnapshot,
+  upsertAdminClient,
+  withClientFinder,
+  type OidcProvider,
+} from './provider.factory';
 import { ensureSigningKey } from './signing-keys';
 
 @Injectable()
@@ -37,15 +46,20 @@ export class ProviderService implements OnModuleInit, GrantRevoker {
   async onModuleInit(): Promise<void> {
     await this.moduleRef.get<CoreReady>(CORE_READY, { strict: false }).wait();
     const jwks = await ensureSigningKey(this.db, deriveKey(this.cfg.secret, 'key'));
-    const client = await upsertAdminClient(this.db, this.cfg);
+    await upsertAdminClient(this.db, this.cfg);
+    const webRedirectUris = await this.webRedirectUrisFromCors();
+    await this.syncWebClient(webRedirectUris);
     const users = this.moduleRef.get(UserService, { strict: false });
+    const customers = this.moduleRef.get(CustomerService, { strict: false });
     this.instance = await createProvider({
       cfg: this.cfg,
-      adapter: this.adapter,
+      adapter: withClientFinder(this.adapter, (id) => this.findAdapterClient(id)),
       jwks,
-      client,
+      clients: buildClients(this.cfg, webRedirectUris),
       ttls: await TtlSnapshot.create(() => this.settings.getTtls()),
       findUser: (id) => users.findById(id),
+      findCustomer: (id) => customers.findById(id),
+      customerTtls: () => this.cfg.storefront.ttl,
     });
     await this.moduleRef.get(BootstrapService, { strict: false }).run();
 
@@ -55,6 +69,49 @@ export class ProviderService implements OnModuleInit, GrantRevoker {
       return;
     }
     http.getInstance().use('/oauth2', ...providerMountHandlers(this.cfg.publicUrl, this.instance.callback()));
+  }
+
+  /**
+   * Stores the `opencloudcms-storefront-web` client's metadata (public, PKCE, refresh tokens) with these redirect
+   * URIs (also its post-logout URIs) in auth_oauth_clients. The client is not a static provider client: the
+   * provider reads this row through the adapter on every request (findAdapterClient), so the change applies on
+   * every instance without restart. An empty list makes the client unknown.
+   */
+  async syncWebClient(redirectUris: string[]): Promise<void> {
+    const uris = [...new Set(redirectUris)];
+    const json = JSON.stringify(clientMetadata(webClientSpec(this.cfg, uris)));
+    await this.db
+      .insertInto('auth_oauth_clients')
+      .values({ client_id: STOREFRONT_WEB_CLIENT_ID, metadata: json, created_at: new Date(), updated_at: new Date() })
+      .onConflict((oc) => oc.column('client_id').doUpdateSet({ metadata: json, updated_at: new Date() }))
+      .execute();
+  }
+
+  /**
+   * The provider's `Client` adapter lookup: only the web client, only with the storefront enabled and at least
+   * one redirect URI. Every other client is static (or does not exist).
+   */
+  private async findAdapterClient(id: string): Promise<AdapterPayload | undefined> {
+    if (!this.cfg.storefront.enabled || id !== STOREFRONT_WEB_CLIENT_ID) return undefined;
+    const row = await this.db
+      .selectFrom('auth_oauth_clients')
+      .select('metadata')
+      .where('client_id', '=', STOREFRONT_WEB_CLIENT_ID)
+      .executeTakeFirst();
+    const meta = (typeof row?.metadata === 'string' ? JSON.parse(row.metadata) : row?.metadata) as AdapterPayload | undefined;
+    if (!meta || !Array.isArray(meta.redirect_uris) || meta.redirect_uris.length === 0) return undefined;
+    return meta;
+  }
+
+  /** Redirect URIs of the admin-managed origins allowed for the customer API (goal 14). */
+  private async webRedirectUrisFromCors(): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('auth_cors_origins')
+      .select('redirect_uris')
+      .where('allow_customer', '=', true)
+      .orderBy('origin')
+      .execute();
+    return rows.flatMap((r) => r.redirect_uris ?? []);
   }
 
   /**

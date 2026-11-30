@@ -1,12 +1,14 @@
 import { hkdfSync } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Kysely } from 'kysely';
-import type { OAuth2Config, Ttls } from '../config/schema';
-import { ADMIN_CLIENT_ID } from '../constants';
+import { ADMIN_SCOPES, clientMetadata, realmOf, storefrontClientSecret, type ClientSpec } from '../clients/clients';
+import type { OAuth2Config, StorefrontTtls, Ttls } from '../config/schema';
+import { ADMIN_CLIENT_ID, STOREFRONT_WEB_CLIENT_ID } from '../constants';
+import type { Customer } from '../customers/customer.service';
 import type { AuthTables } from '../db/types';
 import { deriveKey } from '../security/crypto';
 import type { AuthUser } from '../users/user.service';
-import type { AdapterConstructor } from './kysely.adapter';
+import type { AdapterConstructor, AdapterPayload } from './kysely.adapter';
 import type { JWK } from './signing-keys';
 
 /** The part of oidc-provider's `Provider` (a Koa app) this package relies on. */
@@ -27,6 +29,7 @@ export type OidcProviderClass = new (issuer: string, configuration: Record<strin
 
 let cachedProvider: OidcProviderClass | undefined;
 let cachedErrors: Record<string, any> | undefined;
+let cachedPolicy: { base(): any; Check: any } | undefined;
 
 // A real dynamic import that tsc (module: commonjs) does not rewrite into require().
 const dynamicImport = new Function('s', 'return import(s)') as (s: string) => Promise<any>;
@@ -47,6 +50,7 @@ export async function loadOidcProvider(): Promise<OidcProviderClass> {
   }
   cachedProvider = (mod.Provider ?? mod.default) as OidcProviderClass;
   cachedErrors = mod.errors;
+  cachedPolicy = mod.interactionPolicy;
   return cachedProvider;
 }
 
@@ -56,6 +60,12 @@ function oidcErrors(): Record<string, any> {
   return cachedErrors;
 }
 
+/** oidc-provider's `interactionPolicy` export; available once loadOidcProvider() has run. */
+function interactionPolicy(): { base(): any; Check: any } {
+  if (!cachedPolicy) throw new Error('oidc-provider is not loaded');
+  return cachedPolicy;
+}
+
 /** R16: the provider's keygrip key sits one HKDF level below the `cookie` key that seals oc_login. */
 export function providerCookieKey(secret: Buffer): string {
   return Buffer.from(hkdfSync('sha256', deriveKey(secret, 'cookie'), Buffer.alloc(0), 'oidc-provider/keygrip', 32)).toString(
@@ -63,7 +73,7 @@ export function providerCookieKey(secret: Buffer): string {
   );
 }
 
-export const ADMIN_SCOPES = ['openid', 'profile', 'email', 'offline_access'] as const;
+export { ADMIN_SCOPES };
 
 export function issuerFor(cfg: Pick<OAuth2Config, 'publicUrl'>): string {
   return `${cfg.publicUrl}/oauth2`;
@@ -132,16 +142,76 @@ export interface ProviderConfigDeps {
   cfg: OAuth2Config;
   adapter: AdapterConstructor;
   jwks: JWK[];
-  client: Record<string, unknown>;
+  /**
+   * Every client of the instance (buildClients). All but the web client are static provider clients; the
+   * web client is served through the adapter (auth_oauth_clients) so its redirect URIs change without restart.
+   */
+  clients: ClientSpec[];
   ttls: TtlSnapshot;
   findUser(id: string): Promise<AuthUser | undefined>;
+  findCustomer(id: string): Promise<Customer | undefined>;
+  customerTtls(): StorefrontTtls;
+}
+
+/** Static provider clients (with their derived secrets): every spec except the adapter-served web client. */
+export function staticClients(cfg: Pick<OAuth2Config, 'secret' | 'publicUrl'>, clients: ClientSpec[]): Record<string, unknown>[] {
+  return clients
+    .filter((c) => c.id !== STOREFRONT_WEB_CLIENT_ID)
+    .map((c) => {
+      if (c.id === ADMIN_CLIENT_ID) return adminClientMetadata(cfg);
+      const meta = clientMetadata(c);
+      return c.kind === 'confidential' ? { ...meta, client_secret: storefrontClientSecret(cfg) } : meta;
+    });
+}
+
+const firstIdentifier = (c: Customer, kind: 'email' | 'phone') =>
+  c.identifiers.find((i) => i.kind === kind && i.verified) ?? c.identifiers.find((i) => i.kind === kind);
+
+/**
+ * The client a provider call acts for: `ctx.oidc.client`, cross-checked against the token/code's own
+ * clientId when there is one. Any doubt → undefined (no realm, no account).
+ */
+function clientIdOf(ctx: any, source?: { clientId?: string }): string | undefined {
+  const fromCtx: string | undefined = ctx?.oidc?.client?.clientId;
+  const fromSource = source?.clientId;
+  if (fromCtx && fromSource && fromCtx !== fromSource) return undefined;
+  return fromCtx ?? fromSource;
 }
 
 export function buildProviderConfig(d: ProviderConfigDeps): Record<string, unknown> {
   const t = () => d.ttls.current;
+  const specs = new Map(d.clients.map((c) => [c.id, c]));
+  const specOf = (client: { clientId?: string } | undefined) => (client?.clientId ? specs.get(client.clientId) : undefined);
+  const isCustomer = (client: { clientId?: string } | undefined) => specOf(client)?.realm === 'customer';
+  const c = () => d.customerTtls();
+  // ttl.* receive `(ctx, token, client)` in v9; customer clients use storefront.ttl, everything else the admin settings.
+  const perClient = (admin: () => number, customer: () => number) => (_ctx: unknown, _token: unknown, client?: { clientId?: string }) =>
+    isCustomer(client) ? customer() : admin();
+
+  const { base, Check } = interactionPolicy();
+  const policy = base();
+  // Realm isolation for the shared `_session` cookie: a session whose account findAccount() does not resolve
+  // for this client (other realm, or gone) must authenticate again; without this check oidc-provider would
+  // skip the login prompt (session.accountId is set) and fail later, or worse.
+  policy.get('login').checks.add(
+    new Check('account_not_in_realm', 'End-User authentication is required', (ctx: any) =>
+      ctx.oidc.session.accountId && !ctx.oidc.account ? Check.REQUEST_PROMPT : Check.NO_NEED_TO_PROMPT,
+    ),
+  );
+  // v9 requires a consent result for every native-client authorization (a foreign app claiming the same custom
+  // scheme must not get a code silently from the browser session). All clients are first-party and have no
+  // consent screen, so the same protection is kept as a login: a native client needs a login in this very
+  // authorization request.
+  policy.get('consent').checks.remove('native_client_prompt');
+  policy.get('login').checks.add(
+    new Check('native_client_login', 'native clients require End-User authentication', (ctx: any) =>
+      ctx.oidc.client.applicationType === 'native' && !ctx.oidc.result?.login ? Check.REQUEST_PROMPT : Check.NO_NEED_TO_PROMPT,
+    ),
+  );
+
   return {
     adapter: d.adapter,
-    clients: [d.client],
+    clients: staticClients(d.cfg, d.clients),
     jwks: { keys: d.jwks },
     cookies: {
       keys: [providerCookieKey(d.cfg.secret)],
@@ -150,8 +220,14 @@ export function buildProviderConfig(d: ProviderConfigDeps): Record<string, unkno
       // cookies.short overrides that (the `_interaction_resume` cookie still sets its own path).
       short: { path: '/oauth2/interaction' },
     },
-    scopes: [...ADMIN_SCOPES],
-    claims: { openid: ['sub'], email: ['email'], profile: ['name'] },
+    scopes: [...new Set(d.clients.flatMap((s) => [...s.scopes]))],
+    claims: {
+      // R2: `amr` of the login result (customer interactions: ['otp'] | ['pwd']) is carried in the ID token.
+      openid: ['sub', 'amr'],
+      email: ['email', 'email_verified'],
+      profile: ['name'],
+      phone: ['phone_number', 'phone_number_verified'],
+    },
     pkce: { required: () => true },
     features: {
       devInteractions: { enabled: false },
@@ -171,42 +247,75 @@ export function buildProviderConfig(d: ProviderConfigDeps): Record<string, unkno
     },
     rotateRefreshToken: true,
     // R12: oidc-provider strips offline_access unless prompt=consent; the admin client always gets one.
+    // The same for every configured client (admin, storefront BFF, mobile, web): refresh tokens are bound to the grant.
     issueRefreshToken: async (_ctx: unknown, client: any, _source: unknown) =>
-      client.clientId === ADMIN_CLIENT_ID && client.grantTypeAllowed('refresh_token'),
+      !!specOf(client)?.refreshTokens && client.grantTypeAllowed('refresh_token'),
     // R13: v9 binds codes/tokens without offline_access (stripped, see R12) to the provider Session. For
-    // the admin client the BFF session (idle/absolute, §6.5) is the single source of truth instead;
-    // explicit revocation (revokeAllGrants) still deletes Grants and Sessions. Others keep v9's default.
+    // the configured clients the BFF session (idle/absolute, §6.5) or the grant (mobile/web refresh tokens)
+    // is the single source of truth instead; explicit revocation (revokeAllGrants) still deletes Grants and
+    // Sessions. Anything else keeps v9's default.
     expiresWithSession: async (_ctx: unknown, source: any) =>
-      source.clientId === ADMIN_CLIENT_ID ? false : !source.scopes.has('offline_access'),
+      specs.get(source.clientId)?.refreshTokens ? false : !source.scopes.has('offline_access'),
     ttl: {
-      AccessToken: () => t().accessToken,
-      IdToken: () => t().accessToken,
+      AccessToken: perClient(() => t().accessToken, () => c().accessToken),
+      IdToken: perClient(() => t().accessToken, () => c().accessToken),
       AuthorizationCode: () => t().authorizationCode,
-      RefreshToken: () => Math.min(t().refreshToken, t().sessionAbsolute),
+      RefreshToken: perClient(
+        () => Math.min(t().refreshToken, t().sessionAbsolute),
+        () => Math.min(c().refreshToken, c().sessionAbsolute),
+      ),
       Interaction: () => t().interaction,
       Session: () => t().sessionAbsolute,
-      Grant: () => t().sessionAbsolute,
+      Grant: perClient(() => t().sessionAbsolute, () => c().sessionAbsolute),
     },
     interactions: {
-      url: (_ctx: unknown, interaction: { uid: string }) => `/admin/login?uid=${interaction.uid}`,
+      policy,
+      url: (ctx: any, interaction: { uid: string }) => {
+        const spec = specOf(ctx.oidc?.client);
+        if (!spec) throw new Error('interaction for an unknown client');
+        return `${spec.loginPath}?uid=${interaction.uid}`;
+      },
     },
-    findAccount: async (_ctx: unknown, sub: string) => {
+    // Realm isolation: the account is looked up in the realm of the client the call acts for, never in another.
+    findAccount: async (ctx: unknown, sub: string, source?: { clientId?: string }) => {
       if (!UUID.test(sub)) return undefined;
-      const user = await d.findUser(sub);
-      if (!user || user.status !== 'active') return undefined;
-      return {
-        accountId: user.id,
-        claims: async () => ({ sub: user.id, email: user.email, name: user.name }),
-      };
+      const realm = realmOf(clientIdOf(ctx, source));
+      if (realm === 'admin') {
+        const user = await d.findUser(sub);
+        if (!user || user.status !== 'active') return undefined;
+        return {
+          accountId: user.id,
+          claims: async () => ({ sub: user.id, email: user.email, name: user.name }),
+        };
+      }
+      if (realm === 'customer') {
+        const customer = await d.findCustomer(sub);
+        if (!customer || customer.status !== 'active') return undefined;
+        return {
+          accountId: customer.id,
+          claims: async () => {
+            const email = firstIdentifier(customer, 'email');
+            const phone = firstIdentifier(customer, 'phone');
+            return {
+              sub: customer.id,
+              ...(customer.name ? { name: customer.name } : undefined),
+              ...(email ? { email: email.value, email_verified: email.verified } : undefined),
+              ...(phone ? { phone_number: phone.value, phone_number_verified: phone.verified } : undefined),
+            };
+          },
+        };
+      }
+      return undefined;
     },
     loadExistingGrant: async (ctx: any) => {
       const { client, session, account, result, provider } = ctx.oidc;
       const grantId: string | undefined = result?.consent?.grantId || session.grantIdFor(client.clientId);
       let grant = grantId ? await provider.Grant.find(grantId) : undefined;
-      if (client.clientId !== ADMIN_CLIENT_ID || !account) return grant;
+      const spec = specOf(client);
+      if (!spec || !account) return grant;
       if (grant && (grant.accountId !== account.accountId || grant.clientId !== client.clientId)) grant = undefined;
       if (!grant) grant = new provider.Grant({ clientId: client.clientId, accountId: account.accountId });
-      grant.addOIDCScope(ADMIN_SCOPES.join(' '));
+      grant.addOIDCScope(spec.scopes.join(' '));
       await grant.save();
       return grant;
     },
@@ -249,4 +358,25 @@ export async function createProvider(d: ProviderConfigDeps): Promise<OidcProvide
     await next();
   });
   return provider;
+}
+
+/**
+ * The provider's adapter: `base` for every model except `Client`, which `findClient` serves (clients that are not
+ * static provider clients; nothing comes from auth_oidc_payloads, there is no dynamic registration).
+ * oidc-provider calls Client.find → adapter.find on every request for a non-static client and caches the built
+ * client only by a hash of the returned metadata, so a changed row applies at once, without restart.
+ */
+export function withClientFinder(
+  base: AdapterConstructor,
+  findClient: (id: string) => Promise<AdapterPayload | undefined>,
+): AdapterConstructor {
+  return class ProviderAdapter extends base {
+    constructor(private readonly model: string) {
+      super(model);
+    }
+
+    override async find(id: string): Promise<AdapterPayload | undefined> {
+      return this.model === 'Client' ? findClient(id) : super.find(id);
+    }
+  };
 }

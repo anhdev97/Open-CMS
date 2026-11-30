@@ -25,6 +25,9 @@ export { ensureSigningKey, type JWK } from './provider/signing-keys';
 export {
   ADMIN_SCOPES, adminClientSecret, adminClientMetadata, upsertAdminClient, issuerFor, type OidcProvider,
 } from './provider/provider.factory';
+export {
+  buildClients, realmOf, storefrontClientSecret, type ClientSpec, type Realm,
+} from './clients/clients';
 export * from './provider/provider.service';
 export * from './oauth2.module';
 export * from './interaction/interaction.service';

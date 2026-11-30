@@ -2,6 +2,14 @@ export const OAUTH2_DB = Symbol('OAUTH2_DB');
 export const AUTH_SETTINGS = Symbol('AUTH_SETTINGS');
 export const AUTH_SETUP_LOCK = 0x0c_a0_5e_70;
 export const ADMIN_CLIENT_ID = 'opencloudcms-admin';
+/** Confidential client of the site's own customer BFF (`/api/customer/auth/*`). */
+export const STOREFRONT_CLIENT_ID = 'opencloudcms-storefront';
+/** Public (PKCE) client of native apps; redirect URIs from `auth.storefront.mobile.redirectUris`. */
+export const STOREFRONT_MOBILE_CLIENT_ID = 'opencloudcms-storefront-mobile';
+/** Public (PKCE) client of browser storefronts on other origins; redirect URIs managed in the admin (CORS). */
+export const STOREFRONT_WEB_CLIENT_ID = 'opencloudcms-storefront-web';
+/** Scopes every customer-realm client is granted (no consent screen: all clients are first-party). */
+export const CUSTOMER_SCOPES = ['openid', 'profile', 'email', 'phone', 'offline_access'] as const;
 export const SESSION_COOKIE = 'oc_session';
 export const LOGIN_COOKIE = 'oc_login';
 export const IDP_COOKIE = 'oc_idp';
