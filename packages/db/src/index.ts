@@ -249,6 +249,33 @@ export const coreMigrations: Record<string, Migration> = {
       await db.schema.alterTable(SYSTEM_TABLES.assets).dropColumn('owner_document_id').dropColumn('owner_api_id').dropColumn('visibility').execute();
     },
   },
+  '0009_detail_pages': {
+    /**
+     * Entry detail templates (`kind: 'detail'`): the content type a template is for. Matches the codegen DDL for the
+     * `detailApiId` field of page.type.ts (`unique`: one template per type and status). Adds a column and an index only.
+     */
+    async up(db) {
+      await db.schema.alterTable('ct_opencloudcms_page').addColumn('detail_api_id', sql`varchar(64)`).execute();
+      await db.schema
+        .createIndex('ct_opencloudcms_page_detail_api_id_uq')
+        .on('ct_opencloudcms_page')
+        .columns(['status', 'detail_api_id'])
+        .unique()
+        .execute();
+    },
+    async down(db) {
+      // Destructive by design: the detail templates (kind 'detail') are deleted before the column goes. Pre-0009 code
+      // does not know the kind; its public by-id read (`GET /api/content/opencloudcmsPage/:id`) and admin lists would
+      // serve the rows as ordinary pages. Their l10n rows go by cascade; their versions and workflow rows are removed
+      // too, so nothing can restore them. Re-running `up` adds the column and index back, not the templates.
+      const templates = sql`(select document_id from ct_opencloudcms_page where kind = 'detail')`;
+      await sql`delete from ${sql.table(SYSTEM_TABLES.entryVersions)} where content_type = 'opencloudcmsPage' and document_id in ${templates}`.execute(db);
+      await sql`delete from ${sql.table(SYSTEM_TABLES.workflow)} where api_id = 'opencloudcmsPage' and document_id in ${templates}`.execute(db);
+      await sql`delete from ct_opencloudcms_page where kind = 'detail'`.execute(db);
+      await db.schema.dropIndex('ct_opencloudcms_page_detail_api_id_uq').ifExists().execute();
+      await db.schema.alterTable('ct_opencloudcms_page').dropColumn('detail_api_id').execute();
+    },
+  },
 };
 
 /* ----------------------------- project ---------------------------- */

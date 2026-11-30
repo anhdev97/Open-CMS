@@ -452,6 +452,23 @@ export const enUS = {
     listLabel: "Content types",
   },
   pages: {
+    tabDetail: "Detail templates",
+    detail: {
+      new: "New detail template",
+      description: "One template page per content type renders every entry at its detail URL.",
+      emptyTitle: "No detail templates yet",
+      emptyDescription: "Turn on a content type's detail page, then create its template here.",
+      typeColumn: "Content type",
+      urlColumn: "URL",
+      noDetailPage: "Detail page off",
+      defaultTitle: "{type} detail",
+      create: {
+        title: "New detail template",
+        description: "Pick the content type whose entries this page renders.",
+        noTypes: "Every content type with a detail page already has a template.",
+        submit: "Create template",
+      },
+    },
     tabPages: "Pages",
     tabBases: "Base pages",
     base: {
@@ -501,6 +518,8 @@ export const enUS = {
       submitting: "Creating…",
     },
     errors: {
+      detailTemplateExists: "This content type already has a detail template.",
+      detailNotEnabled: "Turn on the content type's detail page first.",
       pathTaken: "This path is already used by another page.",
       invalidPath: "Use lowercase letters, digits and hyphens, starting with \"/\".",
       pathReserved: "This path is reserved by the system.",
@@ -516,6 +535,13 @@ export const enUS = {
     },
   },
   pageEditor: {
+    detail: {
+      badge: "Detail template",
+      noPattern: "no detail page",
+      previewEntry: "Preview entry",
+      noEntries: "No entries to preview",
+    },
+    hidesDetail: "This page hides the detail page {pattern} of \"{value}\".",
     back: "Pages",
     backAria: "Back to pages",
     loading: "Loading page…",
@@ -628,6 +654,7 @@ export const enUS = {
         remove: "Remove image",
       },
       entry: {
+        fromUrl: "Page entry (from URL)",
         search: "Search entries",
         searchPlaceholder: "Type to search",
         selected: "Selected entries",
@@ -692,6 +719,17 @@ export const enUS = {
     },
   },
   content: {
+    slug: {
+      idOnSave: "Set to the entry id on save",
+      idHint: "The entry id. Give the field a pattern in the content type to generate readable slugs.",
+      generatedOnSave: "Generated on save",
+      regenerate: "Regenerate",
+      regenerateHint: "Empty the slug: it is generated from the pattern on save.",
+      patternHint: "Generated from {pattern} on save (now: {example}). Type your own to keep it.",
+      customHint: "Custom slug: it no longer follows {pattern}. Regenerate to go back to the pattern.",
+      taken: "Another entry already uses this slug.",
+      readOnly: "This slug is the entry id and cannot be changed.",
+    },
     filter: "Filter",
     filterAll: "All entries",
     filterPending: "Pending review",
@@ -711,6 +749,7 @@ export const enUS = {
     lockedHint: "The form is locked while the entry is in review.",
     errors: {
       in_review_locked: "This entry is in review and cannot be edited.",
+      slug_taken: "Another entry already uses this slug. Change it, then publish again.",
       invalid_transition:
         "That action is not available for the entry in its current state.",
       forbidden: "You do not have permission to do that.",
@@ -993,6 +1032,7 @@ export const enUS = {
       collection: "A list",
     },
     templates: {
+      listWithHeading: "List with heading",
       navMenu: "Nav menu (2 levels)",
       mobileNav: "Mobile nav",
       faq: "FAQ",
@@ -1001,6 +1041,7 @@ export const enUS = {
       contactForm: "Contact form",
     },
     categories: {
+      data: "Data",
       interactive: "Interactive",
       templates: "Templates",
       form: "Form",
@@ -1010,6 +1051,7 @@ export const enUS = {
       overlay: "Overlay",
     },
     elements: {
+      CollectionList: "Collection list",
       Dropdown: "Dropdown menu",
       Tooltip: "Tooltip",
       Accordion: "Accordion",
@@ -1045,6 +1087,15 @@ export const enUS = {
       Overlay: "Overlay",
     },
     props: {
+      listKey: "Key",
+      listType: "Content type",
+      listFilter: "Fixed filters",
+      listSort: "Sort",
+      listLimit: "Entries shown",
+      listLayout: "Layout",
+      listEmptyText: "Text when empty",
+      listUrlPattern: "Entry URL pattern",
+      listEditor: "Page editors may change",
       openOn: "Opens on",
       placement: "Placement",
       display: "Display",
@@ -1357,6 +1408,19 @@ export const enUS = {
       newLabelPlaceholder: "Button label",
       add: "Add field",
     },
+    list: {
+      keyHint: "Name of the list's field on pages (letters and digits, starting with a lowercase letter).",
+      keyInvalid: "Use a lowercase letter, then letters or digits (at most 32).",
+      keyTaken: "Another list in this block is already called \"{key}\".",
+      keyField: "\"{key}\" is a field of the block: choose another key.",
+      keyReserved: "\"{key}\" is a reserved name: choose another key.",
+      typeNone: "Choose a content type",
+      limitHint: "From 1 to {max} entries.",
+      urlPatternHint: "Leave empty to link to the entry's detail page.",
+      noDetail: "This content type has no detail page: set a URL pattern if items link to their entry.",
+      noType: "Choose the list's content type in the panel.",
+      canvasHint: "List \"{key}\": the item repeats for each {type} entry.",
+    },
     binding: {
       title: "Content",
       none: "This block shows no content entries. Pick a content type in the top bar to show entries.",
@@ -1465,6 +1529,9 @@ export const enUS = {
     save: "Save and generate",
     working: "Working…",
     options: {
+      slugPattern: "Pattern",
+      slugPatternExample: "Example: {example}",
+      slugPatternNone: "Empty: the slug is the entry id.",
       maxLength: "Max length",
       generatedFrom: "Generated from",
       format: "Format",
@@ -1519,6 +1586,34 @@ export const enUS = {
     archivedToast: "Content type archived",
   },
   contentTypes: {
+    detail: {
+      title: "Detail page",
+      description: "Give each entry its own page, rendered from one template page.",
+      privateNote: "Private types have no detail pages.",
+      enable: "Entries have a detail page",
+      enableHint: "Off by default. Pages then link to entries automatically.",
+      slugField: "URL from",
+      entryId: "Entry id ({id})",
+      noSlugField: "Add a slug field to use readable URLs.",
+      path: "URL path",
+      example: "Example: {url}",
+      issues: {
+        pathInvalid: "Use a path like /products/{slug}: lowercase segments and {slug} or {id} at the end.",
+        slugFieldRequired: "{slug} needs a slug field: pick one, or use {id}.",
+        slugFieldMissing: "\"{field}\" is not a slug field of this type.",
+        overlap: "This path overlaps the detail page of \"{type}\".",
+      },
+      slugFieldRemove: "\"{name}\" is the detail page's slug field: turn the detail page off first.",
+      slugFieldKind: "This field is the detail page's slug field: its kind cannot change while the detail page is on.",
+      status: {
+        misconfigured: "Misconfigured: detail URLs return 404",
+        noTemplate: "No detail template",
+        duplicateSlugs: "{count} duplicate slugs",
+      },
+      createTemplate: "Create the template",
+      openTemplate: "Open the template",
+      off: "Off",
+    },
     listTitle: "Content types",
     listDescription:
       "Define content types and their fields. Saving writes schema files and applies a migration.",

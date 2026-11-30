@@ -118,6 +118,17 @@ function unresolved(kind: string, v: unknown): unknown {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/**
+ * Value of a data field as Puck renders it: an absent prop is the field's default (Puck merges `defaultProps` into the
+ * rendered props, while stored items keep only what was set), so "no key" and "the default" compare equal.
+ */
+function dataValue(f: BlockField, v: unknown): unknown {
+  if (v !== undefined) return v;
+  if (f.kind === 'entries') return f.default ?? { mode: 'pick', ids: [] };
+  if (f.kind === 'link' || f.kind === 'image') return f.default ?? null;
+  return null;
+}
+
 /** Resolved props of one item together with the stored props they were resolved from. */
 export interface ResolvedItem {
   source: Props;
@@ -133,7 +144,9 @@ export function previewProps(fields: Record<string, BlockField>, live: Props, re
   for (const [k, f] of Object.entries(fields)) {
     const v = live[k];
     if (DATA_KINDS.has(f.kind)) {
-      out[k] = resolved && k in resolved.props && same(resolved.source[k], v) ? resolved.props[k] : unresolved(f.kind, v);
+      // A stored item without the key (e.g. a seeded detail template block) renders with Puck's default (`entry: null`):
+      // it is the same stored value, so the resolved one (the route entry on a detail template) is used.
+      out[k] = resolved && k in resolved.props && same(dataValue(f, resolved.source[k]), dataValue(f, v)) ? resolved.props[k] : unresolved(f.kind, v);
     } else if (f.kind === 'list' && Array.isArray(v)) {
       const srcRows = Array.isArray(resolved?.source[k]) ? (resolved!.source[k] as unknown[]) : [];
       const resRows = Array.isArray(resolved?.props[k]) ? (resolved!.props[k] as unknown[]) : [];
@@ -162,6 +175,9 @@ export function canvasProps(
   if (def.composed || def.usesLocale) {
     out._locale = locale;
     out._editor = true;
+    // Entry links through detail pages (stamped by `resolvePage` for blocks with `detailLinks`).
+    const paths = resolved?.props._detailPaths;
+    if (paths && typeof paths === 'object') out._detailPaths = paths;
   }
   return out;
 }
@@ -369,7 +385,7 @@ export function toEditorData(
       ? { title: page.title ?? '' }
       : {
           title: page.title ?? '',
-          path: page.path ?? '',
+          ...(kind === 'detail' ? {} : { path: page.path ?? '' }),
           seoTitle: seo.title ?? '',
           seoDescription: seo.description ?? '',
           seoNoindex: seo.noindex === true,
@@ -422,5 +438,6 @@ export function fromEditorData(
   if (str(props.seoTitle).trim()) seo.title = str(props.seoTitle).trim();
   if (str(props.seoDescription).trim()) seo.description = str(props.seoDescription).trim();
   if (props.seoNoindex === true) seo.noindex = true;
-  return { title: str(props.title), path: str(props.path), seo, layout: rootPropsToLayout(props, regions), content };
+  // A detail template has no path (the server refuses one).
+  return { title: str(props.title), ...(kind === 'detail' ? {} : { path: str(props.path) }), seo, layout: rootPropsToLayout(props, regions), content };
 }

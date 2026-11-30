@@ -9,6 +9,7 @@ import { ICON_NAMES } from '@opencloudcms/schema';
 import preStoreHeader from './fixtures/pre-sprint/store-header.block';
 import preMobileMenu from './fixtures/pre-sprint/mobile-menu.block';
 import preContactModal from './fixtures/pre-sprint/contact-modal.block';
+import preFeaturedProducts from './fixtures/pre-sprint/featured-products.block';
 
 const html = (node: unknown) => renderToString(node as never);
 
@@ -19,7 +20,7 @@ const html = (node: unknown) => renderToString(node as never);
 const FIXTURE = path.join(__dirname, 'fixtures', 'render-baseline.json');
 const STORE_ROOT = path.resolve(__dirname, '../../../../examples/my-store');
 const BASELINE_STORE = [
-  'ActiveProducts', 'ContactModal', 'FeaturedProducts', 'MobileMenu', 'ProductCard', 'SectionHead',
+  'ActiveProducts', 'ContactModal', 'MobileMenu', 'ProductCard', 'SectionHead',
   'StoreFooter', 'StoreFrame', 'StoreHeader', 'StoreHero', 'StoryBand',
 ];
 
@@ -150,6 +151,9 @@ async function renderCases(): Promise<Record<string, string>> {
   // ProductStrip) are built from the new elements and tested in composed.test.ts. StoreHeader, MobileMenu and
   // ContactModal were rebuilt with the new elements on purpose (Task 7), so their entries were re-captured then.
   for (const { spec } of specs) if (BASELINE_STORE.includes(spec.name)) out[`my-store/${spec.name}`] = html(defineComposedBlock(spec).render(props(spec) as never));
+  // FeaturedProducts cards link to the detail pages since the collection-list fix wave (on purpose): its entry is the
+  // spec as it was before (21f1fb5), which must still render as then.
+  out['my-store/FeaturedProducts'] = html(preFeaturedProducts.render(props(preFeaturedProducts.spec) as never));
   // The same three blocks as they were before Task 7 rebuilt them (37be4d7): pre-sprint specs must still render as then.
   for (const def of PRE_SPRINT) out[`my-store@37be4d7/${def.spec.name}`] = html(def.render(props(def.spec) as never));
   for (const spec of fixtureSpecs()) out[`fixture/${spec.name}`] = html(defineComposedBlock(spec).render(props(spec) as never));

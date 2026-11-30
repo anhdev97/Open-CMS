@@ -1,5 +1,6 @@
 import {
   Body,
+  Catch,
   Controller,
   Delete,
   Get,
@@ -14,7 +15,10 @@ import {
   Query,
   BadRequestException,
   UploadedFile,
+  UseFilters,
   UseInterceptors,
+  type ArgumentsHost,
+  type ExceptionFilter,
 } from '@nestjs/common';
 import { AssetsService, AssetUploadInterceptor, decodeMultipartFilename, type UploadedFileInput } from '@opencloudcms/assets';
 import { CurrentUser, RequirePermission, type RequestUser } from '@opencloudcms/oauth2';
@@ -22,6 +26,8 @@ import { PAGE_API_ID } from '@opencloudcms/schema';
 import { EntriesService, type ListParams } from './entries.service';
 import { ContentRegistry } from './registry.service';
 import { PrivateAssetOwnership } from './private-assets';
+import { pageHidesDetail } from './pages/detail';
+import { SlugError } from './slugs';
 import { WorkflowService } from './workflow.service';
 
 /** Accepts both `filter[name]=x` flat keys (Express 5) and nested objects (qs). */
@@ -86,8 +92,20 @@ export class ContentController {
   ) {
     this.registry.getPublic(apiId);
     const r = await this.entries.get(apiId, documentId, 'published', locale, fallback);
-    if (apiId === PAGE_API_ID && r.data.kind === 'base') throw new NotFoundException(`${apiId} ${documentId} not found`);
+    // Base pages and detail templates are read publicly only through `opencloudcmsPage/base` and `by-path`.
+    if (apiId === PAGE_API_ID && (r.data.kind === 'base' || r.data.kind === 'detail')) throw new NotFoundException(`${apiId} ${documentId} not found`);
     return r;
+  }
+}
+
+/**
+ * `{ error: { code, message, path, locale?, issues } }` for slug errors: the global API filter keeps only code, message
+ * and issues, and the entry form needs `path` (spec §2: typed duplicate → 422 `slug_taken` with the field path).
+ */
+@Catch(SlugError)
+export class SlugErrorFilter implements ExceptionFilter<SlugError> {
+  catch(err: SlugError, host: ArgumentsHost): void {
+    host.switchToHttp().getResponse().status(err.getStatus()).json({ error: err.getResponse() });
   }
 }
 
@@ -96,8 +114,23 @@ export class ContentController {
  * depend on the type's `review` flag and are checked in EntriesService.
  */
 @Controller('api/admin/content')
+@UseFilters(SlugErrorFilter)
 export class AdminContentController {
-  constructor(@Inject(EntriesService) private readonly entries: EntriesService) {}
+  constructor(
+    @Inject(EntriesService) private readonly entries: EntriesService,
+    @Inject(ContentRegistry) private readonly registry: ContentRegistry,
+  ) {}
+
+  /**
+   * Page saves: `warnings` (only when there are any) when the saved ordinary page's path matches a detail pattern
+   * (spec §3 routing 4). Other responses are unchanged.
+   */
+  private withPageWarnings<T extends { data: Record<string, unknown> }>(apiId: string, r: T): T | (T & { warnings: unknown[] }) {
+    if (apiId !== PAGE_API_ID || r.data.kind !== 'page') return r;
+    const defs = this.registry.all().filter((d) => !this.registry.isCore(d.apiId));
+    const warnings = pageHidesDetail(defs, r.data.path);
+    return warnings.length ? { ...r, warnings } : r;
+  }
 
   @RequirePermission('content.read')
   @Get(':apiId')
@@ -120,14 +153,14 @@ export class AdminContentController {
 
   @RequirePermission('content.create')
   @Post(':apiId')
-  create(@Param('apiId') apiId: string, @Body() body: unknown, @Query('locale') locale?: string) {
-    return this.entries.create(apiId, body, locale);
+  async create(@Param('apiId') apiId: string, @Body() body: unknown, @Query('locale') locale?: string) {
+    return this.withPageWarnings(apiId, await this.entries.create(apiId, body, locale));
   }
 
   /** Partial update of the draft; `If-Match: <updatedAt ISO>` enables the stale-draft check (409 `stale_draft`). */
   @RequirePermission('content.update')
   @Patch(':apiId/:documentId')
-  update(
+  async update(
     @Param('apiId') apiId: string,
     @Param('documentId', ParseUUIDPipe) documentId: string,
     @Body() body: unknown,
@@ -135,7 +168,7 @@ export class AdminContentController {
     @Query('locale') locale?: string,
     @Headers('if-match') ifMatch?: string,
   ) {
-    return this.entries.update(apiId, documentId, body, locale, user, { expectedUpdatedAt: ifMatchValue(ifMatch) });
+    return this.withPageWarnings(apiId, await this.entries.update(apiId, documentId, body, locale, user, { expectedUpdatedAt: ifMatchValue(ifMatch) }));
   }
 
   @Post(':apiId/:documentId/publish')

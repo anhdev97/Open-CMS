@@ -1,4 +1,4 @@
-import type { UseFormReturn } from 'react-hook-form';
+import { useWatch, type Control, type UseFormReturn } from 'react-hook-form';
 import { FieldInput, type EntryFile } from '../../components/FieldInput';
 import { Badge } from '../../components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card';
@@ -6,6 +6,7 @@ import { FormDescription, FormField, FormItem, FormMessage, useFormField } from 
 import { Label } from '../../components/ui/label';
 import { t } from '../../i18n';
 import type { ContentTypeDefinition, FieldDefinition } from '../../lib/types';
+import { SlugField, slugSources } from './SlugField';
 import type { Values } from './useEntry';
 
 const noop = () => undefined;
@@ -69,6 +70,50 @@ function FormFieldBody({
   );
 }
 
+/**
+ * A slug field in the form: read-only without a pattern, else generated / custom (`SlugField`). Only the pattern's
+ * source fields are watched, so typing elsewhere does not re-render it.
+ */
+function SlugFormBody({ id, field, def, control, value, saved, documentId, locale, disabled, onChange }: {
+  id: string;
+  field: FieldDefinition;
+  def: ContentTypeDefinition;
+  control: Control<Values>;
+  value: unknown;
+  saved: Values;
+  documentId: string | null;
+  locale: string;
+  disabled: boolean;
+  onChange: (v: unknown) => void;
+}) {
+  const { error, formMessageId } = useFormField();
+  const sources = slugSources(field, def);
+  // `useWatch` with an empty list would watch the whole form: watch nothing then.
+  const watched = useWatch({ control, name: sources.length ? sources : ['__none__'], disabled: !sources.length }) as unknown[];
+  const live: Values = {};
+  sources.forEach((name, i) => (live[name] = watched?.[i]));
+  const savedValues: Values = {};
+  for (const name of sources) savedValues[name] = saved[name];
+  return (
+    <>
+      <SlugField
+        id={id}
+        field={field}
+        value={value}
+        values={live}
+        saved={{ slug: saved[field.name], values: savedValues }}
+        documentId={documentId}
+        locale={locale}
+        disabled={disabled}
+        invalid={!!error}
+        describedBy={error ? formMessageId : undefined}
+        onChange={onChange}
+      />
+      <FormMessage />
+    </>
+  );
+}
+
 interface Props {
   def: ContentTypeDefinition;
   locale: string;
@@ -87,8 +132,11 @@ export function EntryFieldsCards({
   form,
   values,
   locked = false,
-}: Props & { form?: UseFormReturn<Values>; values?: Values; locked?: boolean }) {
+  documentId = null,
+}: Props & { form?: UseFormReturn<Values>; values?: Values; locked?: boolean; documentId?: string | null }) {
   const privateAssets = def.private ? { apiId: def.apiId, files } : undefined;
+  // Values as last saved (the form is created, and re-created after a save, from the stored entry).
+  const saved = (form?.formState.defaultValues ?? {}) as Values;
   return (
     <Card>
       <CardHeader>
@@ -115,6 +163,20 @@ export function EntryFieldsCards({
               render={({ field }) => (
                 <FormItem>
                   <FieldLabel id={id} field={f} locale={locale} />
+                  {f.kind === 'slug' ? (
+                    <SlugFormBody
+                      id={id}
+                      field={f}
+                      def={def}
+                      control={form.control}
+                      value={field.value}
+                      saved={saved}
+                      documentId={documentId}
+                      locale={locale}
+                      disabled={locked || !!f.readOnly}
+                      onChange={(v) => field.onChange(v)}
+                    />
+                  ) : (
                   <FormFieldBody
                     id={id}
                     field={f}
@@ -123,6 +185,7 @@ export function EntryFieldsCards({
                     disabled={locked || !!f.readOnly}
                     privateAssets={privateAssets}
                   />
+                  )}
                 </FormItem>
               )}
             />

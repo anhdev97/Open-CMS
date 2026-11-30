@@ -1,6 +1,7 @@
-import type { Locale, StoredPageContent } from '@opencloudcms/schema';
+import { collectionListsOf, type ComposedBlockSpec, type Locale, type StoredPageContent } from '@opencloudcms/schema';
 import { isItem, isObj, mapData, mapSlots, readPageContent, type ItemFn } from './content';
-import type { BlockField, BlockRegistry, PuckData, ResolvedEntry } from './types';
+import { fieldDefault } from './fields';
+import type { BlockDefinition, BlockField, BlockRegistry, DetailPaths, PuckData, ResolvedEntry } from './types';
 
 export type Entry = ResolvedEntry;
 
@@ -28,6 +29,29 @@ export interface ContentFetcher {
    * answers 404 for private types, so the public fetcher needs none.
    */
   privateApiIds?(): Promise<ReadonlySet<string>>;
+  /**
+   * The usable detail pages (`GET /api/content/opencloudcmsPage/detail-paths`), for `entryUrl` without a urlPattern.
+   * Optional: without it (and without `o.detailPaths`) those links render nothing.
+   */
+  detailPaths?(): Promise<DetailPaths>;
+}
+
+/** Options of `resolvePage`. */
+export interface ResolvePageOptions {
+  locale: Locale;
+  defaultLocale: Locale;
+  /**
+   * Detail template pages: the entry of the URL (`routeEntry` of the by-path response) and its type. Composed blocks
+   * with a block-level `single` binding of that type and no picked entry get it as `entry`; a picked entry wins.
+   */
+  routeEntry?: { apiId: string; entry: Entry };
+  /** Detail paths by apiId; when absent and a block needs them, they are read once from `f.detailPaths`. */
+  detailPaths?: DetailPaths;
+  /**
+   * The caller already tried `f.detailPaths` (and passes what it got as `detailPaths`, or nothing after a failure):
+   * it is not read again, so a failing endpoint costs one request per render.
+   */
+  detailPathsTried?: boolean;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -44,7 +68,7 @@ type EntriesField = Extract<BlockField, { kind: 'entries' }>;
 
 /**
  * Query of a stored `{ mode: 'query' }` value. The field's `baseFilter` is merged over the stored filter (base wins),
- * `lockLimit` replaces the stored limit by the field's, `defaultSort` applies when nothing is stored or the field is
+ * `lockLimit` replaces the stored limit by the field's, the limit is clamped to 1..`maxLimit` (default 100), `defaultSort` applies when nothing is stored or the field is
  * not `sortable`.
  */
 function querySpec(apiId: string, v: Record<string, unknown>, field?: EntriesField): QuerySpec {
@@ -57,7 +81,7 @@ function querySpec(apiId: string, v: Record<string, unknown>, field?: EntriesFie
     apiId,
     ...(Object.keys(filter).length ? { filter } : {}),
     ...(sort ? { sort } : {}),
-    limit: Math.min(Math.max(raw, 1), MAX_LIMIT),
+    limit: Math.min(Math.max(raw, 1), Math.min(field?.maxLimit ?? MAX_LIMIT, MAX_LIMIT)),
   };
 }
 
@@ -79,6 +103,32 @@ function matchesBase(e: Entry, base: Record<string, string>): boolean {
 
 const queryKey = (q: QuerySpec) => JSON.stringify([q.apiId, q.filter ? Object.entries(q.filter).sort() : null, q.sort ?? null, q.limit]);
 const filterKey = (q: QuerySpec) => JSON.stringify([q.apiId, q.filter ? Object.entries(q.filter).sort() : null]);
+
+/**
+ * Whether the route entry fills `def`: a composed block whose block-level binding is `single` on `apiId` (its generated
+ * `entry` field). Hand-written and ejected blocks never are (no opt-in exists).
+ */
+function routeBlock(def: BlockDefinition<any>, apiId: string): boolean {
+  const spec = (def as { spec?: ComposedBlockSpec }).spec;
+  return def.composed === true && spec?.binding?.mode === 'single' && spec.binding.apiId === apiId && def.fields.entry?.kind === 'entry';
+}
+
+/**
+ * Props with the default query of each CollectionList field the stored props lack (a page saved before the list was
+ * added to its block still shows the list).
+ */
+function withListDefaults(def: BlockDefinition<any>, props: Record<string, unknown>): Record<string, unknown> {
+  const spec = (def as { spec?: ComposedBlockSpec }).spec;
+  if (!def.composed || !spec) return props;
+  let out = props;
+  for (const { key } of collectionListsOf(spec)) {
+    const field = def.fields[key] as BlockField | undefined;
+    if (field?.kind !== 'entries' || Object.prototype.hasOwnProperty.call(props, key)) continue;
+    if (out === props) out = { ...props };
+    out[key] = fieldDefault(field);
+  }
+  return out;
+}
 
 /** Applies `fn` to the value of every data-bound field (entry/entries/link/image), also inside list rows. */
 function mapFieldValues(
@@ -106,31 +156,44 @@ function mapFieldValues(
  * Missing entries become `null` / are dropped; a failing `query` yields `[]` with a warning. Unknown blocks
  * are left untouched. Traversal (content, zones, slots, list rows) is shared with `readPageContent`.
  * `b.entries` `baseFilter`/`lockLimit`/`defaultSort` are enforced here (stored data cannot lift them), and items of
- * composed (and `usesLocale`) blocks get the reserved props `_locale` (= `o.locale`) and `_editor: false`.
+ * composed (and `usesLocale`) blocks get the reserved props `_locale` (= `o.locale`) and `_editor: false`, plus
+ * `_detailPaths` for blocks with `detailLinks` (from `o.detailPaths`, else one `f.detailPaths` call).
+ * CollectionList fields (`b.entries` named after each list key) are queries like any other and batched with them;
+ * a missing stored value uses the list's default query. With `o.routeEntry`, composed single-binding blocks of its type
+ * without a picked entry render the route entry.
  */
 export async function resolvePage(
   content: StoredPageContent,
   r: BlockRegistry,
   f: ContentFetcher,
-  o: { locale: Locale; defaultLocale: Locale },
+  o: ResolvePageOptions,
 ): Promise<PuckData> {
   const data = readPageContent(content, r).data;
   const ids = new Map<string, Set<string>>();
   const queries = new Map<string, QuerySpec>();
   const pageIds = new Set<string>();
+  let needsDetailPaths = false;
+  let detailPaths: DetailPaths | undefined = o.detailPaths;
+  let route = o.routeEntry && isObj(o.routeEntry.entry) && str(o.routeEntry.apiId) ? o.routeEntry : undefined;
 
   const walk = (fn: (field: DataField, value: unknown, apiId: string | null) => unknown, stamp = false): ItemFn => {
     const visit: ItemFn = (item) => {
       if (!isItem(item)) return item;
       const def = r.get(item.type);
       if (!def) return item;
-      const props = mapFieldValues(def.fields, item.props, fn);
+      const props = mapFieldValues(def.fields, withListDefaults(def, item.props), fn);
+      // Detail templates (spec §3): composed blocks with a `single` binding of the route type and no picked entry.
+      if (stamp && route && routeBlock(def, route.apiId) && !(isObj(item.props.entry) && str(item.props.entry.documentId))) {
+        props.entry = route.entry;
+      }
       // Reserved, never stored: composed blocks format prices/dates and pick texts for the rendered locale.
       // `_editor: false` overrides any stored value, so editor-only output never reaches the website.
       if (stamp && (def.composed || def.usesLocale)) {
         props._locale = o.locale;
         props._editor = false;
+        if (def.detailLinks?.length && detailPaths) props._detailPaths = detailPaths;
       }
+      if (!stamp && def.detailLinks?.length) needsDetailPaths = true;
       return { ...item, props: mapSlots(def.fields, props, visit) };
     };
     return visit;
@@ -169,11 +232,12 @@ export async function resolvePage(
     }
   };
   // Private types: drop their ids and queries before fetching. If the list cannot be read, fetch no entries at all.
-  if (f.privateApiIds && (ids.size || queries.size)) {
-    const all = new Set([...ids.keys(), ...[...queries.values()].map((q) => q.apiId)]);
+  if (f.privateApiIds && (ids.size || queries.size || route)) {
+    const all = new Set([...ids.keys(), ...[...queries.values()].map((q) => q.apiId), ...(route ? [route.apiId] : [])]);
     const hidden = await safe('privateApiIds', 'loading private content types', all as ReadonlySet<string>, () => f.privateApiIds!());
     for (const apiId of hidden) ids.delete(apiId);
     for (const [key, q] of queries) if (hidden.has(q.apiId)) queries.delete(key);
+    if (route && hidden.has(route.apiId)) route = undefined;
   }
   const [byId, queried, paths] = await Promise.all([
     Promise.all(
@@ -196,6 +260,11 @@ export async function resolvePage(
     pageIds.size
       ? safe('pagePaths', 'resolving page links', {} as Record<string, string | null>, () => f.pagePaths([...pageIds], o.locale, o.defaultLocale))
       : Promise.resolve({} as Record<string, string | null>),
+    !detailPaths && !o.detailPathsTried && needsDetailPaths && f.detailPaths
+      ? safe('detailPaths', 'loading detail paths', undefined as DetailPaths | undefined, () => f.detailPaths!()).then((d) => {
+          detailPaths = isObj(d) ? d : undefined;
+        })
+      : undefined,
   ]);
 
   // Pass 2: substitute.

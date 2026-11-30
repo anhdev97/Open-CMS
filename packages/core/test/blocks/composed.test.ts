@@ -802,6 +802,14 @@ describe('examples/my-store storefront', () => {
     expect(out).toContain('<h3');
     expect(out).toContain('Linen shirt');
     expect(out).not.toContain('data-slot="card"');
+    // Cards link to the product detail pages (no urlPattern: the type's detail path).
+    const def = defineComposedBlock(spec);
+    expect(def.detailLinks).toEqual(['product']);
+    const linked = render(def, {
+      entries: [{ ...product(1, 'Linen shirt'), slug: 'linen-shirt' }],
+      _detailPaths: { product: { path: '/products/{slug}', slugField: 'slug' } },
+    });
+    expect(linked).toContain('href="/products/linen-shirt"');
   });
 
   // Base pages and overlays (spec 2026-11-25): the StoreFrame layout of the "Store" base page, the contact modal
@@ -961,13 +969,14 @@ describe('examples/my-store storefront', () => {
     expect(out).toContain('Soft linen.');
   });
 
-  it('ProductStrip: a carousel collection of clickable product cards linking to the entry URL', async () => {
+  it('ProductStrip: a carousel collection of clickable product cards linking to the product detail page', async () => {
     const s = await spec('ProductStrip');
-    expect(s.binding).toMatchObject({ apiId: 'product', mode: 'collection', layout: { kind: 'carousel', columns: 3 }, urlPattern: '/products/{slug}' });
+    expect(s.binding).toMatchObject({ apiId: 'product', mode: 'collection', layout: { kind: 'carousel', columns: 3 } });
+    expect(s.binding).not.toHaveProperty('urlPattern'); // links come from product's detailPage (spec §5)
     expect(s.tree.el).toBe('Card');
     expect(s.tree.bind?.href).toEqual({ from: 'entryUrl' });
     const product = (n: number, slug: string) => ({ documentId: `p${n}`, name: slug, slug, price: { amount: 1000, currency: 'VND' }, images: { id: `a${n}`, url: `/media/p${n}.webp`, alt: '' } });
-    const out = render(defineComposedBlock(s), { entries: [product(1, 'linen-shirt'), product(2, 'canvas-tote')] });
+    const out = render(defineComposedBlock(s), { entries: [product(1, 'linen-shirt'), product(2, 'canvas-tote')], _detailPaths: { product: { path: '/products/{slug}', slugField: 'slug' } } });
     expect(out).toContain('aria-roledescription="carousel"');
     expect(out).toMatch(/<a [^>]*href="\/products\/linen-shirt"/);
     expect(out).toMatch(/<a [^>]*href="\/products\/canvas-tote"/);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 import { validatePageLayout, type BlockManifest } from '@opencloudcms/schema';
 import { createPageHooks } from '../src/pages/page.hooks';
 import type { HookContext, PublishedDocument } from '../src/options';
@@ -101,5 +102,66 @@ describe('page hooks', () => {
     expect(await publishError(doc('base', { 'en-US': { content: puck([item('Frame')]) } }, { layout: { baseId: null } }))).toMatchObject({ code: 'invalid_layout' });
     // Without a manifest only the path is checked.
     expect(await publishError(doc('base', { 'en-US': { content: puck([item('Heading')]) } }), null)).toBeNull();
+  });
+});
+
+describe('page update: detail template path check (B9)', () => {
+  /** Kysely whose queries are recorded and answered with `rows(sql)`. */
+  const fakeDb = (rows: (sql: string) => Record<string, unknown>[]) => {
+    const seen: string[] = [];
+    const db = new Kysely<any>({
+      dialect: {
+        createAdapter: () => new PostgresAdapter(),
+        createIntrospector: (k) => new PostgresIntrospector(k),
+        createQueryCompiler: () => new PostgresQueryCompiler(),
+        createDriver: () => ({
+          init: async () => {},
+          destroy: async () => {},
+          releaseConnection: async () => {},
+          beginTransaction: async () => {},
+          commitTransaction: async () => {},
+          rollbackTransaction: async () => {},
+          acquireConnection: async () => ({
+            executeQuery: async (q: { sql: string }) => {
+              seen.push(q.sql);
+              return { rows: rows(q.sql) as any[] };
+            },
+            streamQuery: async function* () {},
+          }),
+        }),
+      },
+    });
+    return { db, seen };
+  };
+  const update = (db: Kysely<any>, input: Record<string, unknown>) =>
+    createPageHooks(manifest).beforeUpdate!(input, { ...ctx, db, documentId: '00000000-0000-4000-8000-000000000009' });
+
+  it('a path alone on an ordinary page: one lookup that only matches templates, no draft read', async () => {
+    const { db, seen } = fakeDb(() => []);
+    await expect(update(db, { path: '/about', title: 'About' })).resolves.toMatchObject({ path: '/about' });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain("m.kind = 'detail'");
+  });
+
+  it('no path, or an empty one: no query at all', async () => {
+    const { db, seen } = fakeDb(() => []);
+    await update(db, { title: 'T' });
+    await update(db, { title: 'T', path: '' });
+    await update(db, { title: 'T', path: null });
+    expect(seen).toHaveLength(0);
+  });
+
+  it('a path on a detail template is 422 detail_has_path', async () => {
+    const { db } = fakeDb(() => [{ path: null }]);
+    await expect(update(db, { path: '/products' })).rejects.toMatchObject({ response: { code: 'detail_has_path' } });
+  });
+
+  it('an admin save (layout sent) reads the draft once; the path check uses that read', async () => {
+    const page = fakeDb(() => [{ kind: 'page', is_default: false, detail_api_id: null }]);
+    await update(page.db, { path: '/about', layout: null, title: 'About' });
+    expect(page.seen).toHaveLength(1);
+    const template = fakeDb(() => [{ kind: 'detail', is_default: false, detail_api_id: 'product' }]);
+    await expect(update(template.db, { path: '/x', layout: null })).rejects.toMatchObject({ response: { code: 'detail_has_path' } });
+    expect(template.seen).toHaveLength(1);
   });
 });
