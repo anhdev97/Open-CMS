@@ -12,7 +12,7 @@ placing an order, and the order must belong to that shopper. Today `@opencloudcm
 The user chose to **upgrade the embedded OAuth2/OIDC server to serve several clients** rather than add a separate
 lightweight customer login, because a mobile app or a storefront on another domain must be able to sign customers
 in with standard OAuth (authorization code + PKCE). Customers sign in with **phone number or email**, by **OTP or
-password** (both supported). Real SMS/email delivery is not available yet: OTP **creation** and OTP **delivery** are
+password** (both supported); **the admin decides which kinds and methods are on**. Real SMS/email delivery is not available yet: OTP **creation** and OTP **delivery** are
 two separate, pluggable parts, and for now a fake generator produces `123456` and a fake sender logs it.
 
 Alongside, entry lifecycle hooks (`defineHooks`) get the missing events the checkout needs (`afterCreate`,
@@ -95,7 +95,22 @@ never works on any admin route.
     - API: `GET/POST /api/admin/cors-origins`, `PATCH/DELETE /api/admin/cors-origins/:id`; changes audited
       (`cors.create|update|delete`). Each instance re-reads the list at most every 30 s (and immediately on its own
       writes), so a change reaches all instances within 30 s.
-15. **my-store example.** `/account/login` page (OTP and password tabs, identifier field accepts phone or email),
+15. **Sign-in methods configured by the admin.** Settings → *Customer sign-in* (permission `settings.customer-auth`),
+    stored in the database, applied without restart. For each identifier kind (**email**, **phone**): enabled or not,
+    and which methods it allows (**OTP**, **password**). Defaults on first boot: phone + email enabled, both methods.
+    - A kind that is off is refused everywhere it is used (OTP request, password sign-in, password reset, adding an
+      identifier) with `422 identifier_kind_disabled`. This reveals the configuration, not whether an account exists.
+      A method that is off for a kind answers `422 method_disabled`.
+    - At least one kind with at least one method must stay on (`422 no_sign_in_method`).
+    - Turning a kind off does not delete identifiers. The page shows how many customers would have no usable sign-in
+      left, and asks the admin to confirm.
+    - Production: enabling a kind whose OTP channel has no real sender (none, or `ConsoleOtpSender`) is refused with
+      `409 otp_sender_missing`. The boot guard of goal 6 only checks channels that are enabled.
+    - Public `GET /api/customer/auth/methods` → `{ email: { otp, password } | null, phone: { otp, password } | null }`,
+      so login pages (the site's and apps') show only what is on.
+    - API: `GET/PUT /api/admin/customer-auth/settings`; changes audited (`customer_auth.settings_update`). Same 30 s
+      re-read rule as CORS.
+16. **my-store example.** `/account/login` page (reads `GET /api/customer/auth/methods`; shows only the enabled kinds and methods),
     `/account` page (orders, set/change password, sign out), `order` gets `customerId` (`f.text`, `readOnly`,
     `indexed`), a `StoreModule` with `POST /api/store/orders` (`@CustomerAuth()`, prices recomputed server-side,
     written through `PrivateEntriesService` with `customer`) and `GET /api/store/orders` (own orders only), an
@@ -107,7 +122,7 @@ never works on any admin route.
 - Social sign-in (Google, Facebook) for customers. The generic OIDC IdP stays admin-only for now; the realm design
   must not prevent adding it later.
 - Real SMS / email providers (only the interface and the fake/console implementations).
-- Admin UI pages for customers (API only this round; the CORS page is the only new admin UI).
+- Admin UI pages for customers (API only this round; the CORS and customer sign-in settings pages are the only new admin UI).
 - Carts, payments, guest checkout, addresses.
 - New OAuth clients at runtime (dynamic client registration). The four clients are fixed; only the web client's redirect URIs (and the CORS origins) are edited in the admin.
 - Customer accounts in the admin groups/permissions model.
@@ -157,6 +172,8 @@ The user picked **A** because a mobile app / separate-domain frontend is planned
   index `(kind, value, purpose, created_at)`. Issuing a new code for the same identifier + purpose invalidates older
   unconsumed ones. Hourly cleanup (existing `CleanupService`) deletes expired rows.
 - `auth_customer_sessions`: same columns as `auth_sessions`, `customer_id → auth_customers (cascade)`.
+- `auth_customer_settings`: a single row (`id = 1`) with `methods jsonb`
+  (`{ email: { enabled, otp, password }, phone: { enabled, otp, password } }`), `updated_at`, `updated_by`.
 - `auth_cors_origins`: `id`, `origin` (unique, normalized lower-case, no trailing `/`), `label`, `allow_content bool`,
   `allow_customer bool`, `redirect_uris text[]`, `created_at`, `updated_at`. Lives in oauth2 (it serves the
   provider's CORS); core's `ContentCorsMiddleware` reads it through an exported `CorsOriginsService` merged with
