@@ -2,7 +2,10 @@ import { Body, Controller, HttpCode, Inject, Param, Post, Req, Res } from '@nest
 import type { Request, Response } from 'express';
 import { Public } from '../../src/guard/public.decorator';
 import { ProviderService } from '../../src/provider/provider.service';
-import { CookieJar, startInteraction, type StartedInteraction, type StartInteractionOptions } from './interaction';
+import type { Kysely } from 'kysely';
+import type { AuthTables } from '../../src/db/types';
+import { normalizeIdentifier } from '../../src/customers/identifier';
+import { CookieJar, startInteraction, submitAutoForms, type StartedInteraction, type StartInteractionOptions } from './interaction';
 
 export const STOREFRONT = 'opencloudcms-storefront';
 export const STOREFRONT_MOBILE = 'opencloudcms-storefront-mobile';
@@ -75,7 +78,7 @@ export async function followUntilOutside(url: string, start: string, cookies: Co
   let next = new URL(start, url);
   for (let hop = 0; hop < 10; hop++) {
     if (next.origin !== new URL(url).origin || !next.pathname.startsWith('/oauth2/')) return next;
-    const res = await cookies.fetch(next.toString());
+    const res = await submitAutoForms(next.toString(), await cookies.fetch(next.toString()), cookies);
     const location = res.headers.get('location');
     if (res.status < 300 || res.status >= 400 || !location) {
       throw new Error(`expected a redirect from ${next}, got ${res.status}: ${await res.text()}`);
@@ -102,4 +105,63 @@ export async function tokenRequest(
 
 export function decodeJwt(jwt: string): Record<string, any> {
   return JSON.parse(Buffer.from(jwt.split('.')[1]!, 'base64url').toString('utf8'));
+}
+
+/** POSTs JSON to a customer interaction route (`/oauth2/interaction/<uid>/customer/<path>`) with the browser's cookies. */
+export async function customerInteractionPost(
+  url: string,
+  started: StartedInteraction,
+  path: 'otp' | 'otp/verify' | 'password',
+  body: unknown,
+  opts: { origin?: string | null; headers?: Record<string, string> } = {},
+): Promise<{ status: number; headers: Headers; body: any }> {
+  const origin = opts.origin === undefined ? url : opts.origin;
+  const res = await started.cookies.fetch(`${url}/oauth2/interaction/${started.uid}/customer/${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}), ...opts.headers },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  return { status: res.status, headers: res.headers, body: text ? JSON.parse(text) : undefined };
+}
+
+/** Waits until the background OTP send stored a live (unconsumed) login code for `identifier`. */
+export async function waitForOtp(db: Kysely<AuthTables>, identifier: string, region = 'VN', ms = 3000): Promise<void> {
+  const id = normalizeIdentifier(identifier, region);
+  if (!id) throw new Error(`invalid identifier ${identifier}`);
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const row = await db
+      .selectFrom('auth_customer_otps')
+      .select('id')
+      .where('kind', '=', id.kind)
+      .where('value', '=', id.value)
+      .where('purpose', '=', 'login')
+      .where('consumed_at', 'is', null)
+      .executeTakeFirst();
+    if (row) return;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  throw new Error(`no OTP stored for ${identifier}`);
+}
+
+/**
+ * Drives OTP sign-in through the real customer interaction routes: `POST …/customer/otp`, waits for the stored code,
+ * `POST …/customer/otp/verify`. Needs an app whose OTP generator always yields `code` (e.g. `FixedOtpGenerator('123456')`).
+ * Returns the provider resume URL (absolute).
+ */
+export async function customerOtpSignIn(
+  t: { url: string; db: Kysely<AuthTables> },
+  started: StartedInteraction,
+  identifier: string,
+  opts: { code?: string; name?: string; region?: string } = {},
+): Promise<string> {
+  const sent = await customerInteractionPost(t.url, started, 'otp', { identifier });
+  if (sent.status !== 202) throw new Error(`customer otp ${sent.status}: ${JSON.stringify(sent.body)}`);
+  await waitForOtp(t.db, identifier, opts.region);
+  const body: Record<string, string> = { identifier, code: opts.code ?? '123456' };
+  if (opts.name !== undefined) body.name = opts.name;
+  const res = await customerInteractionPost(t.url, started, 'otp/verify', body);
+  if (res.status !== 200) throw new Error(`customer otp verify ${res.status}: ${JSON.stringify(res.body)}`);
+  return new URL(res.body.redirectTo, t.url).toString();
 }

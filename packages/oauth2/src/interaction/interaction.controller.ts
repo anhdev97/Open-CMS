@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Inject, Param, Post, Req, Res } from '
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service';
+import { realmOf } from '../clients/clients';
 import type { OAuth2Config } from '../config/schema';
 import { OAUTH2_CONFIG, RATE_LIMITER } from '../constants';
 import { AuthError } from '../errors';
@@ -95,12 +96,15 @@ export class InteractionController {
       throw new AuthError('rate_limited', 429, 'Too many attempts', { retryAfterSec });
     }
 
+    let clientId: string;
     try {
-      await this.interactions.details(req, res, uid);
+      clientId = await this.interactions.clientIdOf(req, res, uid);
     } catch (e) {
       if (e instanceof InteractionExpired) return expired();
       throw e;
     }
+    // Customer interactions (storefront clients) are finished only by the customer routes.
+    if (realmOf(clientId) !== 'admin') throw new AuthError('not_found', 404, 'Not found');
 
     const fail = async (reason: Exclude<LoginFailReason, 'rate_limited'>, userId?: string) => {
       await this.audit.record({ type: 'login_failed', userId, ip, userAgent, meta: { reason } });

@@ -9,7 +9,7 @@ export type AuthErrorCode =
   | 'idp_account_not_found' | 'idp_email_unverified' | 'login_expired' | 'invalid_state'
   | 'system_group' | 'group_key_taken' | 'identifier_taken' | 'last_identifier'
   | 'invalid_code' | 'code_expired'
-  | 'identifier_kind_disabled' | 'method_disabled' | 'no_sign_in_method' | 'otp_sender_missing';
+  | 'identifier_kind_disabled' | 'method_disabled' | 'no_sign_in_method' | 'otp_sender_missing' | 'invalid_identifier';
 
 export class AuthError extends Error {
   retryAfterSec?: number;

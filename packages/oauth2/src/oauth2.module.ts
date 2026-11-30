@@ -22,6 +22,7 @@ import { IdentityLinker } from './idp/identity-linker';
 import { IDENTITY_PROVIDERS } from './idp/identity-provider';
 import { IdpController } from './idp/idp.controller';
 import { OidcIdentityProvider } from './idp/oidc.identity-provider';
+import { CustomerInteractionController } from './interaction/customer-interaction.controller';
 import { InteractionController } from './interaction/interaction.controller';
 import { InteractionService } from './interaction/interaction.service';
 import { ProviderService } from './provider/provider.service';
@@ -68,7 +69,7 @@ export class OAuth2Module {
       module: OAuth2Module,
       global: true,
       controllers: [
-        SetupController, InteractionController, IdpController, AuthController, UsersController, PasswordController,
+        SetupController, InteractionController, CustomerInteractionController, IdpController, AuthController, UsersController, PasswordController,
         GroupsController, PermissionsController, CustomerAuthSettingsController, CustomerAuthMethodsController,
       ],
       providers: [

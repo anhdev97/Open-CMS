@@ -131,7 +131,7 @@ export async function followToCode(
       return { code, state: u.searchParams.get('state'), location: next };
     }
     if (!next.startsWith(`${url}/oauth2/`)) throw new Error(`redirected outside the provider: ${next}`);
-    const res = await cookies.fetch(next);
+    const res = await submitAutoForms(next, await cookies.fetch(next), cookies);
     const location = res.headers.get('location');
     if (res.status < 300 || res.status >= 400 || !location) {
       throw new Error(`expected a redirect from ${next}, got ${res.status}: ${await res.text()}`);
@@ -139,4 +139,30 @@ export async function followToCode(
     next = new URL(location, next).toString();
   }
   throw new Error('too many redirects');
+}
+
+const decodeHtml = (v: string) =>
+  v.replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+/**
+ * When the provider answers with its auto-submitting `form_post` page (v9 resume switching the browser's account:
+ * POST to `/oauth2/session/end/confirm` with `logout=yes`), submits it like a browser would and returns that
+ * answer instead. Any other response is returned unchanged (its body unread).
+ */
+export async function submitAutoForms(requestUrl: string, res: Response, cookies: CookieJar): Promise<Response> {
+  for (let i = 0; i < 3 && res.status === 200 && (res.headers.get('content-type') ?? '').includes('text/html'); i++) {
+    const html = await res.text();
+    const form = /<form method="post" action="([^"]+)">/.exec(html);
+    if (!form) throw new Error(`unexpected HTML from ${requestUrl}: ${html.slice(0, 200)}`);
+    const action = new URL(decodeHtml(form[1]!), requestUrl).toString();
+    const body = new URLSearchParams();
+    for (const m of html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"\/>/g)) body.set(decodeHtml(m[1]!), decodeHtml(m[2]!));
+    res = await cookies.fetch(action, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: new URL(action).origin },
+      body,
+    });
+    requestUrl = action;
+  }
+  return res;
 }
