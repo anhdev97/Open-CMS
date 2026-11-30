@@ -18,6 +18,10 @@ describe('PERMISSIONS', () => {
       'settings.groups',
       'settings.content-types',
       'settings.languages',
+      'customers.read',
+      'customers.manage',
+      'settings.customer-auth',
+      'settings.cors',
     ]);
     expect(PERMISSIONS).toBe(SCHEMA_PERMISSIONS);
   });

@@ -14,6 +14,12 @@ const TABLES = [
   'auth_sessions',
   'auth_signing_keys',
   'auth_audit_events',
+  'auth_customers',
+  'auth_customer_identifiers',
+  'auth_customer_otps',
+  'auth_customer_sessions',
+  'auth_customer_settings',
+  'auth_cors_origins',
 ];
 
 async function existing(db: Kysely<any>): Promise<string[]> {
@@ -32,7 +38,7 @@ describe('oauth2_0001_init', () => {
     await ctx?.stop();
   });
 
-  it('creates all 9 tables', async () => {
+  it('creates all 15 tables', async () => {
     expect(await existing(db)).toEqual([...TABLES].sort());
   });
 
@@ -92,9 +98,12 @@ describe('oauth2_0001_init', () => {
     expect(r.rows.map((x) => x.name)).toContain('oauth2_0001_init');
   });
 
-  it('down drops all 9 tables', async () => {
-    // oauth2 migrations are last in key order: undo 0003 (groups), 0002 (locale), then 0001
+  it('down drops all 15 tables', async () => {
+    // oauth2 migrations are last in key order: undo 0004 (customers), 0003 (groups), 0002 (locale), then 0001
     const m = coreMigrator(db);
+    const customers = await m.migrateDown();
+    expect(customers.error).toBeUndefined();
+    expect(customers.results?.[0]?.migrationName).toBe('oauth2_0004_customers');
     const groups = await m.migrateDown();
     expect(groups.error).toBeUndefined();
     expect(groups.results?.[0]?.migrationName).toBe('oauth2_0003_groups');

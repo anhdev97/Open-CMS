@@ -13,6 +13,10 @@ export const PERMISSIONS = [
   'settings.groups',
   'settings.content-types',
   'settings.languages',
+  'customers.read',
+  'customers.manage',
+  'settings.customer-auth',
+  'settings.cors',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

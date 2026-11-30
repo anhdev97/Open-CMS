@@ -64,7 +64,7 @@ describe('oauth2_0003_groups', () => {
   });
 
   it('down restores auth_roles / auth_user_roles and the user link', async () => {
-    const { error } = await coreMigrator(db).migrateDown();
+    const { error } = await coreMigrator(db).migrateTo('oauth2_0002_user_locale');
     expect(error).toBeUndefined();
     const t = await tables(db);
     expect(t).toContain('auth_roles');
