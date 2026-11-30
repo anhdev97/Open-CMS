@@ -12,23 +12,32 @@ export const SLUG_MAX_LENGTH = 75;
 /** Letters `foldSearch` leaves alone that have a usual Latin spelling. */
 const LETTERS: Record<string, string> = { ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', ł: 'l', þ: 'th', ð: 'd', ı: 'i' };
 
-/** Cuts a slug to at most `max` characters, at a dash when the cut falls inside a word. */
+/**
+ * Cuts a slug to at most `max` characters, at a dash when the cut falls inside a word. When the last dash is in the
+ * first half (cutting there would lose most of the room), the word is cut instead.
+ */
 function cutSlug(s: string, max: number): string {
   if (s.length <= max) return s;
   if (max <= 0) return '';
   if (s[max] === '-') return s.slice(0, max);
   const head = s.slice(0, max);
   const dash = head.lastIndexOf('-');
-  return (dash > 0 ? head.slice(0, dash) : head).replace(/-+$/, '');
+  return (dash > 0 && dash >= max / 2 ? head.slice(0, dash) : head).replace(/-+$/, '');
 }
 
+/** Apostrophes inside words (`don't`, `l’été`): removed, not separators. */
+const APOSTROPHE_RE = /['’ʼ‘]/g;
+
 /**
- * SEO slug of `text`: accents removed (`foldSearch`), `&` → `va` (Vietnamese) or `and`, emoji, symbols and other
- * characters become separators, lowercase, single dashes, cut at a dash to `maxLength`. `'---'` → `''`.
+ * SEO slug of `text`: compatibility forms unified (NFKD: `ﬁ` → `fi`, full-width digits → ASCII), accents removed
+ * (`foldSearch`), apostrophes removed (`don't` → `dont`), `&` → `va` (Vietnamese) or `and`, emoji, symbols and other
+ * characters become separators, lowercase, single dashes, cut at a dash to `maxLength` (or inside the last word when
+ * the last dash is in the first half). `'---'` → `''`.
  */
 export function slugify(text: string, locale: string, maxLength = SLUG_MAX_LENGTH): string {
   const and = /^vi(?:-|$)/i.test(String(locale ?? '')) ? 'va' : 'and';
-  const s = foldSearch(String(text ?? ''))
+  const s = foldSearch(String(text ?? '').normalize('NFKD'))
+    .replace(APOSTROPHE_RE, '')
     .replace(/[ßæœøłþðı]/g, (c) => LETTERS[c])
     .replace(/&/g, ` ${and} `)
     .replace(/[^a-z0-9]+/g, '-')

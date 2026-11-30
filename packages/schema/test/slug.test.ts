@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defineContentType, f } from '../src/define';
 import { parseSlugPattern, renderSlugPattern, SLUG_RE, slugify, slugPattern } from '../src/slug';
+import { foldSearch } from '../src/search';
 import { collectSchemaIssues } from '../src/validate';
 
 const ID = '3f9a2c1e-7b4d-4e2a-9c1f-0a1b2c3d4e5f';
@@ -39,6 +40,24 @@ describe('slugify', () => {
     expect(slugify('abcdefghij', 'en', 4)).toBe('abcd');
     expect(slugify('abc def', 'en', 7)).toBe('abc-def');
     expect(slugify('abc def', 'en', 6)).toBe('abc');
+  });
+
+  it('removes apostrophes instead of splitting words', () => {
+    expect(slugify("don't stop", 'en')).toBe('dont-stop');
+    expect(slugify('L’été d’Anna', 'fr-FR')).toBe('lete-danna');
+    expect(slugify("rock 'n' roll", 'en')).toBe('rock-n-roll');
+  });
+
+  it('unifies compatibility forms (NFKD) without changing foldSearch', () => {
+    expect(slugify('ﬁsh ２０２６', 'en')).toBe('fish-2026');
+    expect(slugify('Ｔｅｓｔ', 'en')).toBe('test');
+    expect(foldSearch('ﬁsh ２０２６')).toBe('ﬁsh ２０２６');
+  });
+
+  it('hard-cuts when the last dash is in the first half', () => {
+    expect(slugify('ab supercalifragilisticexpialidocious', 'en', 20)).toBe('ab-supercalifragilis');
+    expect(slugify('abcdefghij klmnopqrstuvwxyz', 'en', 20)).toBe('abcdefghij');
+    expect(slugify('abcdefgh ijklmnopqrstuvwxyz', 'en', 20)).toBe('abcdefgh-ijklmnopqrs');
   });
 
   it('SLUG_RE accepts slugs and document ids', () => {
@@ -90,6 +109,16 @@ describe('slug patterns', () => {
     expect(renderSlugPattern('{category}-{name}', { name: 'Áo' }, ID, 'vi', 75)).toBe('ao');
     expect(renderSlugPattern('{name}', {}, ID, 'vi', 75)).toBe('');
     expect(renderSlugPattern('{price}-{tags}', { price: 12, tags: [{ name: 'Mùa hè' }] }, ID, 'vi', 75)).toBe('12-mua-he');
+  });
+
+  it('field parts use the whole maxLength (one dash per separator)', () => {
+    const name = 'abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz';
+    for (const max of [10, 20, 30, 40]) {
+      for (const pattern of ['{name}-{id6}', '{id6}-{name}', 'p-{name}', '{category}-{name}-{id6}', '{name}-x-{id6}']) {
+        expect(renderSlugPattern(pattern, { name, category: 'helloworld' }, ID, 'en', max)).toHaveLength(max);
+      }
+    }
+    expect(renderSlugPattern('{name}-{id6}', { name }, ID, 'en', 20)).toBe('abcdefghijklm-3f9a2c');
   });
 
   it('keeps the id part when cutting', () => {
