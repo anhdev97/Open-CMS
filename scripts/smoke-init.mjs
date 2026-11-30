@@ -772,6 +772,23 @@ export default defineContentType({
   assert(pubList.data.every((p) => p.kind !== 'detail'), 'the public page list shows the detail template');
   ok('Questions: heading once, each question once in order; /products/<slug> of a new product renders the template, unknown slug and a draft-only product -> 404; template not in the public list');
 
+  // Review focus 3: a product unpublished after its detail page was served becomes 404 (polled like the other
+  // cache-sensitive steps) and its draft edits never show.
+  const DRAFT_NAME = 'Smoke Detail Draft Edit';
+  await api(admin, 'PATCH', `/api/admin/content/product/${fresh.documentId}?locale=en-US`, { name: DRAFT_NAME });
+  r = await page$(browser(), '/products/smoke-detail-product');
+  assert(r.res.status === 200 && r.text.includes('>Smoke Detail Product<') && !r.text.includes(DRAFT_NAME), `GET /products/smoke-detail-product with a draft edit -> ${r.res.status}, should still show the published product only`);
+  await api(admin, 'POST', `/api/admin/content/product/${fresh.documentId}/unpublish`);
+  for (const until = Date.now() + 40_000; ; await new Promise((res) => setTimeout(res, 1000))) {
+    r = await page$(browser(), '/products/smoke-detail-product');
+    assert(!r.text.includes(DRAFT_NAME), 'GET /products/smoke-detail-product after unpublish shows draft data');
+    if (r.res.status === 404 || Date.now() > until) break;
+  }
+  assert(r.res.status === 404, `GET /products/smoke-detail-product after unpublish -> ${r.res.status}, expected 404 within 40 s`);
+  r = await page$(browser(), '/products/smoke-detail-draft-edit');
+  assert(r.res.status === 404 && !r.text.includes(DRAFT_NAME), `GET /products/smoke-detail-draft-edit (draft slug, anonymous) -> ${r.res.status}, expected 404`);
+  ok('a published product edited as a draft keeps its published detail page; unpublished, /products/<slug> -> 404 and the draft never shows');
+
   // 4f. private content types + private files (spec §7): order is absent from the public API (also preflight),
   // readOnly fields are refused by the admin API, never published, and its invoice is a private file.
   const anon = browser();
