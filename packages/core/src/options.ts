@@ -2,6 +2,7 @@ import type { Kysely } from 'kysely';
 import type { AssetsModuleOptions } from '@opencloudcms/assets';
 import type { AuthFileConfig, AuthHooks, OtpOptions } from '@opencloudcms/oauth2';
 import type { BlockManifest, ContentGroupDefinition, ContentTypeDefinition, OpenCloudCmsConfig, ResolvedConfig } from '@opencloudcms/schema';
+import type { ActionDefinition } from './actions/define';
 import type { LoadNext } from './web';
 
 export const OPENCLOUDCMS_OPTIONS = Symbol('OPENCLOUDCMS_OPTIONS');
@@ -87,6 +88,12 @@ export interface OpenCloudCmsModuleOptions {
   /** `import contentGroups from './content-groups'`. Default: none. */
   contentGroups?: ContentGroupDefinition[];
   hooks?: HookRegistration[];
+  /**
+   * Page actions (`defineAction`, collected in `src/actions/index.ts`): run through `POST /api/actions/:name` and
+   * described at `GET /api/actions/manifest`. Names must be unique and not a built-in (`sign-in`, `sign-out`,
+   * `navigate-back`); the module refuses to start otherwise. Default: none.
+   */
+  actions?: ActionDefinition[];
   /**
    * Enables the Content Type Builder API (writes schema files, generates
    * migrations and applies them). Keep it off in production. Default: NODE_ENV !== 'production'.

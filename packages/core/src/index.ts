@@ -15,6 +15,7 @@ export * from './theme';
 export * from './i18n';
 export * from './workflow';
 export * from './workflow.service';
+export * from './actions';
 export {
   defineAuthHooks, AuthHookError, RandomOtpGenerator, FixedOtpGenerator, ConsoleOtpSender,
   CustomerAuth, CurrentCustomer, CustomerAuthenticator, CorsOriginsService,

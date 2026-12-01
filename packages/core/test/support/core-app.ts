@@ -35,6 +35,7 @@ export interface CoreTestAppOptions {
   otp?: OpenCloudCmsModuleOptions['otp'];
   pages?: OpenCloudCmsModuleOptions['pages'];
   hooks?: OpenCloudCmsModuleOptions['hooks'];
+  actions?: OpenCloudCmsModuleOptions['actions'];
   /** false: leave the database empty and without autoMigrate, so startup must refuse. Default true. */
   migrate?: boolean;
   env?: Record<string, string>;
@@ -98,6 +99,7 @@ export async function createCoreTestApp(opts: CoreTestAppOptions = {}): Promise<
           otp: opts.otp,
           pages: opts.pages,
           hooks: opts.hooks,
+          actions: opts.actions,
           contentGroups: opts.contentGroups,
           assets: opts.assets?.(root),
           schemaEditable: opts.schemaEditable ?? true,
