@@ -225,6 +225,9 @@ importers:
       '@opencloudcms/assets':
         specifier: workspace:*
         version: link:../assets
+      '@opencloudcms/client':
+        specifier: workspace:*
+        version: link:../client
       '@opencloudcms/codegen':
         specifier: workspace:*
         version: link:../codegen

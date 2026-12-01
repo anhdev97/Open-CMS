@@ -4,10 +4,11 @@ import { cookies, draftMode, headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Render } from '@puckeditor/core/rsc';
+import { isApiError, type Client } from '@opencloudcms/client';
 import { PAGE_API_ID, validatePageLayout, type Locale, type PageLayout, type StoredPageContent } from '@opencloudcms/schema';
 import { composeWithBase, containsInteractive } from '../base-page';
 import { isItem, isObj, mapData, mapSlots, readPageContent, type ItemFn } from '../content';
-import { adminFetcher, FetchError, publicFetcher } from '../fetchers';
+import { adminFetcher, apiClient, FetchError, publicFetcher, toFetchError } from '../fetchers';
 import { toPuckConfig } from '../puck-config';
 import { resolvePage, type ContentFetcher, type Entry } from '../resolve';
 import { richTextFieldTransforms } from '../richtext-render';
@@ -111,18 +112,15 @@ function toPath(segments: string[] | undefined): string | null {
   return isPagePath(path) ? path : null;
 }
 
+/** A JSON GET through the SDK client: the body on success, else the HTTP status and the API's `{ error }` body. */
 type Got = { status: number; body: unknown };
-async function getJson(url: string, init: { cookie?: string; noStore: boolean }): Promise<Got> {
-  const h: Record<string, string> = { accept: 'application/json' };
-  if (init.cookie) h.cookie = init.cookie;
-  const res = await fetch(url, { headers: h, ...(init.noStore ? { cache: 'no-store' as const } : {}) });
-  let body: unknown = null;
+async function getJson(api: Client, path: string, init: { noStore: boolean }): Promise<Got> {
   try {
-    body = await res.json();
-  } catch {
-    /* non-JSON body */
+    return { status: 200, body: await api.request('GET', path, init.noStore ? { cache: 'no-store' } : {}) };
+  } catch (e) {
+    if (isApiError(e) && e.status > 0) return { status: e.status, body: e.details ? { error: e.details } : null };
+    throw toFetchError(e);
   }
-  return { status: res.status, body };
 }
 
 function fail(what: string, g: Got): never {
@@ -211,10 +209,10 @@ function fillSeo(template: string, entry: Entry): string {
     .trim();
 }
 
-const byPathUrl = (base: string, prefix: string, path: string, locale?: Locale): string => {
+const byPathUrl = (prefix: string, path: string, locale?: Locale): string => {
   const qs = new URLSearchParams({ path });
   if (locale) qs.set('locale', locale);
-  return `${base}${prefix}/${PAGE_API_ID}/by-path?${qs}`;
+  return `${prefix}/${PAGE_API_ID}/by-path?${qs}`;
 };
 
 /**
@@ -241,7 +239,7 @@ export function createCmsPage(o: CreateCmsPageOptions): {
 
   async function loadPublic(base: string, path: string, acceptLanguage: string | null): Promise<Loaded> {
     // No locale: the API answers in the default locale, the only one served publicly (spec §7).
-    const g = await getJson(byPathUrl(base, '/api/content', path), { noStore: false });
+    const g = await getJson(apiClient(base), byPathUrl('/api/content', path), { noStore: false });
     if (g.status === 404) return { found: false, draft: false, locale: copyLocale(acceptLanguage) };
     const entry = g.status === 200 ? entryOf(g) : undefined;
     const locale = asLocale(entry?.locale);
@@ -263,8 +261,9 @@ export function createCmsPage(o: CreateCmsPageOptions): {
 
   /** `null` = the session is missing, expired or lacks `content.read`. */
   async function loadDraft(base: string, path: string, cookie: string): Promise<Loaded | null> {
-    const opts = { cookie, noStore: true };
-    const meta = await getJson(`${base}/api/admin/meta`, opts);
+    const api = apiClient(base, { cookie });
+    const opts = { noStore: true };
+    const meta = await getJson(api, '/api/admin/meta', opts);
     if (meta.status === 401 || meta.status === 403) return null;
     const m = meta.body as { defaultLocale?: unknown; locales?: unknown } | null;
     const defaultLocale = asLocale(m?.defaultLocale);
@@ -274,7 +273,7 @@ export function createCmsPage(o: CreateCmsPageOptions): {
     const locale = wanted && enabled.includes(wanted) ? wanted : defaultLocale;
     const bar: Bar = { variant: 'draft', locale };
 
-    const g = await getJson(byPathUrl(base, '/api/admin/content', path, locale), opts);
+    const g = await getJson(api, byPathUrl('/api/admin/content', path, locale), opts);
     if (g.status === 401 || g.status === 403) return null;
     if (g.status === 404) return { found: false, draft: true, locale, bar };
     const entry = g.status === 200 ? entryOf(g) : undefined;
@@ -325,7 +324,7 @@ export function createCmsPage(o: CreateCmsPageOptions): {
     const qs = new URLSearchParams({ id, locale });
     let g: Got;
     try {
-      g = await getJson(`${api}${draft ? '/api/admin/content' : '/api/content'}/${PAGE_API_ID}/base?${qs}`, { cookie, noStore: draft });
+      g = await getJson(apiClient(api, { cookie }), `${draft ? '/api/admin/content' : '/api/content'}/${PAGE_API_ID}/base?${qs}`, { noStore: draft });
     } catch (e) {
       warnBase(id, `it could not be loaded: ${(e as Error).message}`);
       return null;

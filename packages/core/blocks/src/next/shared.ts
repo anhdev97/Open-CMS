@@ -1,3 +1,4 @@
+import { loopbackUrl } from '@opencloudcms/client';
 import { isLocale, matchLocale, validatePagePath, type Locale } from '@opencloudcms/schema';
 
 /** Locale of the draft being previewed (set by the preview route, cleared by the exit route). */
@@ -7,9 +8,8 @@ export const PREVIEW_EXIT_PATH = '/__opencloudcms/preview/exit';
 /** Every response produced while draft mode is on (and every preview/exit answer). */
 export const NO_STORE = 'private, no-store';
 
-/** Loopback base URL of the Nest API (same process, same port). Read per call so `PORT` set after import counts. */
-export const resolveBaseUrl = (baseUrl?: string): string =>
-  (baseUrl ?? `http://127.0.0.1:${process.env.PORT ?? 4000}`).replace(/\/+$/, '');
+/** Loopback base URL of the Nest API (same process, same port): the SDK's `loopbackUrl()`, read per call. */
+export const resolveBaseUrl = (baseUrl?: string): string => (baseUrl ?? loopbackUrl()).replace(/\/+$/, '');
 
 /** A path a page can have (spec path rule, reserved prefixes excluded). Anything else is never fetched or redirected to. */
 export const isPagePath = (v: unknown): v is string => typeof v === 'string' && validatePagePath(v).ok;

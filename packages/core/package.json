@@ -24,6 +24,7 @@
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",
     "@opencloudcms/assets": "workspace:*",
+    "@opencloudcms/client": "workspace:*",
     "@opencloudcms/codegen": "workspace:*",
     "@opencloudcms/db": "workspace:*",
     "@opencloudcms/oauth2": "workspace:*",
