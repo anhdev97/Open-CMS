@@ -103,6 +103,7 @@ export function CorsSettings() {
   const shown = dialog ?? lastDialog.current;
 
   const load = useCallback(() => {
+    setError(null);
     fetchCorsOrigins()
       .then(setData)
       .catch((e) => setError(corsError(e)));
@@ -110,6 +111,7 @@ export function CorsSettings() {
   useEffect(load, [load]);
 
   const remove = async (row: CorsOrigin) => {
+    setError(null);
     try {
       await deleteCorsOrigin(row.id);
       toast.success(t('corsSettings.deletedToast'));

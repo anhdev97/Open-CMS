@@ -18,6 +18,7 @@ export class StorefrontBootCheck implements OnModuleInit {
 
   async onModuleInit(): Promise<void> {
     if (this.env.NODE_ENV !== 'production' || !this.cfg.storefront.enabled) return;
+    // Any read failure (e.g. the table is not migrated yet) falls back to the defaults: every kind on is the strictest check.
     // Runs before core has migrated a fresh database, so the settings table may not exist yet: then the defaults
     // (every kind on) apply, which is also the strictest check.
     const methods = await this.settings.get().catch(() => defaultSignInMethods());
