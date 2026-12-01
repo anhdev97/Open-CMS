@@ -25,7 +25,8 @@ sections your task names.
 - Single import path `@opencloudcms/client`; `package.json` `exports["."]` = `{ types, "react-server": <server build>, import: <esm build>, require: <cjs build> }`; per-file `'use client'` directives preserved (no single-file bundle).
 - `packages/client` depends on no Nest/Kysely/`@opencloudcms/core`/`@opencloudcms/oauth2`; `react`, `next` are optional peerDependencies; `libphonenumber-js` is a dependency.
 - Cookie mode never exposes tokens; bearer mode only adds `Authorization: Bearer <getAccessToken()>`.
-- `safeReturnTo`: starts with `/`, no `//`, no `\`, no control characters; else `/` (same rule as oauth2 `sanitizeCustomerReturnTo`).
+- Utilities are exported only as one namespace object `utils` (`utils.formatMoney`, `utils.formatDate`, `utils.normalizeIdentifier`, `utils.safeReturnTo`, `utils.buildQuery`), not as top-level names.
+- `utils.safeReturnTo`: starts with `/`, no `//`, no `\`, no control characters; else `/` (same rule as oauth2 `sanitizeCustomerReturnTo`).
 - Error shape from the API: `{ error: { code, message, issues? } }`; fallback code `http_<status>`; network failure code `network_error`.
 - Built-in error messages in `en-US` and `vi-VN` for: `invalid_identifier`, `identifier_kind_disabled`, `method_disabled`, `invalid_code`, `invalid_credentials`, `account_disabled`, `rate_limited`, `weak_password`, `validation_failed`, `unauthenticated`, `login_expired`, `invalid_state`, `unknown_action`, `action_failed`, `network_error`.
 - Loopback base URL rule: `OPENCLOUDCMS_INTERNAL_URL` or `http://127.0.0.1:${PORT ?? 3000}` (same as `core/blocks/src/next/shared.ts` today — reuse/move, don't fork).
@@ -60,7 +61,7 @@ packages/client/                                  NEW package @opencloudcms/clie
   src/core/auth.ts        auth (me, methods, signIn, signOut, otp, password, passwordReset, followRedirect)
   src/core/account.ts     account
   src/core/actions.ts     actions.run / manifest (transport only)
-  src/core/utils.ts       formatMoney, formatDate, normalizeIdentifier, safeReturnTo, buildQuery
+  src/core/utils.ts       `utils` namespace: formatMoney, formatDate, normalizeIdentifier, safeReturnTo, buildQuery
   src/core/types.ts       Customer, Identifier, SignInMethods, Money, EntryMeta, ListResult, ActionManifest…
   src/next/server.ts      serverClient, publicClient, getCustomer, requireCustomer, loopbackUrl
   src/next/stubs.ts       throwing stubs for the default build
@@ -115,8 +116,8 @@ examples/my-store/…                                  migration to SDK (Task 8)
 - `Customer = { id: string; name: string | null; identifiers: { id: string; kind: 'email' | 'phone'; value: string; verified: boolean }[] }`; `SignInMethods = { email: { otp: boolean; password: boolean } | null; phone: … | null }`
 - `client.auth.me(): Promise<Customer | null>` (401 → null); `methods()`; `signIn(returnTo?: string): void` (cookie mode: `location.assign('/api/customer/auth/login?returnTo=' + safeReturnTo(returnTo ?? current path))`; bearer → throws `ApiError` code `unsupported_in_bearer_mode`); `signOut(o?: { navigate?: boolean }): Promise<{ redirectTo: string }>`; `otp.request(uid, identifier)` → `{ resendAfterSec }`; `otp.verify(uid, identifier, code, name?)` → `{ redirectTo }`; `password.signIn(uid, identifier, password)` → `{ redirectTo }`; `passwordReset.request(identifier)`; `passwordReset.confirm(identifier, code, newPassword)`; `followRedirect(r: { redirectTo: string }): void` (same-origin absolute or path only; else `/`)
 - `client.account.update({ name })`, `password.set(newPassword)`, `password.change(currentPassword, newPassword)`, `identifiers.add(identifier)`, `identifiers.verify(identifier, code)`, `identifiers.remove(id)` — paths/bodies exactly as `packages/oauth2/src/customers/account.controller.ts`
-- `formatMoney(m: Money, locale: string): string` (Intl currency), `formatDate(v: string | Date, locale: string, style?: 'date' | 'datetime'): string`, `normalizeIdentifier(raw, region)` (same algorithm as `packages/oauth2/src/customers/identifier.ts` — copy with a test of the same cases), `safeReturnTo(path?: string): string`, `buildQuery(params): string`
-- [ ] **Step 1: Failing tests** — each method's method/path/body against a fake fetch; `me()` 401 → null; `followRedirect refuses other origins` (`https://evil.com/x`, `//evil.com` → `/`; `/account` kept); `safeReturnTo` cases `//a`, `/\a`, `/a\tb`, `x` → `/`; `normalizeIdentifier` same cases as the oauth2 unit test; oauth2: `GET /api/customer/auth/me` identifiers carry `id`.
+- `export const utils = { formatMoney(m: Money, locale: string): string /* Intl currency */, formatDate(v: string | Date, locale: string, style?: 'date' | 'datetime'): string, normalizeIdentifier(raw, region) /* same algorithm as packages/oauth2/src/customers/identifier.ts — copy with a test of the same cases */, safeReturnTo(path?: string): string, buildQuery(params): string }` — internal SDK code imports the functions directly from `core/utils.ts`; the public entry exports only `utils`
+- [ ] **Step 1: Failing tests** — each method's method/path/body against a fake fetch; `me()` 401 → null; `followRedirect refuses other origins` (`https://evil.com/x`, `//evil.com` → `/`; `/account` kept); `utils.safeReturnTo` cases `//a`, `/\a`, `/a\tb`, `x` → `/`; `utils.normalizeIdentifier` same cases as the oauth2 unit test; `import * as m from '../src/index'` has `m.utils.formatMoney` and no top-level `m.formatMoney`; oauth2: `GET /api/customer/auth/me` identifiers carry `id`.
 - [ ] **Step 2–4:** FAIL → implement → PASS (`pnpm vitest run packages/client packages/oauth2/test/integration/customer-bff.test.ts`).
 - [ ] **Step 5: Commit** `feat(client): customer auth, account and utilities`
 
@@ -160,7 +161,7 @@ examples/my-store/…                                  migration to SDK (Task 8)
 
 **Files:** Modify `examples/my-store/{tsconfig.json,tsconfig.server.json,package.json}`, `app/(site)/layout.tsx`, `app/(site)/account/**`, `app/(site)/[[...path]]/page.tsx`, `app/(admin)/**` deep imports; create `examples/my-store/app/providers.tsx` (`'use client'`, renders `<OpenCloudCmsProvider signInPath="/account/login">`); delete `examples/my-store/app/(site)/account/client.ts` · Modify `packages/cli/src/init/templates.ts` (tsconfig `paths: { "@/*": ["./src/*"] }`, `providers.tsx`, layout uses it, `tsconfig.server.json` excludes `src/actions/*.client.ts` and `src/actions/client.ts`) · Docs: `packages/client/README.md` (all APIs above, server/client usage table, bearer mode), root README "Storefront code" section, CHANGELOG
 - [ ] **Step 1: Failing test** — `packages/cli/test/init-templates.test.ts` (extend existing): generated tsconfig has the `@/*` path, `app/providers.tsx` is emitted with `'use client'` and `OpenCloudCmsProvider`, `tsconfig.server.json` excludes the client action files.
-- [ ] **Step 2: Run** — FAIL. **Step 3: Implement**; my-store pages use `useCustomer`, `useClient().auth/account`, `errorMessage`, `formatMoney`, `cms` where content is read; no file under `examples/my-store/app` imports with `../../` into `src/` (grep check in the report).
+- [ ] **Step 2: Run** — FAIL. **Step 3: Implement**; my-store pages use `useCustomer`, `useClient().auth/account`, `errorMessage`, `utils.formatMoney`, `cms` where content is read; no file under `examples/my-store/app` imports with `../../` into `src/` (grep check in the report).
 - [ ] **Step 4: Run** `pnpm test` and `pnpm typecheck` (incl. my-store) — PASS.
 - [ ] **Step 5: Commit** `refactor(my-store): storefront code on @opencloudcms/client; init templates with aliases`
 

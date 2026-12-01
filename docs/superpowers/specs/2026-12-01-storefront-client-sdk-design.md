@@ -95,10 +95,11 @@ Test target: my-store's site and account pages, the block runtime and the genera
    - `getCustomer()` → `Customer | null` (`serverClient().auth.me()`; never cached across requests).
    - `requireCustomer({ returnTo })` → `Customer`; when signed out calls `redirect()` to
      `/api/customer/auth/login?returnTo=…`.
-9. **Utilities**: `formatMoney(money, locale)`, `formatDate(value, locale, style?)`,
-   `normalizeIdentifier(raw, region)` (same rules and library as the server's, for form validation; the server stays
-   authoritative), `safeReturnTo(path)` (same rule as the BFF's `sanitizeCustomerReturnTo`: starts with `/`, no `//`,
-   no `\`, no control chars; else `/`), `buildQuery(params)`. Types: `Customer`, `Identifier`, `SignInMethods`,
+9. **Utilities, grouped under `utils`** (`import { utils } from '@opencloudcms/client'`; not exported as top-level
+   names): `utils.formatMoney(money, locale)`, 
+   `utils.normalizeIdentifier(raw, region)` (same rules and library as the server's, for form validation; the server stays
+   authoritative), `utils.safeReturnTo(path)` (same rule as the BFF's `sanitizeCustomerReturnTo`: starts with `/`, no `//`,
+   no `\`, no control chars; else `/`), `utils.buildQuery(params)`, `utils.formatDate(value, locale, style?)`. Types: `Customer`, `Identifier`, `SignInMethods`,
    `Money`, `EntryMeta`, `ListResult<T>`, `ApiError`.
 10. **Typed content client from codegen**: `opencloudcms generate` also writes `src/generated/client.ts`:
     ```ts
