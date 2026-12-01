@@ -1,6 +1,9 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Put, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
+import type { OAuth2Config } from '../config/schema';
+import { OAUTH2_CONFIG } from '../constants';
+import { AuthError } from '../errors';
 import { CurrentUser, RequirePermission, type RequestUser } from '../guard/current-user.decorator';
 import { Public } from '../guard/public.decorator';
 import { parseBody } from '../security/validate';
@@ -44,13 +47,17 @@ export class CustomerAuthSettingsController {
 
 @Controller('api/customer/auth/methods')
 export class CustomerAuthMethodsController {
-  constructor(@Inject(SignInSettingsService) private readonly settings: SignInSettingsService) {}
+  constructor(
+    @Inject(SignInSettingsService) private readonly settings: SignInSettingsService,
+    @Inject(OAUTH2_CONFIG) private readonly cfg: OAuth2Config,
+  ) {}
 
-  /** Anonymous: which methods the sign-in page may offer; a disabled kind is `null`. */
+  /** Anonymous: which methods the sign-in page may offer; a disabled kind is `null`. 404 while the storefront is off. */
   @Get()
   @Public()
   async methods(@Res({ passthrough: true }) res: Response): Promise<Record<'email' | 'phone', { otp: boolean; password: boolean } | null>> {
     res.setHeader('Cache-Control', 'no-store');
+    if (!this.cfg.storefront.enabled) throw new AuthError('not_found', 404, 'Not found');
     const m = await this.settings.get();
     const view = (k: 'email' | 'phone') => (m[k].enabled ? { otp: m[k].otp, password: m[k].password } : null);
     return { email: view('email'), phone: view('phone') };

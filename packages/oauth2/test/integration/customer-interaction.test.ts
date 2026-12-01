@@ -108,6 +108,9 @@ describe('customer interaction routes', () => {
     expect((await events('customer.otp_sent')).at(-1)!.meta).toMatchObject({ kind: 'phone' });
     expect((await events('customer.signup')).at(-1)!.meta).toMatchObject({ customerId: cust!.id, kind: 'phone' });
     expect((await events('customer.login_succeeded')).at(-1)!.meta).toMatchObject({ customerId: cust!.id, method: 'otp' });
+    // The customer_id column is written for customer.* events (meta kept as is).
+    expect((await events('customer.login_succeeded')).at(-1)!.customer_id).toBe(cust!.id);
+    expect((await events('customer.signup')).at(-1)!.customer_id).toBe(cust!.id);
 
     const id = await exchange(c, v.body.redirectTo);
     expect(id.sub).toBe(cust!.id);

@@ -91,7 +91,7 @@ const isUniqueViolation = (e: unknown) => (e as { code?: string })?.code === '23
 /**
  * Admin-managed CORS origins (spec goal 14), stored in `auth_cors_origins`, plus the read-only origins of code config
  * (`cors.origins`, content scope). `allows()` reads a per-instance cache that is re-read at most every 30 s and right
- * after this instance's own writes; a failed re-read keeps the last good list. Writes are serialized (advisory
+ * after this instance's own writes; a failed re-read keeps the last good list (none yet: config origins only). Writes are serialized (advisory
  * transaction lock): row, audit event and the `opencloudcms-storefront-web` client's redirect URIs (from the origins
  * allowed with customer scope) change together.
  */
@@ -237,7 +237,11 @@ export class CorsOriginsService {
     return this.reload();
   }
 
-  /** Re-reads the stored origins; on failure keeps serving the last good list (or fails if there is none yet). */
+  /**
+   * Re-reads the stored origins; on failure keeps serving the last good list. When there is none yet (the DB is
+   * down at cold start) it serves no stored origins — content scope then allows the code-config origins only and
+   * customer scope allows none — and nothing is cached, so the next call reads again.
+   */
   private reload(): Promise<CorsOrigin[]> {
     this.loading ??= this.list()
       .then((rows) => {
@@ -245,8 +249,12 @@ export class CorsOriginsService {
         return rows;
       })
       .catch((e: unknown) => {
-        if (!this.cache) throw e;
-        this.logger.error(`Reading CORS origins failed; keeping the last list: ${(e as Error)?.message ?? e}`);
+        const msg = (e as Error)?.message ?? String(e);
+        if (!this.cache) {
+          this.logger.error(`Reading CORS origins failed; serving the config origins only until it succeeds: ${msg}`);
+          return [];
+        }
+        this.logger.error(`Reading CORS origins failed; keeping the last list: ${msg}`);
         return this.cache.rows;
       })
       .finally(() => {

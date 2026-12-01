@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sql, type Kysely, type Transaction } from 'kysely';
-import { OAUTH2_DB } from '../constants';
+import { getCountryCallingCode, type CountryCode } from 'libphonenumber-js';
+import type { OAuth2Config } from '../config/schema';
+import { OAUTH2_CONFIG, OAUTH2_DB } from '../constants';
 import type { AuthTables } from '../db/types';
 import { AuthError } from '../errors';
 import { normalizeIdentifier, type IdentifierKind } from './identifier';
@@ -20,7 +22,10 @@ const isUniqueViolation = (e: unknown) => (e as { code?: string })?.code === '23
 
 @Injectable()
 export class CustomerService {
-  constructor(@Inject(OAUTH2_DB) private readonly db: Kysely<AuthTables>) {}
+  constructor(
+    @Inject(OAUTH2_DB) private readonly db: Kysely<AuthTables>,
+    @Inject(OAUTH2_CONFIG) private readonly cfg: Pick<OAuth2Config, 'storefront'>,
+  ) {}
 
   private async hydrate(db: Db, rows: CustomerRow[]): Promise<(Customer & { passwordHash: string | null })[]> {
     if (!rows.length) return [];
@@ -169,16 +174,26 @@ export class CustomerService {
     const q = opts.q?.trim();
     const esc = (v: string) => v.replace(/[\\%_]/g, (m) => `\\${m}`);
     // Identifier matching: raw prefix (e.g. `+8491`, `zed@`), the normalized form's prefix (`0912 345 678` -> `+84912345678`),
-    // and, for phone-like input typed in national form, the digits without the leading trunk `0` anywhere after the `+`.
+    // and, for phone-like input, a prefix of the national number in `storefront.phoneRegion` (`0912` -> `+84912%`)
+    // or of the international number typed without `+` (`8491` -> `+8491%`).
+    const region = this.cfg.storefront.phoneRegion;
     const prefixes: string[] = [];
-    const contains: string[] = [];
+    const phonePrefixes: string[] = [];
     if (q) {
       prefixes.push(`${esc(q.toLowerCase())}%`);
-      const n = normalizeIdentifier(q, 'VN');
+      const n = normalizeIdentifier(q, region);
       if (n) prefixes.push(`${esc(n.value.toLowerCase())}%`);
       if (/^[\d\s().+-]+$/.test(q)) {
-        const digits = q.replace(/\D/g, '').replace(/^0+/, '');
-        if (digits) contains.push(`%${digits}%`);
+        const digits = q.replace(/\D/g, '');
+        const national = digits.replace(/^0+/, '');
+        let cc: string | undefined;
+        try {
+          cc = getCountryCallingCode(region as CountryCode);
+        } catch {
+          cc = undefined;
+        }
+        if (national && cc) phonePrefixes.push(`+${cc}${national}%`);
+        if (digits && !q.trim().startsWith('0')) phonePrefixes.push(`+${digits}%`);
       }
     }
     const nameLike = q ? `%${esc(q.toLowerCase())}%` : undefined;
@@ -195,7 +210,7 @@ export class CustomerService {
                   .where((ib: any) =>
                     ib.or([
                       ...prefixes.map((p) => ib(sql`lower(i.value)`, 'like', p)),
-                      ...contains.map((p) => ib.and([ib('i.kind', '=', 'phone'), ib('i.value', 'like', p)])),
+                      ...phonePrefixes.map((p) => ib.and([ib('i.kind', '=', 'phone'), ib('i.value', 'like', p)])),
                     ]),
                   ),
               ),

@@ -31,7 +31,7 @@ describe('customer sign-in methods settings', () => {
   const admin = (path: string, o: { method?: string; body?: unknown } = {}) => call(t, path, { cookie, ...o });
 
   beforeAll(async () => {
-    t = await createTestApp({}, { auth });
+    t = await createTestApp({}, { auth: { ...auth, storefront: { enabled: true } } });
     await t.app.get(UserService).create({ email: 'admin@x.com', name: 'Admin', password: PW });
     cookie = (await loginAs(t, 'admin@x.com', PW)).sessionCookie!;
     svc = t.app.get(SignInSettingsService);
@@ -97,6 +97,33 @@ describe('customer sign-in methods settings', () => {
     expect(await svc.affectedCustomers(methods)).toBe(before);
     // preview saves nothing
     expect((await admin('/api/admin/customer-auth/settings')).body.methods).toEqual(DEFAULTS);
+  });
+
+  it('preview with OTP off for both kinds, password on: counts active customers without a password', async () => {
+    const customers = t.app.get(CustomerService);
+    const methods = { email: { enabled: true, otp: false, password: true }, phone: { enabled: true, otp: false, password: true } };
+    const before = await svc.affectedCustomers(methods);
+    await customers.createWithIdentifier({ kind: 'email', value: 'nopw@x.com' }, true);
+    const withPw = await customers.createWithIdentifier({ kind: 'email', value: 'haspw@x.com' }, true);
+    await customers.setPassword(withPw.id, 'scrypt$dummy');
+    const unverified = await customers.createWithIdentifier({ kind: 'phone', value: '+84922222222' }, false);
+    await customers.setPassword(unverified.id, 'scrypt$dummy');
+    // nopw (no password) and unverified (password but no verified identifier) are stranded; haspw is not.
+    expect(await svc.affectedCustomers(methods)).toBe(before + 2);
+    const r = await admin('/api/admin/customer-auth/settings/preview', { method: 'POST', body: { methods } });
+    expect(r.body.affectedCustomers).toBe(before + 2);
+    // all customers: every active one without a password and a verified identifier is counted
+    const active = await t.db.selectFrom('auth_customers').select(['id', 'password_hash']).where('status', '=', 'active').execute();
+    const covered = await t.db
+      .selectFrom('auth_customers as c')
+      .innerJoin('auth_customer_identifiers as i', 'i.customer_id', 'c.id')
+      .select('c.id')
+      .distinct()
+      .where('c.status', '=', 'active')
+      .where('c.password_hash', 'is not', null)
+      .where('i.verified_at', 'is not', null)
+      .execute();
+    expect(await svc.affectedCustomers(methods)).toBe(active.length - covered.length);
   });
 
   it('missing permission -> 403; unauthenticated admin routes -> 401', async () => {

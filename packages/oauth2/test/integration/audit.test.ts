@@ -33,6 +33,14 @@ describe('AuditService', () => {
     expect(row.meta).toEqual({ reason: 'bad', nested: 1 });
   });
 
+  it('writes customer_id from customerId', async () => {
+    const cid = '00000000-0000-4000-8000-000000000001';
+    await audit.record({ type: 'customer.logout', customerId: cid, meta: { customerId: cid } });
+    const row = await db.selectFrom('auth_audit_events').select(['customer_id', 'meta']).where('type', '=', 'customer.logout').executeTakeFirstOrThrow();
+    expect(row.customer_id).toBe(cid);
+    expect(row.meta).toEqual({ customerId: cid });
+  });
+
   it('works inside a transaction and defaults meta to {}', async () => {
     await db.transaction().execute((trx) => audit.record({ type: 'setup_completed' }, trx));
     const row = await db.selectFrom('auth_audit_events').select('meta').where('type', '=', 'setup_completed').executeTakeFirstOrThrow();

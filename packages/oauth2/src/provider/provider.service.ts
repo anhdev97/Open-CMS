@@ -51,8 +51,9 @@ export class ProviderService implements OnModuleInit, GrantRevoker {
     await this.moduleRef.get<CoreReady>(CORE_READY, { strict: false }).wait();
     const jwks = await ensureSigningKey(this.db, deriveKey(this.cfg.secret, 'key'));
     await upsertAdminClient(this.db, this.cfg);
-    const webRedirectUris = await this.webRedirectUrisFromCors();
-    await this.syncWebClient(webRedirectUris);
+    // The web client row is only written while the storefront is on (findAdapterClient ignores it otherwise).
+    const webRedirectUris = this.cfg.storefront.enabled ? await this.webRedirectUrisFromCors() : [];
+    if (this.cfg.storefront.enabled) await this.syncWebClient(webRedirectUris);
     const users = this.moduleRef.get(UserService, { strict: false });
     const customers = this.moduleRef.get(CustomerService, { strict: false });
     this.instance = await createProvider({

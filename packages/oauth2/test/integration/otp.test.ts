@@ -140,6 +140,21 @@ describe('OtpService', () => {
     await expect(svc.verify({ ...id, purpose: 'reset', code: '123456' })).rejects.toMatchObject({ code: 'invalid_code' });
   });
 
+  it('the purpose is part of the HMAC: a login code hash stored as a reset row does not verify for reset', async () => {
+    const svc = make();
+    await svc.request({ ...id, deliver: true });
+    await stored(1);
+    const login = (await rows())[0]!;
+    // Same identifier, same code hash, but purpose 'reset' (the row lookup by purpose now finds it).
+    await ctx.db
+      .insertInto('auth_customer_otps')
+      .values({ purpose: 'reset', kind: login.kind, value: login.value, code_hash: login.code_hash, expires_at: login.expires_at, created_at: new Date() } as never)
+      .execute();
+    await expect(svc.verify({ ...id, purpose: 'reset', code: '123456' })).rejects.toMatchObject({ code: 'invalid_code' });
+    // Control: the same hash still verifies for the purpose it was computed for.
+    await expect(svc.verify({ ...id, code: '123456' })).resolves.toBeUndefined();
+  });
+
   it('expired -> code_expired', async () => {
     const svc = make();
     await svc.request({ ...id, deliver: true });

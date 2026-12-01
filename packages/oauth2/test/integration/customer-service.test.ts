@@ -7,7 +7,7 @@ describe('CustomerService', () => {
   let svc: CustomerService;
   beforeAll(async () => {
     ctx = await startTestDb();
-    svc = new CustomerService(ctx.db);
+    svc = new CustomerService(ctx.db, { storefront: { phoneRegion: 'VN' } } as never);
   });
   afterAll(() => ctx.stop());
 
@@ -52,5 +52,29 @@ describe('CustomerService', () => {
     expect(l.total).toBe(1);
     expect(l.items[0]!.id).toBe(c.id);
     expect((await svc.list({ limit: 2, offset: 0 })).items).toHaveLength(2);
+  });
+});
+
+describe('CustomerService.list phone search', () => {
+  let ctx: Awaited<ReturnType<typeof startTestDb>>;
+  beforeAll(async () => {
+    ctx = await startTestDb();
+  });
+  afterAll(() => ctx.stop());
+
+  it('uses storefront.phoneRegion and matches the national number by prefix only', async () => {
+    const us = new CustomerService(ctx.db, { storefront: { phoneRegion: 'US' } } as never);
+    const vn = new CustomerService(ctx.db, { storefront: { phoneRegion: 'VN' } } as never);
+    const usPhone = await us.createWithIdentifier({ kind: 'phone', value: '+14155552671' }, true);
+    const vnPhone = await us.createWithIdentifier({ kind: 'phone', value: '+84912345678' }, true);
+    const ids = async (s: CustomerService, q: string) => (await s.list({ q, limit: 50, offset: 0 })).items.map((c) => c.id);
+    // A full local US number is normalized with the configured region (US), not VN.
+    expect(await ids(us, '(415) 555-2671')).toEqual([usPhone.id]);
+    // National-number prefix in the configured region.
+    expect(await ids(us, '415 555')).toEqual([usPhone.id]);
+    expect(await ids(vn, '0912')).toEqual([vnPhone.id]);
+    // Digits in the middle of a number no longer match ("contains" was too broad).
+    expect(await ids(vn, '345678')).toEqual([]);
+    expect(await ids(us, '5552671')).toEqual([]);
   });
 });

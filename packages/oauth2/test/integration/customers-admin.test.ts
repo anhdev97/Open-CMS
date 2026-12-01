@@ -94,6 +94,9 @@ describe('admin customers API', () => {
     const c = await customers.createWithIdentifier({ kind: 'email', value: 'patch@shop.com', name: 'Old' }, true);
     expect((await api(`/api/admin/customers/${c.id}`, { method: 'PATCH', body: {} })).status).toBe(422);
     expect((await api(`/api/admin/customers/${c.id}`, { method: 'PATCH', body: { status: 'weird' } })).status).toBe(422);
+    // Name length: 200 like the account / interaction routes.
+    expect((await api(`/api/admin/customers/${c.id}`, { method: 'PATCH', body: { name: 'n'.repeat(201) } })).status).toBe(422);
+    expect((await api(`/api/admin/customers/${c.id}`, { method: 'PATCH', body: { name: 'n'.repeat(200) } })).status).toBe(200);
     expect((await api('/api/admin/customers/00000000-0000-4000-8000-000000000000', { method: 'PATCH', body: { name: 'x' } })).status).toBe(404);
     const r = await api(`/api/admin/customers/${c.id}`, { method: 'PATCH', body: { name: ' New ' } });
     expect(r.status).toBe(200);

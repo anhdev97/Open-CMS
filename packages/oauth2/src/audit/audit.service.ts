@@ -19,6 +19,8 @@ export interface AuditEvent {
   type: AuditType;
   userId?: string;
   actorId?: string;
+  /** The storefront customer the event is about (`auth_audit_events.customer_id`). For `customer.*` events it defaults to `meta.customerId`. */
+  customerId?: string;
   ip?: string;
   userAgent?: string;
   meta?: Record<string, unknown>;
@@ -36,6 +38,12 @@ function scrub(meta: Record<string, unknown> | undefined): Record<string, unknow
   return out;
 }
 
+const customerIdOf = (e: AuditEvent): string | null => {
+  if (e.customerId) return e.customerId;
+  const fromMeta = e.meta?.customerId;
+  return e.type.startsWith('customer.') && typeof fromMeta === 'string' ? fromMeta : null;
+};
+
 @Injectable()
 export class AuditService {
   constructor(@Inject(OAUTH2_DB) private readonly db: Kysely<AuthTables>) {}
@@ -47,6 +55,7 @@ export class AuditService {
         type: e.type,
         user_id: e.userId ?? null,
         actor_id: e.actorId ?? null,
+        customer_id: customerIdOf(e),
         ip: e.ip ?? null,
         user_agent: e.userAgent ?? null,
         meta: JSON.stringify(scrub(e.meta)),

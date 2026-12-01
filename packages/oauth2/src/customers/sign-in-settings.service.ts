@@ -88,19 +88,38 @@ export class SignInSettingsService {
   }
 
   /**
-   * Active customers left without any identifier whose kind is enabled with at least one method on.
-   * Disabled customers are not counted (they cannot sign in anyway).
+   * Active customers who could no longer sign in with `methods`. A customer is covered when they have
+   * an identifier of an enabled kind with OTP on, or a verified identifier of an enabled kind with
+   * password on and a password set. Disabled customers are not counted (they cannot sign in anyway).
    */
   async affectedCustomers(methods: SignInMethods): Promise<number> {
-    const kinds = KINDS.filter((k) => usable(methods[k]));
+    const otpKinds = KINDS.filter((k) => methods[k].enabled && methods[k].otp);
+    const pwKinds = KINDS.filter((k) => methods[k].enabled && methods[k].password);
     let q = this.db.selectFrom('auth_customers as c').select((eb) => eb.fn.countAll<string>().as('n')).where('c.status', '=', 'active');
-    if (kinds.length > 0) {
+    if (otpKinds.length > 0) {
       q = q.where((eb) =>
         eb.not(
           eb.exists(
-            eb.selectFrom('auth_customer_identifiers as i').select('i.id').whereRef('i.customer_id', '=', 'c.id').where('i.kind', 'in', kinds),
+            eb.selectFrom('auth_customer_identifiers as i').select('i.id').whereRef('i.customer_id', '=', 'c.id').where('i.kind', 'in', otpKinds),
           ),
         ),
+      );
+    }
+    if (pwKinds.length > 0) {
+      q = q.where((eb) =>
+        eb.or([
+          eb('c.password_hash', 'is', null),
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('auth_customer_identifiers as v')
+                .select('v.id')
+                .whereRef('v.customer_id', '=', 'c.id')
+                .where('v.kind', 'in', pwKinds)
+                .where('v.verified_at', 'is not', null),
+            ),
+          ),
+        ]),
       );
     }
     return Number((await q.executeTakeFirstOrThrow()).n);

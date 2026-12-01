@@ -224,6 +224,22 @@ describe('customer BFF (site in the same app)', () => {
     expect((await rows()).find((x) => x.id_hash === sha256(r.sessionCookie!))).toBeUndefined();
   });
 
+  it('an idle-expired session → 401 on /me and the session row is deleted', async () => {
+    await pause();
+    const r = await customerLogin(t, 'idle@x.com');
+    expect((await me(r.cookies)).status).toBe(200);
+    const idHash = sha256(r.sessionCookie!);
+    await t.db
+      .updateTable('auth_customer_sessions')
+      .set({ idle_expires_at: new Date(Date.now() - 1000) })
+      .where('id_hash', '=', idHash)
+      .execute();
+    const res = await me(r.cookies);
+    expect(res.status).toBe(401);
+    expect(((await res.json()) as any).error.code).toBe('unauthenticated');
+    expect((await rows()).find((x) => x.id_hash === idHash)).toBeUndefined();
+  });
+
   it('callback without the login cookie / with a wrong state → <loginPath>?error=invalid_state', async () => {
     const res = await fetch(`${t.url}/api/customer/auth/callback?code=x&state=y`, { redirect: 'manual' });
     expect(res.status).toBe(302);
@@ -249,6 +265,10 @@ describe('customer BFF with the storefront disabled', () => {
   });
   afterAll(async () => {
     await t?.close();
+  });
+
+  it('GET /api/customer/auth/methods answers 404', async () => {
+    expect((await fetch(`${t.url}/api/customer/auth/methods`)).status).toBe(404);
   });
 
   it('login, me and logout answer 404', async () => {

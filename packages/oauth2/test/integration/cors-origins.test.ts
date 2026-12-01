@@ -80,6 +80,21 @@ describe('CORS origins managed in the admin', () => {
     expect(spy).toHaveBeenCalled();
   });
 
+  it('cold start with the DB down: content falls back to config origins, customer refuses; no throw', async () => {
+    const svc = t.app.get(CorsOriginsService);
+    await api('/api/admin/cors-origins', { method: 'POST', body: { origin: 'https://stored.example', allowContent: true, allowCustomer: true } });
+    // No cached list yet (cold start), and the DB read fails.
+    (svc as unknown as { cache?: unknown }).cache = undefined;
+    const spy = vi.spyOn(svc, 'list').mockRejectedValue(new Error('db down'));
+    await expect(svc.allows('https://config.example', 'content')).resolves.toBe(true);
+    await expect(svc.allows('https://stored.example', 'content')).resolves.toBe(false);
+    await expect(svc.allows('https://stored.example', 'customer')).resolves.toBe(false);
+    expect(spy).toHaveBeenCalled();
+    // Once the DB is back, the next call reads the stored list (nothing bad was cached).
+    spy.mockRestore();
+    await expect(svc.allows('https://stored.example', 'customer')).resolves.toBe(true);
+  });
+
   it('concurrent writes keep the web client in step with the stored redirect URIs', async () => {
     const origins = ['https://a.example', 'https://b.example', 'https://c.example', 'https://d.example'];
     const made = await Promise.all(

@@ -366,6 +366,11 @@ describe('provider clients (storefront disabled)', () => {
     await t?.close();
   });
 
+  it('boot writes no web client row', async () => {
+    const row = await t.db.selectFrom('auth_oauth_clients').select('client_id').where('client_id', '=', STOREFRONT_WEB_CLIENT_ID).executeTakeFirst();
+    expect(row).toBeUndefined();
+  });
+
   it('no storefront clients; the web client is not findable even after syncWebClient', async () => {
     await t.app.get(ProviderService).syncWebClient(['https://shop.example/cb']);
     for (const [clientId, redirectUri] of [

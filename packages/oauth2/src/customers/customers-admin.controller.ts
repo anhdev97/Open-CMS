@@ -25,7 +25,7 @@ const listSchema = z.object({
 const patchSchema = z
   .object({
     status: z.enum(['active', 'disabled']).optional(),
-    name: z.string().nullable().transform((v) => (v === null ? null : v.trim() || null)).pipe(z.string().max(255).nullable()).optional(),
+    name: z.string().nullable().transform((v) => (v === null ? null : v.trim() || null)).pipe(z.string().max(200).nullable()).optional(),
   })
   .strict()
   .refine((v) => v.status !== undefined || v.name !== undefined, { message: 'status or name is required' });
