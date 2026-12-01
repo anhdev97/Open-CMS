@@ -18,7 +18,10 @@ export function formatDate(v: string | Date, locale: string, style: 'date' | 'da
   return new Intl.DateTimeFormat(locale, style === 'datetime' ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' }).format(d);
 }
 
-/** Same algorithm as the server's `normalizeIdentifier`: email trimmed + lower-cased; phone to E.164 (`region` for local numbers). */
+/**
+ * Source of truth: packages/oauth2/src/customers/identifier.ts and its unit test (packages/oauth2/test/unit/identifier.test.ts);
+ * keep this copy in step with them.
+ * Same algorithm as the server's `normalizeIdentifier`: email trimmed + lower-cased; phone to E.164 (`region` for local numbers). */
 export function normalizeIdentifier(raw: string, region: string): { kind: IdentifierKind; value: string } | null {
   const s = (raw ?? '').trim();
   if (!s) return null;

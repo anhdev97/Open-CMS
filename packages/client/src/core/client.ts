@@ -73,13 +73,14 @@ export function createClient(o: ClientOptions = {}): Client {
   const doFetch: typeof fetch = o.fetch ?? ((input, init) => globalThis.fetch(input, init));
   const credentials = options.auth === 'cookie' ? credentialsFor(options.baseUrl) : undefined;
 
-  /** Credentials and bearer tokens go only to the client's own origin (a relative URL is always that). */
-  function toBaseOrigin(path: string, url: string): boolean {
-    if (!isAbsolute(path)) return true;
-    const here = typeof location !== 'undefined' && location ? location.href : undefined;
+  /**
+   * Credentials and bearer tokens go only to the client's own origin. The final URL is always resolved the way a
+   * browser would (so `/\\evil.com` or `/\t/evil.com` count as another host) and its origin compared; fails closed.
+   */
+  function toBaseOrigin(url: string): boolean {
     try {
-      const base = new URL(options.baseUrl || '/', here ?? (/^[a-z][a-z0-9+.-]*:/i.test(options.baseUrl) ? undefined : 'http://invalid.invalid'));
-      if (!options.baseUrl && !here) return false;
+      const here = typeof location !== 'undefined' && location ? location.href : 'http://invalid.invalid/';
+      const base = new URL(options.baseUrl || '/', here);
       return new URL(url, base).origin === base.origin;
     } catch {
       return false;
@@ -92,7 +93,7 @@ export function createClient(o: ClientOptions = {}): Client {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (options.locale) headers['accept-language'] = options.locale;
     Object.assign(headers, lower(options.headers));
-    const own = toBaseOrigin(path, url);
+    const own = toBaseOrigin(url);
     if (own && options.auth === 'bearer' && options.getAccessToken) {
       const token = await options.getAccessToken();
       if (token) headers.authorization = `Bearer ${token}`;

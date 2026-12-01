@@ -22,7 +22,8 @@ export interface AuthClient {
   signIn(returnTo?: string): void;
   signOut(o?: { navigate?: boolean }): Promise<{ redirectTo: string }>;
   otp: {
-    request(uid: string, identifier: string): Promise<{ resendAfterSec: number }>;
+    /** `{ redirectTo }` when the interaction has already ended (follow it with `followRedirect`). */
+    request(uid: string, identifier: string): Promise<{ resendAfterSec: number } | { redirectTo: string }>;
     verify(uid: string, identifier: string, code: string, name?: string): Promise<{ redirectTo: string }>;
   };
   password: { signIn(uid: string, identifier: string, password: string): Promise<{ redirectTo: string }> };

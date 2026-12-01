@@ -84,6 +84,8 @@ describe('client.auth', () => {
   });
 
   it('signIn in bearer mode throws unsupported_in_bearer_mode', () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { assign, pathname: '/', search: '', origin: 'https://shop.test', href: 'https://shop.test/' });
     const c = createClient({ auth: 'bearer', getAccessToken: () => 't' });
     try {
       c.auth.signIn('/x');
@@ -91,6 +93,7 @@ describe('client.auth', () => {
     } catch (e) {
       expect(e).toBeInstanceOf(ApiError);
       expect((e as ApiError).code).toBe('unsupported_in_bearer_mode');
+      expect(assign).not.toHaveBeenCalled();
     }
   });
 
@@ -166,5 +169,22 @@ describe('credentials and Authorization only for the base origin', () => {
     await c.request('GET', 'https://shop.example.com/a');
     await c.request('GET', 'https://other.example.org/a');
     expect(m.calls.map((x) => x.init.credentials ?? null)).toEqual(['same-origin', null]);
+  });
+
+  it('relative-looking paths that resolve cross-origin get no Authorization / credentials include', async () => {
+    vi.stubGlobal('location', new URL('https://shop.example.com/cart'));
+    const m = mock(() => json(200, {}));
+    const bearer = createClient({ auth: 'bearer', getAccessToken: () => 'tok', fetch: m.fetch });
+    for (const p of ['/\\evil.com', '/\t/evil.com', '/api/x']) await bearer.request('GET', p);
+    const cookie = createClient({ fetch: m.fetch });
+    for (const p of ['/\\evil.com', '/\t/evil.com', '/api/x']) await cookie.request('GET', p);
+    expect(m.calls.map((c) => [header(c.init, 'authorization'), c.init.credentials ?? null])).toEqual([
+      [null, null],
+      [null, null],
+      ['Bearer tok', null],
+      [null, null],
+      [null, null],
+      [null, 'same-origin'],
+    ]);
   });
 });
