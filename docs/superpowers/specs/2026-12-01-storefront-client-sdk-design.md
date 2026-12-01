@@ -26,9 +26,13 @@ Test target: my-store's site and account pages, the block runtime and the genera
    (only `@opencloudcms/schema` types if needed, `libphonenumber-js`); `react` and `next` are optional peer deps.
    **One import path.** `package.json` `exports["."]` uses conditions: `react-server` → server build (no React
    context/hooks; includes `getCustomer`, `requireCustomer`, `serverClient`), `default` → full build (everything,
-   hooks included). The same names that exist in both builds have the same signatures. Importing a hook from a
-   server component is a type-checked error message at runtime (`useCustomer is not available in a server component`),
-   not a crash at import time.
+   hooks included), plus a `require` (CommonJS) build for Nest, which loads `@opencloudcms/core/blocks` through
+   `require`. One copy per runtime: the browser must never get both the ESM and CJS builds (one React context).
+   *(review calls)* The `react-server` build re-exports `OpenCloudCmsProvider` and hook stubs from a file marked
+   `'use client'` (the build keeps per-file `'use client'` directives, no single-file bundle), so a server layout can
+   render the Provider. In the `default` build `serverClient` / `getCustomer` / `requireCustomer` are stubs that throw
+   `"… is only available in a server component"`, so `next/headers` / `next/navigation` never enter the browser
+   bundle; calling a hook from a server component throws a clear error at call time, not at import time.
 2. **Core client** — `createClient(options): Client`:
    ```ts
    createClient({
@@ -57,7 +61,8 @@ Test target: my-store's site and account pages, the block runtime and the genera
    `filter[slug]`, first or `null`), `byIds(apiId, ids)` (chunks of 100). `client.assets.url(id, { width?, format? })`
    builds the public asset URL (same rules as `core/blocks` today). `core/blocks` fetchers are reimplemented on this
    (their exported names stay for compatibility).
-4. **Customer auth** — `client.auth`: `me()` (→ `Customer | null`, 401 → null), `methods()`, `signIn(returnTo?)`
+4. **Customer auth** — `client.auth`: `me()` (→ `Customer | null`, 401 → null; *(review call)* `GET
+   /api/customer/auth/me` adds each identifier's `id`, so `Customer` has one shape and `identifiers.remove(id)` works), `methods()`, `signIn(returnTo?)`
    (cookie mode: `location.assign('/api/customer/auth/login?returnTo=…')` with `safeReturnTo`), `signOut()` (POST
    logout, then navigate to the returned `redirectTo` unless `{ navigate: false }`), and the interaction steps used
    by a login page: `otp.request(uid, identifier)`, `otp.verify(uid, identifier, code, name?)`,
@@ -83,6 +88,10 @@ Test target: my-store's site and account pages, the block runtime and the genera
      `http://127.0.0.1:${PORT}`, same rule as `core/blocks` uses today) and which forwards the incoming request's
      `cookie` header. It reads `cookies()`/`headers()` from `next/headers` **lazily inside the function** (dynamic
      import), so the module never imports `next/headers` at load time.
+   - `publicClient(opts?)` *(review call)* — loopback `baseUrl`, **no** cookie forwarding, so pages using it stay
+     static/cacheable; `request()` passes Next cache options through (`{ cache?, next?: { revalidate?, tags? } }`).
+     Content in server components uses `publicClient()`; only customer calls use `serverClient()` (which makes the
+     page dynamic).
    - `getCustomer()` → `Customer | null` (`serverClient().auth.me()`; never cached across requests).
    - `requireCustomer({ returnTo })` → `Customer`; when signed out calls `redirect()` to
      `/api/customer/auth/login?returnTo=…`.
@@ -96,15 +105,20 @@ Test target: my-store's site and account pages, the block runtime and the genera
     import { createContentApi } from '@opencloudcms/client';
     import type { Product, Brand, … } from './types';
     export const cms = createContentApi<{ product: Product; brand: Brand; … }>(); // public (non-private) types only
-    // usage: cms(client).product.bySlug('x') → Promise<Product | null>; cms(client).product.list({ filter: { brand: id } })
+    // usage: cms.product.bySlug('x') → Promise<Product | null>; cms.with(client).product.list({ filter: { brand: id } })
     ```
-    `createContentApi<Map>()` returns `(client?) => { [K in keyof Map]: TypedContent<Map[K]> }` (default client =
-    the provider's / a cookie client). Filter keys are typed to the entry's field names. Private types are omitted.
+    *(review call)* `cms` is an object bound to the default client: in a server component (`react-server` build)
+    `publicClient()`, in the browser the cookie client (same-origin). `cms.with(client)` binds explicitly (e.g. bearer
+    client, `serverClient()`). Filter keys are typed to the entry's field names. Private types are omitted.
     `src/generated/index.ts` keeps its server-only exports; `client.ts` is not re-exported from it (it must be
     browser-safe).
 11. **Import hygiene**: my-store and the `opencloudcms init` templates get tsconfig `paths` `@/*` → `./src/*`
     (so `@/blocks`, `@/generated`, `@/locales`, `@/theme`, `@/actions`) and Next resolves them; my-store's app files
-    switch to aliases. `examples/my-store/app/(site)/account/client.ts` is deleted; the account and login pages use
+    switch to aliases. *(review call)* Aliases are used only in Next-compiled files (`app/**` and browser-side files);
+    Nest-compiled `src/**` keeps relative imports (`tsc` does not rewrite `paths`). Browser-only files under `src/`
+    (`src/actions/*.client.ts`, the client-actions collection `src/actions/client.ts`) are excluded from
+    `tsconfig.server.json`. The site mounts the Provider through a small `'use client'` `app/providers.tsx` that
+    imports the client actions (standard Next pattern; no functions passed from a server component). `examples/my-store/app/(site)/account/client.ts` is deleted; the account and login pages use
     the SDK.
 12. **Block runtime**: `core/blocks` client components that call the backend (`ActionButton` today, the action runner
     and `Form` after page actions) use the SDK; `core/blocks` adds `@opencloudcms/client` as a dependency.
