@@ -86,6 +86,10 @@ try {
   `unknown_action`, `action_failed`, `network_error`; `messages` overrides or adds codes; anything else gets a
   generic text. A locale starting with `vi` uses vi-VN, everything else en-US. A client's own `messages` option is
   kept on `client.options.messages` for this third argument.
+- `ErrorMessages` (type) — texts by code, then by locale:
+  `Partial<Record<string, Partial<Record<'en-US' | 'vi-VN', string>>>>`, e.g.
+  `{ out_of_stock: { 'en-US': 'Sold out', 'vi-VN': 'Hết hàng' } }`. A code with only an en-US text uses it for every
+  locale (a built-in vi-VN text of the same code still wins in vi-VN).
 
 ### Bearer mode
 
@@ -121,6 +125,19 @@ await client.assets.byIds(assetIds);                    // [{ id, url, alt?, wid
 import { cms } from '@/generated/client';
 const p = await cms.product.bySlug('linen-shirt');      // Product | null
 await cms.with(serverClient()).product.list({ filter: { brand: id } });
+```
+
+`cms` is `createContentApi<{ product: Product; … }>()`. Call `createContentApi<M>(client?)` yourself for a typed
+API over your own map of content types (`M` maps each API id to its entry type), bound to `client` or, without one,
+to the default client; `.with(client)` returns the same API bound to another client. Each type has `list(o?)`
+(filters typed by the entry's field names), `get(documentId, o?)`, `bySlug(slug, o?)` and `byIds(ids, o?)`, with
+the same behaviour as `client.content`.
+
+```ts
+import { createContentApi } from '@opencloudcms/client';
+import type { Product } from './generated/types';
+const shop = createContentApi<{ product: Product }>(myClient);
+const { data } = await shop.product.list({ filter: { featured: true }, limit: 4 }); // Product[]
 ```
 
 `cms` uses the default client chosen per call: on the server (no `window`) the loopback `publicClient()`, in the

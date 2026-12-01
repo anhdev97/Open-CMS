@@ -2,7 +2,7 @@
 // the client component AccountMenu (sign in / the customer's name and sign out, via @opencloudcms/client); in the
 // editor, where there is no shopper, a static preview of the signed-out button.
 import { b, composedHelpers, defineBlock } from '@opencloudcms/core/blocks';
-import { AccountMenu } from './account-menu';
+import { AccountMenu, AccountMenuPreview } from './account-menu';
 
 export default defineBlock({
   name: 'HeaderAccount',
@@ -17,7 +17,7 @@ export default defineBlock({
   },
   render: (props) =>
     composedHelpers.editor(props) ? (
-      <span className="inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium">{props.signInLabel}</span>
+      <AccountMenuPreview signInLabel={props.signInLabel} />
     ) : (
       <AccountMenu signInLabel={props.signInLabel} signOutLabel={props.signOutLabel} />
     ),

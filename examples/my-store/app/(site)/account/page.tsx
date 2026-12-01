@@ -23,14 +23,22 @@ function useFailure(setError: (m: string) => void) {
 
 export default function AccountPage() {
   const client = useClient();
-  const { customer, loading } = useCustomer();
+  const { customer, loading, refresh } = useCustomer();
   const signIn = useSignIn();
   const signOut = useSignOut();
   const [orders, setOrders] = useState<OrderView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const failed = useFailure(setError);
-  // Signed out after having been signed in (Sign out here or in the header): that sign-out navigates by itself.
-  const seen = useRef(false);
+  // True once this page is being left (Sign out here, or any navigation such as the header's sign-out): a customer
+  // gone `null` then is that sign-out, which navigates by itself, not a reason to start a sign-in.
+  const leaving = useRef(false);
+  useEffect(() => {
+    const leave = () => {
+      leaving.current = true;
+    };
+    window.addEventListener('beforeunload', leave);
+    return () => window.removeEventListener('beforeunload', leave);
+  }, []);
 
   const loadOrders = useCallback(() => {
     client
@@ -42,15 +50,17 @@ export default function AccountPage() {
   const id = customer?.id;
   useEffect(() => {
     if (loading) return;
-    if (!id) {
-      if (!seen.current) signIn('/account');
-      return;
-    }
-    seen.current = true;
-    loadOrders();
-  }, [loading, id, signIn, loadOrders]);
+    if (id) return loadOrders();
+    if (leaving.current) return;
+    // No customer: signed out, or the provider's me() failed (5xx, network). Ask once more to tell them apart.
+    client.auth
+      .me()
+      .then((c) => (c ? refresh() : leaving.current ? undefined : signIn('/account')))
+      .catch((e: unknown) => setError(message(e)));
+  }, [loading, id, client, refresh, signIn, loadOrders]);
 
   function onSignOut() {
+    leaving.current = true;
     signOut().catch(() => client.auth.followRedirect({ redirectTo: '/' }));
   }
 

@@ -83,13 +83,22 @@ export async function loadBaseFrame(
 const NO_FIELDS = {} as CustomFieldRenderers;
 const configs = new WeakMap<BlockRegistry, Map<string, PuckConfig>>();
 
-/** Render config of the base page's blocks (as on the website), overlay blocks shown as their chip. */
+/**
+ * Render config of the base page's blocks (as on the website), overlay blocks shown as their chip. Puck's `<Render>`
+ * passes `puck.isEditing: false`, but these are still editor canvas renders: every block (also inside slots) gets the
+ * reserved `_editor: true`, so composed and `usesLocale` code blocks draw their editor preview, never their live
+ * website render (which may need the website's providers, e.g. the storefront SDK hooks).
+ */
 function baseRenderConfig(registry: BlockRegistry, locale: Locale): PuckConfig {
   let byLocale = configs.get(registry);
   if (!byLocale) configs.set(registry, (byLocale = new Map()));
   let c = byLocale.get(locale);
   if (!c) {
     c = toPuckConfig(registry, { locale, customFields: NO_FIELDS });
+    for (const comp of Object.values(c.components)) {
+      const live = comp.render as unknown as (p: Props) => ReactElement;
+      comp.render = ((p: Props) => live({ ...p, _editor: true })) as never;
+    }
     for (const d of registry.list) {
       if (d.kind !== 'overlay') continue;
       const comp = c.components[d.name]!;
