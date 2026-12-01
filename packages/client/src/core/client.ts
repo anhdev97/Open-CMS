@@ -12,15 +12,26 @@ function credentialsFor(baseUrl: string): RequestCredentials {
   }
 }
 
-function queryString(query: Record<string, unknown> | undefined, locale: string | undefined): string {
-  const qs = new URLSearchParams();
+function queryValue(key: string, v: unknown): string {
+  if (v instanceof Date) return v.toISOString();
+  if (typeof v === 'object' && v !== null) throw new TypeError(`query value for ${key} must be a scalar or array`);
+  return String(v);
+}
+
+/** `path` (leading `/` ensured) with its own query merged with `query`; `locale` added on GET unless set (or `null`). */
+function buildPath(path: string, query: Record<string, unknown> | undefined, locale: string | undefined): string {
+  const p = path.startsWith('/') ? path : `/${path}`;
+  const at = p.indexOf('?');
+  const pathname = at < 0 ? p : p.slice(0, at);
+  const qs = new URLSearchParams(at < 0 ? '' : p.slice(at + 1));
   for (const [k, v] of Object.entries(query ?? {})) {
     if (v === undefined || v === null) continue;
-    qs.append(k, Array.isArray(v) ? v.map(String).join(',') : String(v));
+    qs.append(k, Array.isArray(v) ? v.map((x) => queryValue(k, x)).join(',') : queryValue(k, v));
   }
-  if (locale && !qs.has('locale')) qs.set('locale', locale);
+  const suppressed = query !== undefined && Object.prototype.hasOwnProperty.call(query, 'locale') && query.locale === null;
+  if (locale && !suppressed && !qs.has('locale')) qs.set('locale', locale);
   const s = qs.toString();
-  return s ? `?${s}` : '';
+  return s ? `${pathname}?${s}` : pathname;
 }
 
 async function readBody(res: Response): Promise<unknown> {
@@ -56,6 +67,7 @@ export function createClient(o: ClientOptions = {}): Client {
   const credentials = options.auth === 'cookie' ? credentialsFor(options.baseUrl) : undefined;
 
   async function request<T>(method: HttpMethod, path: string, r: RequestOptions = {}): Promise<T> {
+    const url = `${options.baseUrl}${buildPath(path, r.query, method === 'GET' ? options.locale : undefined)}`;
     const headers: Record<string, string> = { accept: 'application/json' };
     if (options.locale) headers['accept-language'] = options.locale;
     Object.assign(headers, lower(options.headers));
@@ -77,13 +89,14 @@ export function createClient(o: ClientOptions = {}): Client {
     if (r.next) init.next = r.next;
 
     let res: Response;
+    let data: unknown;
     try {
-      res = await doFetch(`${options.baseUrl}${path}${queryString(r.query, options.locale)}`, init);
+      res = await doFetch(url, init);
+      data = await readBody(res);
     } catch (e) {
       if (r.signal?.aborted || (e as { name?: unknown })?.name === 'AbortError') throw e;
       throw new ApiError(0, 'network_error', e instanceof Error ? e.message : 'Network error');
     }
-    const data = await readBody(res);
     if (!res.ok) throw toApiError(res, data);
     return data as T;
   }

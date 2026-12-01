@@ -19,7 +19,7 @@ const json = (status: number, body: unknown) =>
 const header = (init: RequestInit, name: string) => new Headers(init.headers).get(name);
 
 describe('createClient().request', () => {
-  it('sends a JSON body with content-type, the locale query and Accept-Language', async () => {
+  it('sends a JSON body with content-type and Accept-Language; no automatic locale query on POST', async () => {
     const m = mockFetch(() => json(200, { ok: true }));
     const client = createClient({ baseUrl: 'https://api.example.com/', locale: 'vi-VN', fetch: m.fetch });
     const out = await client.request<{ ok: boolean }>('POST', '/api/things', { body: { a: 1 }, query: { q: 'x y', skip: undefined } });
@@ -29,11 +29,61 @@ describe('createClient().request', () => {
     expect(u.origin + u.pathname).toBe('https://api.example.com/api/things');
     expect(u.searchParams.get('q')).toBe('x y');
     expect(u.searchParams.has('skip')).toBe(false);
-    expect(u.searchParams.get('locale')).toBe('vi-VN');
+    expect(u.searchParams.has('locale')).toBe(false);
     expect(init.method).toBe('POST');
     expect(init.body).toBe(JSON.stringify({ a: 1 }));
     expect(header(init, 'content-type')).toBe('application/json');
     expect(header(init, 'accept-language')).toBe('vi-VN');
+  });
+
+  it('adds the locale query on GET; query { locale: null } suppresses it', async () => {
+    const m = mockFetch(() => json(200, {}));
+    const client = createClient({ baseUrl: 'https://api.example.com', locale: 'vi-VN', fetch: m.fetch });
+    await client.request('GET', '/x');
+    await client.request('GET', '/x', { query: { locale: null } });
+    expect(new URL(m.calls[0].url).searchParams.get('locale')).toBe('vi-VN');
+    expect(new URL(m.calls[1].url).searchParams.has('locale')).toBe(false);
+    expect(header(m.calls[1].init, 'accept-language')).toBe('vi-VN');
+  });
+
+  it('merges the query with one already in the path', async () => {
+    const m = mockFetch(() => json(200, {}));
+    const client = createClient({ baseUrl: 'https://api.example.com', locale: 'vi-VN', fetch: m.fetch });
+    await client.request('GET', '/x?foo=1', { query: { a: 'b' } });
+    const u = new URL(m.calls[0].url);
+    expect(u.pathname).toBe('/x');
+    expect([...u.searchParams].sort()).toEqual([['a', 'b'], ['foo', '1'], ['locale', 'vi-VN']]);
+    await client.request('GET', '/y?locale=en-US');
+    expect(new URL(m.calls[1].url).searchParams.getAll('locale')).toEqual(['en-US']);
+  });
+
+  it('encodes arrays comma-joined and Dates as ISO; rejects plain objects', async () => {
+    const m = mockFetch(() => json(200, {}));
+    const client = createClient({ baseUrl: 'https://api.example.com', fetch: m.fetch });
+    const d = new Date('2026-12-01T10:00:00Z');
+    await client.request('GET', '/x', { query: { ids: ['a', 'b', 3], at: d, n: 0, flag: false } });
+    const p = new URL(m.calls[0].url).searchParams;
+    expect(p.get('ids')).toBe('a,b,3');
+    expect(p.get('at')).toBe('2026-12-01T10:00:00.000Z');
+    expect(p.get('n')).toBe('0');
+    expect(p.get('flag')).toBe('false');
+    await expect(client.request('GET', '/x', { query: { filter: { a: 1 } } })).rejects.toThrow(new TypeError('query value for filter must be a scalar or array'));
+  });
+
+  it('normalizes a path without a leading slash', async () => {
+    const m = mockFetch(() => json(200, {}));
+    await createClient({ baseUrl: 'https://api.example.com', fetch: m.fetch }).request('GET', 'api/x');
+    expect(m.calls[0].url).toBe('https://api.example.com/api/x');
+  });
+
+  it('a failing body stream gives network_error', async () => {
+    const m = mockFetch(() => {
+      const body = new ReadableStream({ start(c) { c.error(new TypeError('terminated')); } });
+      return new Response(body, { status: 200 });
+    });
+    const err = await createClient({ baseUrl: 'https://api.example.com', fetch: m.fetch }).request('GET', '/x').catch((e) => e);
+    expect(isApiError(err)).toBe(true);
+    expect(err).toMatchObject({ status: 0, code: 'network_error' });
   });
 
   it('keeps an explicit locale query over the client locale', async () => {
@@ -147,11 +197,11 @@ describe('createClient().request', () => {
 
 describe('errorMessage', () => {
   it('gives the vi-VN text for a known code', () => {
-    const vi = errorMessage('invalid_code', 'vi-VN');
+    const viText = errorMessage('invalid_code', 'vi-VN');
     const en = errorMessage('invalid_code', 'en-US');
-    expect(vi).not.toBe(en);
-    expect(vi).toMatch(/Mã/);
-    expect(errorMessage('invalid_code', 'vi')).toBe(vi);
+    expect(viText).not.toBe(en);
+    expect(viText).toMatch(/Mã/);
+    expect(errorMessage('invalid_code', 'vi')).toBe(viText);
     expect(errorMessage('invalid_code')).toBe(en);
   });
 
