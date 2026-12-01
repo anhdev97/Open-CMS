@@ -121,6 +121,8 @@ export const ELEMENT_PROPS: Record<ComposedElement, readonly PropDef[]> = {
   Radio: [CONTROL_NAME, OPTIONS, select('orientation', ['vertical', 'horizontal']), DEFAULT_VALUE, REQUIRED, DISABLED],
   Checkbox: [CONTROL_NAME, { name: 'value', kind: 'text', optional: true, labelKey: 'checkboxValue' }, bool('defaultChecked'), REQUIRED, DISABLED],
   Switch: [CONTROL_NAME, bool('defaultChecked'), DISABLED],
+  // TODO(page-actions admin task): action + resetOnSuccess editor. Not offered in the palette until then.
+  Form: [],
 };
 
 /** The item element of Accordion / Tabs (added with "Add item" / "Add tab", never from the palette). */
@@ -208,7 +210,7 @@ export const STYLE_SECTIONS: Record<ComposedElement, readonly StyleSection[]> = 
   Dropdown: PLAIN, Tooltip: PLAIN, Accordion: WIDE, AccordionItem: [], Tabs: WIDE, TabPanel: [], Carousel: WIDE,
   Icon: ['margin', 'textColor', 'visibility', 'span'],
   CollectionList: WIDE,
-  Input: WIDE, Textarea: WIDE, Select: WIDE, Combobox: WIDE, Radio: WIDE, Checkbox: WIDE, Switch: WIDE,
+  Input: WIDE, Textarea: WIDE, Select: WIDE, Combobox: WIDE, Radio: WIDE, Checkbox: WIDE, Switch: WIDE, Form: WIDE,
 };
 
 export const LAYOUT_ELEMENTS: readonly ComposedElement[] = ['Box', 'Stack', 'Columns', 'Grid', 'Card', 'Slot'];
@@ -224,7 +226,7 @@ export const CONTENT_ELEMENTS: readonly ComposedElement[] = COMPOSED_ELEMENTS.fi
   (e) =>
     !LAYOUT_ELEMENTS.includes(e) && !REGION_ELEMENTS.includes(e) && e !== 'Overlay'
     && !INTERACTIVE_PALETTE.includes(e) && !FORM_PALETTE.includes(e) && !ITEM_ELEMENTS.includes(e)
-    && !DATA_PALETTE.includes(e),
+    && !DATA_PALETTE.includes(e) && e !== 'Form',
 );
 
 /** Translated label, or `fallback` when the key is missing. */

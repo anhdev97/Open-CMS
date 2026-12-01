@@ -21,6 +21,7 @@ export function ActionButton({
   children?: ReactNode;
 }) {
   const run = (e: { currentTarget: HTMLElement }) => {
+    if (action.type === 'run') return; // run actions are wired by the page-actions runner (later task)
     if (action.type === 'scroll') {
       document.getElementById(action.target)?.scrollIntoView({ behavior: 'smooth' });
       return;

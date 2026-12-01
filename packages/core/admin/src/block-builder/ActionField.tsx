@@ -20,8 +20,8 @@ import { useBuilder } from './context';
 type Choice = 'link' | 'open' | 'close' | 'toggle' | 'scroll';
 const CHOICES: readonly Choice[] = ['link', 'open', 'close', 'toggle', 'scroll'];
 
-const choiceOf = (v: ButtonAction | null | undefined): Choice => (!v ? 'link' : v.type === 'scroll' ? 'scroll' : v.op);
-const targetOf = (v: ButtonAction | null | undefined): string => (v && typeof v.target === 'string' ? v.target : '');
+const choiceOf = (v: ButtonAction | null | undefined): Choice => (!v || v.type === 'run' ? 'link' : v.type === 'scroll' ? 'scroll' : v.op);
+const targetOf = (v: ButtonAction | null | undefined): string => (v && v.type !== 'run' && typeof v.target === 'string' ? v.target : '');
 
 /** The action for a choice and target text, or why it cannot be written. */
 function build(choice: Choice, text: string): { action: ButtonAction | null } | { error: 'required' | 'name' | 'anchor' } {
