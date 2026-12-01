@@ -135,3 +135,15 @@ export function paramFields(def: ManifestAction, ctx: { locale: Locale; entryApi
     }
   });
 }
+
+/** `action.param` names of `invalid_action_params` issues (`path: [action, param]`), each once, for the publish toast. */
+export function actionIssueNames(issues: readonly unknown[]): string {
+  const out: string[] = [];
+  for (const i of issues) {
+    const path = i && typeof i === 'object' ? (i as { path?: unknown }).path : undefined;
+    if (!Array.isArray(path) || !path.length) continue;
+    const name = path.map(String).join('.');
+    if (!out.includes(name)) out.push(name);
+  }
+  return out.join(', ');
+}

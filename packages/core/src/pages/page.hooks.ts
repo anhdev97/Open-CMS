@@ -60,19 +60,28 @@ export function runActionsIn(content: unknown): { path: (string | number)[]; act
 
 /**
  * Publish check of the `run` actions of every translation against the action manifest (spec goal 4): unknown names
- * → 422 `unknown_action` (issues: name → occurrences), else bad params → 422 `invalid_action_params` (issues with
- * `[locale, …path]`). Built-in actions always pass.
+ * → 422 `unknown_action` (issues: name → occurrences), else bad params → 422 `invalid_action_params` (issues:
+ * `[action, param]`). Built-in actions always pass. An `entryRef` bound to the current entry (`'@entry'`) is valid only
+ * on a detail template of the param's type (its code blocks send the route entry).
  */
 function checkRunActions(doc: PublishedDocument, manifest: ActionManifest): void {
   const unknown = new Map<string, number>();
   const issues: ComposedIssue[] = [];
-  for (const [locale, t] of Object.entries(doc.translations)) {
-    for (const { path, action } of runActionsIn(t.content)) {
-      for (const i of validateButtonAction(action, [locale, ...path], manifest)) {
+  const seen = new Set<string>();
+  const detailApiId = doc.shared.kind === 'detail' && typeof doc.shared.detailApiId === 'string' ? doc.shared.detailApiId : null;
+  for (const t of Object.values(doc.translations)) {
+    for (const { action } of runActionsIn(t.content)) {
+      for (const i of validateButtonAction(action, [], manifest, { entry: { apiId: detailApiId } })) {
+        const name = String(action.name);
         if (i.message === 'unknown_action') {
-          const name = String(action.name);
           unknown.set(name, (unknown.get(name) ?? 0) + 1);
-        } else issues.push(i);
+          continue;
+        }
+        const path = i.path[0] === 'params' && i.path.length > 1 ? [name, String(i.path[1])] : [name];
+        const key = `${path.join('.')}|${i.message}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        issues.push({ path, message: i.message });
       }
     }
   }

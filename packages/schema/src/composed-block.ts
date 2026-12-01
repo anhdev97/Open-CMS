@@ -523,6 +523,12 @@ export function validateComposedSpec(spec: unknown, opts: ValidateComposedOption
   // tree
   const collection = binding?.mode === 'collection';
   const hasBinding = binding !== undefined;
+  // Run actions: the current entry is the CollectionList item's, else the block binding's; missing required params are
+  // not a save error (they are reported where the action runs).
+  const actionCheck = (c: WalkCtx) => {
+    const apiId = c.list ? c.list.apiId : binding?.apiId;
+    return { entry: { apiId: typeof apiId === 'string' && apiId ? apiId : null }, skipRequired: true };
+  };
   const hasDetail = (apiId: unknown) => !opts.detailTypes || (typeof apiId === 'string' && opts.detailTypes.has(apiId));
   const checkSource = (s: unknown, path: (string | number)[], ctx: WalkCtx) => {
     if (!isObj(s)) return add(path, 'bind source must be an object');
@@ -635,11 +641,11 @@ export function validateComposedSpec(spec: unknown, opts: ValidateComposedOption
       }
       if (n.props.action !== undefined) {
         if (el === 'Form') { /* checked below: run only */ }
-        else if (ACTION_ELEMENTS.includes(el)) for (const i of validateButtonAction(n.props.action, [...pp, 'action'], opts.actions)) add(i.path, i.message);
+        else if (ACTION_ELEMENTS.includes(el)) for (const i of validateButtonAction(n.props.action, [...pp, 'action'], opts.actions, actionCheck(ctx))) add(i.path, i.message);
         else add([...pp, 'action'], 'action is only allowed on Button, Image, Box and Card');
       }
       if (el === 'Form' && n.props.action !== undefined) {
-        const fa = validateButtonAction(n.props.action, [...pp, 'action'], opts.actions);
+        const fa = validateButtonAction(n.props.action, [...pp, 'action'], opts.actions, actionCheck(ctx));
         for (const i of fa) add(i.path, i.message);
         if (fa.length === 0 && (n.props.action as { type?: unknown }).type !== 'run') add([...pp, 'action'], "a Form's action must be a run action");
       }

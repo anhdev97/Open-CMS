@@ -217,6 +217,31 @@ describe('printEjectedBlockTsx', () => {
     expect(printEjectedBlockTsx({ ...spec, tree: { el: 'Button', props: { label: 'Go', action: { type: 'run', name: 'sign-in' } } } })).toContain("action={{ type: 'run', name: 'sign-in' }}");
   });
 
+  it('ejects a Form (action, resetOnSuccess, locale, style) and submit Buttons; renders identically', () => {
+    const spec: ComposedBlockSpec = {
+      ...singleSpec,
+      fields: {},
+      binding: undefined,
+      tree: {
+        el: 'Form',
+        props: { action: { type: 'run', name: 'contact-submit' }, resetOnSuccess: false, anchorId: 'contact' },
+        style: { margin: { t: '4', r: '0', b: '4', l: '0' } },
+        children: [
+          { el: 'Input', props: { name: 'email', type: 'email', required: true }, bind: { label: { from: 'const', value: 'Email' } } },
+          { el: 'Button', props: { label: 'Send', submit: true } },
+        ],
+      },
+    };
+    const { source } = same(spec, [{ _locale: 'en-US' }, { _locale: 'vi-VN' }]);
+    expect(source).toContain('<ui.Form');
+    expect(source).toContain("action={{ type: 'run', name: 'contact-submit' }}");
+    expect(source).toContain('resetOnSuccess={false}');
+    expect(source).toMatch(/<ui\.Button[^>]*\bsubmit\b/);
+    const out = html(loadEjected(source), { _locale: 'en-US' });
+    expect(out).toMatch(/^<form id="contact"[^>]*data-reset-on-success="false"[^>]*method="post"/);
+    expect(out).toContain('<button type="submit"');
+  });
+
   it('single: renders identically (entry, missing entry, editor placeholder, locales)', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { source } = same(singleSpec, [

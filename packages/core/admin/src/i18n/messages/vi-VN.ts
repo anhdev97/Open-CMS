@@ -571,7 +571,7 @@ const viVN: Messages = {
     publishNeedsSave: "Hãy lưu trang trước khi xuất bản.",
     publishUnknownBlocks: "Không thể xuất bản: trang dùng các block không còn trong dự án ({names}). Hãy xoá chúng trước.",
     publishUnknownActions: "Không thể xuất bản: trang chạy các hành động mà máy chủ không có ({names}). Hãy chọn hành động khác trước.",
-    publishInvalidActions: "Không thể xuất bản: một số nút thiếu hoặc sai thiết lập hành động. Hãy kiểm tra các hành động trên trang này.",
+    publishInvalidActions: "Không thể xuất bản: một số hành động thiếu hoặc sai thiết lập ({names}). Hãy kiểm tra các hành động trên trang này.",
     saveState: {
       idle: "Chưa có thay đổi",
       dirty: "Có thay đổi chưa lưu",
@@ -1040,7 +1040,7 @@ const viVN: Messages = {
       loading: "Đang tải các hành động…",
       manifestFailed: "Không tải được danh sách hành động: hành động đã lưu được giữ nguyên.",
       unknownAction: "Máy chủ không có hành động tên {name}: hãy chọn hành động khác, nếu không sẽ không xuất bản được.",
-      paramRequired: "Bắt buộc",
+      paramRequired: "Bắt buộc: hành động không chạy được nếu thiếu (vẫn có thể lưu).",
       paramInvalid: "Giá trị không hợp lệ: chưa được lưu.",
       entryMode: "Mục nội dung nào",
       entryPick: "Chọn một mục",

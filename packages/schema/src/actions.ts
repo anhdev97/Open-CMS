@@ -92,7 +92,17 @@ export function resolveActionEntry<A extends ButtonAction | undefined | null>(ac
   return { ...action, params } as A;
 }
 
-export function validateButtonAction(v: unknown, path: (string | number)[], manifest?: ActionManifest): ComposedIssue[] {
+export interface ButtonActionCheck {
+  /**
+   * Where the trigger sits, when known: the content type of its current entry (`null`: none). A `CURRENT_ENTRY`
+   * param is then valid only for an `entryRef` of that type. Absent: not checked.
+   */
+  entry?: { apiId: string | null };
+  /** Leave out missing required params (a composed block's save: they are reported where it runs). */
+  skipRequired?: boolean;
+}
+
+export function validateButtonAction(v: unknown, path: (string | number)[], manifest?: ActionManifest, check: ButtonActionCheck = {}): ComposedIssue[] {
   const issues: ComposedIssue[] = [];
   const add = (p: (string | number)[], message: string) => issues.push({ path: p, message });
   if (!v || typeof v !== 'object' || Array.isArray(v)) return [{ path, message: 'action must be an object' }];
@@ -132,7 +142,9 @@ export function validateButtonAction(v: unknown, path: (string | number)[], mani
         for (const p of def.params) {
           const pv = given[p.name];
           if (pv === undefined || pv === null || pv === '') {
-            if (p.required) add([...path, 'params', p.name], `${p.name} is required`);
+            if (p.required && !check.skipRequired) add([...path, 'params', p.name], `${p.name} is required`);
+          } else if (pv === CURRENT_ENTRY && p.kind === 'entryRef' && check.entry && check.entry.apiId !== p.apiId) {
+            add([...path, 'params', p.name], `${p.name}: no current ${p.apiId} entry here`);
           } else {
             const m = paramTypeIssue(p, pv);
             if (m) add([...path, 'params', p.name], `${p.name} ${m}`);

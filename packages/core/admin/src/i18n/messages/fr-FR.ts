@@ -571,7 +571,7 @@ const frFR: Messages = {
     publishNeedsSave: "Enregistrez la page avant de la publier.",
     publishUnknownBlocks: "Publication impossible : la page utilise des blocs qui ne sont plus dans le projet ({names}). Supprimez-les d’abord.",
     publishUnknownActions: "Publication impossible : la page exécute des actions que le serveur n’a pas ({names}). Choisissez d’autres actions d’abord.",
-    publishInvalidActions: "Publication impossible : des boutons ont des réglages d’action manquants ou invalides. Vérifiez les actions de cette page.",
+    publishInvalidActions: "Publication impossible : des actions ont des réglages manquants ou invalides ({names}). Vérifiez les actions de cette page.",
     saveState: {
       idle: "Aucune modification",
       dirty: "Modifications non enregistrées",
@@ -1040,7 +1040,7 @@ const frFR: Messages = {
       loading: "Chargement des actions…",
       manifestFailed: "Les actions n'ont pas pu être chargées : l'action enregistrée est conservée telle quelle.",
       unknownAction: "Le serveur n'a pas d'action nommée {name} : choisissez-en une autre, sinon la publication échouera.",
-      paramRequired: "Obligatoire",
+      paramRequired: "Obligatoire : l'action ne peut pas s'exécuter sans (vous pouvez quand même enregistrer).",
       paramInvalid: "Valeur invalide : elle n'est pas enregistrée.",
       entryMode: "Quelle entrée",
       entryPick: "Choisir une entrée",

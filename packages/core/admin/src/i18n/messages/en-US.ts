@@ -622,7 +622,7 @@ export const enUS = {
     publishNeedsSave: "Save the page before publishing it.",
     publishUnknownBlocks: "Cannot publish: the page uses blocks that are no longer in the project ({names}). Delete them first.",
     publishUnknownActions: "Cannot publish: the page runs actions the server does not have ({names}). Choose other actions first.",
-    publishInvalidActions: "Cannot publish: some buttons have missing or invalid action settings. Check the actions on this page.",
+    publishInvalidActions: "Cannot publish: some actions have missing or invalid settings ({names}). Check the actions on this page.",
     saveState: {
       idle: "No changes",
       dirty: "Unsaved changes",
@@ -1098,7 +1098,7 @@ export const enUS = {
       loading: "Loading actions…",
       manifestFailed: "The actions could not be loaded: the stored action is kept as it is.",
       unknownAction: "The server has no action named {name}: choose another one, or publishing will fail.",
-      paramRequired: "Required",
+      paramRequired: "Required: the action cannot run without it (you can still save).",
       paramInvalid: "Invalid value: it is not saved.",
       entryMode: "Which entry",
       entryPick: "Choose an entry",

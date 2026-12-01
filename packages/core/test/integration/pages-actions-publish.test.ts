@@ -1,6 +1,7 @@
 // Page actions (spec goals 4, 11): publishing a page and saving a composed block check `run` actions against the
 // server's action manifest (unknown names, params), as unknown blocks are checked. Built-ins always pass.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { defineContentType, f } from '@opencloudcms/schema';
 import { defineAction, p } from '../../src';
 import { loginAs } from '../../../oauth2/test/support/login';
 import { createCoreTestApp, type CoreTestApp } from '../support/core-app';
@@ -78,9 +79,38 @@ describe('run actions on publish', () => {
     expect((await publish(id, { force: true })).status).toBe(200);
   });
 
-  it('a page using a valid action (and the current-entry binding) publishes', async () => {
+  it('a page using a valid action publishes', async () => {
     expect((await publish(await create({ type: 'run', name: 'add-to-cart', params: { qty: 2, product: UUID } }))).status).toBe(200);
-    expect((await publish(await create({ type: 'run', name: 'add-to-cart', params: { qty: 1, product: '@entry' } }))).status).toBe(200);
+  });
+
+  it("'@entry' on a normal page (no current entry) -> 422 invalid_action_params at the param", async () => {
+    const r = await publish(await create({ type: 'run', name: 'add-to-cart', params: { qty: 1, product: '@entry' } }));
+    expect(r.status).toBe(422);
+    expect(r.body.error.code).toBe('invalid_action_params');
+    expect(r.body.error.issues.map((i: { path: unknown[] }) => i.path)).toEqual([['add-to-cart', 'product']]);
+  });
+
+  it("'@entry' on a detail template of the param's type publishes; of another type -> 422", async () => {
+    const defs = [
+      defineContentType({ id: 'ct_papprod', apiId: 'product', displayName: 'Product', detailPage: { path: '/products/{id}' }, fields: { title: f.text({ id: 'fld_paptit' }) } } as any),
+      defineContentType({ id: 'ct_papevnt', apiId: 'event', displayName: 'Event', detailPage: { path: '/events/{id}' }, fields: { title: f.text({ id: 'fld_papevt' }) } } as any),
+    ];
+    for (const definition of defs) {
+      const r = await call('/api/admin/content-types', { method: 'POST', body: JSON.stringify({ definition }) });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+    }
+    const template = async (apiId: string) => {
+      const r = await call(`${ADMIN}?locale=en-US`, {
+        method: 'POST',
+        body: JSON.stringify({ title: `T ${apiId}`, kind: 'detail', detailApiId: apiId, content: page({ type: 'run', name: 'add-to-cart', params: { qty: 1, product: '@entry' } }) }),
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      return r.body.data.documentId as string;
+    };
+    expect((await publish(await template('product'))).status).toBe(200);
+    const bad = await publish(await template('event'));
+    expect(bad.status).toBe(422);
+    expect(bad.body.error.code).toBe('invalid_action_params');
   });
 
   it('built-in actions publish; overlay and scroll actions are untouched', async () => {
@@ -93,7 +123,8 @@ describe('run actions on publish', () => {
     const r = await publish(id);
     expect(r.status).toBe(422);
     expect(r.body.error.code).toBe('invalid_action_params');
-    expect(r.body.error.issues.map((i: { path: unknown[] }) => i.path.slice(-2).join('.')).sort()).toEqual(['params.extra', 'params.product', 'params.qty']);
+    // Issues name the action and the param (the admin toast lists them).
+    expect(r.body.error.issues.map((i: { path: unknown[] }) => i.path.join('.')).sort()).toEqual(['add-to-cart.extra', 'add-to-cart.product', 'add-to-cart.qty']);
     expect((await publish(id, { force: true })).status).toBe(200);
   });
 
@@ -106,7 +137,11 @@ describe('run actions on publish', () => {
     const bad = await put({ type: 'run', name: 'nope' });
     expect(bad.status).toBe(422);
     expect(bad.body.error.issues).toContainEqual({ path: ['tree', 'children', 0, 'props', 'action', 'name'], message: 'unknown_action' });
-    expect((await put({ type: 'run', name: 'add-to-cart' })).status).toBe(422);
+    // A missing required param does not block saving (fix round 1); a wrong type does.
+    expect((await put({ type: 'run', name: 'add-to-cart' })).status).toBe(200);
+    expect((await put({ type: 'run', name: 'add-to-cart', params: { qty: 'x' } })).status).toBe(422);
+    // '@entry' needs a binding of the param's type.
+    expect((await put({ type: 'run', name: 'add-to-cart', params: { qty: 1, product: '@entry' } })).status).toBe(422);
     const ok = await put({ type: 'run', name: 'add-to-cart', params: { qty: 1 } });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
     expect((await put({ type: 'run', name: 'sign-out' })).status).toBe(200);

@@ -14,3 +14,5 @@ export { Tabs, type TabsProps, type TabsPanel } from '../client/Tabs';
 export { Carousel, type CarouselProps } from '../client/Carousel';
 export { CAROUSEL, CAROUSEL_GAP, CAROUSEL_SLIDE, CAROUSEL_TRACK } from './carousel-classes';
 export { Combobox, type ComboboxProps } from '../client/Combobox';
+// The Form element (page actions): collects its controls and runs its action through the SDK runner.
+export { Form, type FormProps } from '../client/Form';

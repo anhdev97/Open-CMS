@@ -29,6 +29,7 @@ import { t } from '../i18n';
 import { useLocale } from '../i18n/hooks';
 import { api } from '../lib/api';
 import { ApiError } from '../lib/api-error';
+import { actionIssueNames } from '../lib/actions';
 import { useCan } from '../lib/can';
 import { pickEditorLocale } from '../lib/locales';
 import { useAdminNavigate, useAdminParams } from '../lib/nav';
@@ -387,7 +388,7 @@ function Editor({ documentId, locale, defaultLocale, locales, entry, theme, base
         const names = e.issues.map((i) => (i as { path?: unknown[] }).path?.[0]).filter(Boolean).join(', ');
         toast.error(t('pageEditor.publishUnknownActions', { names }));
       } else if (e instanceof ApiError && e.code === 'invalid_action_params') {
-        toast.error(t('pageEditor.publishInvalidActions'));
+        toast.error(t('pageEditor.publishInvalidActions', { names: actionIssueNames(e.issues) }));
       } else toast.error(errorMessage(e));
     } finally {
       setPublishing(false);

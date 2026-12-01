@@ -511,7 +511,10 @@ export function buildBuilderConfig(opts: BuilderConfigOptions): Config {
         // Button: "Sends the form" only inside a Form; a submit Button has no action of its own.
         if (el === 'Button') {
           const { submit, action, ...rest } = params.fields;
-          if (!insideForm(params.appState?.data as BuilderPuckData | undefined, data.props.id)) return { ...rest, ...(action ? { action } : {}) };
+          // A stray submit Button (outside a Form) keeps the toggle so it can be turned off; the builder also clears it.
+          if (data.props.submit !== true && !insideForm(params.appState?.data as BuilderPuckData | undefined, data.props.id)) {
+            return { ...rest, ...(action ? { action } : {}) };
+          }
           return data.props.submit === true ? { ...rest, submit } : { ...rest, submit, ...(action ? { action } : {}) };
         }
         // Overlay `side` applies to a drawer only.

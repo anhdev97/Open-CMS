@@ -571,7 +571,7 @@ const idID: Messages = {
     publishNeedsSave: "Simpan halaman sebelum menerbitkannya.",
     publishUnknownBlocks: "Tidak dapat diterbitkan: halaman memakai blok yang sudah tidak ada di proyek ({names}). Hapus dulu blok tersebut.",
     publishUnknownActions: "Tidak dapat diterbitkan: halaman menjalankan aksi yang tidak ada di server ({names}). Pilih aksi lain dulu.",
-    publishInvalidActions: "Tidak dapat diterbitkan: beberapa tombol memiliki pengaturan aksi yang kurang atau tidak valid. Periksa aksi di halaman ini.",
+    publishInvalidActions: "Tidak dapat diterbitkan: beberapa aksi memiliki pengaturan yang kurang atau tidak valid ({names}). Periksa aksi di halaman ini.",
     saveState: {
       idle: "Tidak ada perubahan",
       dirty: "Perubahan belum disimpan",
@@ -1040,7 +1040,7 @@ const idID: Messages = {
       loading: "Memuat daftar aksi…",
       manifestFailed: "Daftar aksi tidak dapat dimuat: aksi yang tersimpan dipertahankan.",
       unknownAction: "Server tidak punya aksi bernama {name}: pilih aksi lain, atau penerbitan akan gagal.",
-      paramRequired: "Wajib",
+      paramRequired: "Wajib: aksi tidak dapat berjalan tanpanya (tetap bisa disimpan).",
       paramInvalid: "Nilai tidak valid: belum disimpan.",
       entryMode: "Entri mana",
       entryPick: "Pilih entri",

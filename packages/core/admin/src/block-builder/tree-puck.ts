@@ -181,3 +181,30 @@ export function pathOf(index: Map<string, PuckIndexEntry>, id: string | null | u
   for (let cur = id ?? null; cur !== null && index.has(cur) && !out.includes(cur); cur = index.get(cur)!.parentId) out.push(cur);
   return out;
 }
+
+/**
+ * Copy of `data` where Buttons outside any Form lose `submit: true` (a submit Button dragged out of its Form gets its
+ * action and link fields back); null when nothing changed.
+ */
+export function dropStraySubmit(data: BuilderPuckData): BuilderPuckData | null {
+  let changed = false;
+  const walk = (items: unknown, inForm: boolean): unknown => {
+    if (!Array.isArray(items)) return items;
+    return (items as PuckItem[]).map((it) => {
+      if (!isObj(it) || !isObj(it.props)) return it;
+      let props = it.props;
+      if (it.type === 'Button' && !inForm && props.submit === true) {
+        const { submit: _drop, ...rest } = props;
+        props = rest as typeof props;
+        changed = true;
+      }
+      if (Array.isArray(props.children)) {
+        const kids = walk(props.children, inForm || it.type === 'Form');
+        if (kids !== props.children) props = { ...props, children: kids as PuckItem[] };
+      }
+      return props === it.props ? it : { ...it, props };
+    });
+  };
+  const content = walk(data.content, false) as PuckItem[];
+  return changed ? { ...data, content } : null;
+}

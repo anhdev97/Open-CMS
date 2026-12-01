@@ -9,8 +9,8 @@ import { PAGE_CUSTOM_FIELDS } from '../../admin/src/page-editor/custom-fields';
 import { BuilderContext, type BuilderModel } from '../../admin/src/block-builder/context';
 import { PatternField, RegionLabelField } from '../../admin/src/block-builder/ElementPanel';
 import { ELEMENT_PROPS, buildBuilderConfig, paletteCategories, slotRules } from '../../admin/src/block-builder/element-config';
-import { CONTAINER_ELEMENTS, treeToPuck } from '../../admin/src/block-builder/tree-puck';
-import { actionChoices, actionLabels, getActionManifest, paramFields, resetActionManifest } from '../../admin/src/lib/actions';
+import { CONTAINER_ELEMENTS, dropStraySubmit, puckToTree, treeToPuck } from '../../admin/src/block-builder/tree-puck';
+import { actionChoices, actionIssueNames, actionLabels, getActionManifest, paramFields, resetActionManifest } from '../../admin/src/lib/actions';
 import type { ActionManifest } from '@opencloudcms/schema';
 import { ui } from '@opencloudcms/core/blocks';
 import { CanvasFrame } from '../../admin/src/block-builder/style/theme-context';
@@ -338,7 +338,7 @@ describe('ActionEditor: run an action', () => {
     expect(onChange).not.toHaveBeenCalled();
     choose('[data-action-name]', 'Place order');
     expect(onChange).toHaveBeenLastCalledWith({ type: 'run', name: 'place-order' });
-    expect(paramError('productId')).toBe('Required');
+    expect(paramError('productId')).toMatch(/^Required: the action cannot run without it/);
     expect(q('[data-param="then"]')).not.toBeNull();
   });
 
@@ -481,5 +481,45 @@ describe('editor canvas: action triggers never run there', () => {
     expect(el.hasAttribute('data-ocms-editor')).toBe(true);
     act(() => el.click());
     expect(fetchMock.mock.calls.map((c) => String((c as unknown[])[0]))).toEqual(['/api/actions/manifest']);
+  });
+});
+
+describe('fix round 1', () => {
+  it('a submit Button moved out of its Form loses `submit` (its action field works again); inside a Form it keeps it', () => {
+    const tree = {
+      el: 'Stack' as const,
+      children: [
+        { el: 'Button' as const, props: { label: 'Out', submit: true } },
+        { el: 'Form' as const, props: { action: { type: 'run', name: 'contact-submit' } }, children: [{ el: 'Box' as const, children: [{ el: 'Button' as const, props: { label: 'In', submit: true } }] }] },
+      ],
+    };
+    const { data } = treeToPuck({ tree });
+    const fixed = dropStraySubmit(data)!;
+    expect(fixed).not.toBeNull();
+    const out = puckToTree(fixed);
+    expect(out.children![0].props).toEqual({ label: 'Out' });
+    expect(out.children![1].children![0].children![0].props).toEqual({ label: 'In', submit: true });
+    expect(dropStraySubmit(fixed)).toBeNull();
+  });
+
+  it('the submit toggle stays visible on a stray submit Button (so it can be turned off)', () => {
+    const stub = (() => null) as never;
+    const config = buildBuilderConfig({
+      collection: false, token: stub, sources: stub, showIf: stub, allow: stub, tracks: stub, style: stub, responsiveSelect: stub, length: stub,
+      action: stub, pattern: stub, regionLabel: stub, options: stub, icon: stub, childItems: stub, render: () => stub, root: stub,
+    });
+    const b = config.components.Button as unknown as { fields: Record<string, unknown>; resolveFields: (d: unknown, p: unknown) => Record<string, unknown> };
+    expect(b.resolveFields({ props: { id: 'x', submit: true } }, { fields: b.fields, appState: { data: { content: [] } } })).toHaveProperty('submit');
+  });
+
+  it('publish error names: action.param from invalid_action_params issues', () => {
+    expect(actionIssueNames([{ path: ['add-to-cart', 'qty'] }, { path: ['add-to-cart', 'qty'] }, { path: ['buy', 'product'] }, { path: [] }, null])).toBe('add-to-cart.qty, buy.product');
+  });
+
+  it("the editor flags a stored '@entry' where there is no current entry of that type", () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
+    draw({ onChange: vi.fn(), manifest: { status: 'ok', manifest: MANIFEST }, entryApiId: null, value: { type: 'run', name: 'place-order', params: { productId: '@entry' } } });
+    expect(q('[data-param="productId"] [data-param-error]')!.textContent).toMatch(/invalid/i);
+    vi.unstubAllGlobals();
   });
 });

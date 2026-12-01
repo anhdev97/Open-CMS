@@ -228,9 +228,10 @@ function parseParam(f: ParamField, raw: ParamValue | undefined): ParamValue | un
 }
 
 /** Param name → its issue (`required` or `invalid`), checked with the schema's (server's) rules. */
-function paramIssues(manifest: ActionManifest, name: string, params: Record<string, ParamValue>): Map<string, 'required' | 'invalid'> {
+function paramIssues(manifest: ActionManifest, name: string, params: Record<string, ParamValue>, entryApiId: string | null): Map<string, 'required' | 'invalid'> {
   const out = new Map<string, 'required' | 'invalid'>();
-  for (const i of validateButtonAction({ type: 'run', name, params }, [], manifest)) {
+  // The current entry is valid only where the trigger sits in an entry of the param's type.
+  for (const i of validateButtonAction({ type: 'run', name, params }, [], manifest, { entry: { apiId: entryApiId } })) {
     if (i.path[0] !== 'params' || typeof i.path[1] !== 'string') continue;
     const k = i.path[1];
     if (!out.has(k)) out.set(k, params[k] === undefined ? 'required' : 'invalid');
@@ -275,7 +276,7 @@ function RunEditor({ id, value, state, overlays, entryApiId, readOnly, onChange 
     const v = parseParam(f, drafts[f.name]);
     if (v !== undefined) parsed[f.name] = v;
   }
-  const issues = manifest && def ? paramIssues(manifest, name, parsed) : new Map<string, 'required' | 'invalid'>();
+  const issues = manifest && def ? paramIssues(manifest, name, parsed, entryApiId) : new Map<string, 'required' | 'invalid'>();
 
   const emit = (n: string, next: Record<string, ParamValue>) => {
     const d = manifest?.actions.find((a) => a.name === n);
@@ -287,7 +288,7 @@ function RunEditor({ id, value, state, overlays, entryApiId, readOnly, onChange 
     }
     // Invalid values are shown, not written: the param keeps its last written value.
     const prev = JSON.parse(seen.current) as RunAction | null;
-    const bad = manifest ? paramIssues(manifest, n, values) : new Map();
+    const bad = manifest ? paramIssues(manifest, n, values, entryApiId) : new Map();
     for (const [k, why] of bad) {
       if (why !== 'invalid') continue;
       const kept = prev?.name === n ? prev.params?.[k] : undefined;

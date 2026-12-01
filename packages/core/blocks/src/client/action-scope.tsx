@@ -100,5 +100,6 @@ export function warnNoProvider(name: string): void {
 /** The editor tooltip of a trigger running `name`: "Runs <label>" (label from the manifest, else the name). */
 export function runsTitle(scope: ActionScopeValue | null, name: string): string {
   const label = scope?.labels?.[name] || name;
-  return (scope?.runsText || 'Runs {label}').replace('{label}', label);
+  // A function replacement: `$&` / `$'` in a label are inserted literally.
+  return (scope?.runsText || 'Runs {label}').replace('{label}', () => label);
 }

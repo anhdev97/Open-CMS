@@ -449,3 +449,16 @@ describe('current-entry params (entryRef bound to the current entry)', () => {
     expect(container.querySelector('button')!.getAttribute('title')).toBe('Chạy Thêm vào giỏ');
   });
 });
+
+describe('fix round 1: runsTitle', () => {
+  it('a label with $ patterns is inserted literally', async () => {
+    await act(async () =>
+      root.render(
+        <ActionScope mode="editor" labels={{ 'add-to-cart': "Pay $& $' now" }}>
+          <Button label="Add" href={null} action={RUN} />
+        </ActionScope>,
+      ),
+    );
+    expect(container.querySelector('button')!.getAttribute('title')).toBe("Runs Pay $& $' now");
+  });
+});

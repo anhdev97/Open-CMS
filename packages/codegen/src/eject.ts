@@ -479,8 +479,22 @@ function body(g: Gen, n: ComposedNode, indent: string): Out {
       const img = element('ui.Image', attrs, null, indent);
       return { jsx: false, code: `h.when(h.image(${args.join(', ')}), (img) => ${img})` };
     }
+    case 'Form': {
+      // Same props as the renderer's Form: its run action, resetOnSuccess, the locale (no-JS hint) and the node style.
+      g.usesLocale = true;
+      const st2 = styleLiteral(n);
+      const attrs = [
+        ...idAttr(p),
+        ...(isObj(p.action) ? [actionAttr(g, p.action)] : []),
+        ...(p.resetOnSuccess === false ? ['resetOnSuccess={false}'] : []),
+        'locale={locale}',
+        ...(st2 ? [`{...h.blockStyle(${printLiteral(st2)})}`] : []),
+      ];
+      return jsx(element('ui.Form', attrs, kids(), indent));
+    }
     case 'Button': {
       const action = isObj(p.action) ? [actionAttr(g, p.action)] : [];
+      if (p.submit === true) action.push('submit');
       const icon = [...strings(p, ['icon']), ...(p.iconPosition === 'end' ? ['iconPosition="end"'] : []), ...(p.iconOnly === true ? ['iconOnly'] : [])];
       return jsx(element('ui.Button', [textAttr('label', val(g, n, 'label')), attrExpr('href', `h.href(${code(val(g, n, 'href'))})`), ...tokens(p, ['variant', 'size']), ...action, ...st, ...icon, ...describedAttr(g, n)], null, indent));
     }

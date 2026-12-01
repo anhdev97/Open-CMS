@@ -117,8 +117,46 @@ describe('composed spec with the action manifest', () => {
   it('checks run actions against the manifest when given (unknown name, params); built-ins pass', () => {
     expect(validateComposedSpec(spec({ type: 'run', name: 'nope' }))).toEqual([]);
     expect(validateComposedSpec(spec({ type: 'run', name: 'nope' }), { actions: man }).map((i) => i.message)).toEqual(['unknown_action']);
-    expect(validateComposedSpec(spec({ type: 'run', name: 'place-order' }), { actions: man }).map((i) => i.path.join('.'))).toEqual(['tree.children.0.props.action.params.qty']);
+    // A missing required param is not a save error (fix round 1); a wrong type is.
+    expect(validateComposedSpec(spec({ type: 'run', name: 'place-order' }), { actions: man })).toEqual([]);
+    expect(validateComposedSpec(spec({ type: 'run', name: 'place-order', params: { qty: 'x' } }), { actions: man }).map((i) => i.path.join('.'))).toEqual(['tree.children.0.props.action.params.qty']);
     expect(validateComposedSpec(spec({ type: 'run', name: 'place-order', params: { qty: 1 } }), { actions: man })).toEqual([]);
     expect(validateComposedSpec(spec({ type: 'run', name: 'sign-out' }), { actions: man })).toEqual([]);
   });
 });
+
+describe('fix round 1: current entry context, block-save required params', () => {
+  const ID = '0b6f4c1e-8a7d-4f43-9a52-1f0c2d3e4f50';
+  const man: ActionManifest = { actions: [{ name: 'buy', params: [
+    { name: 'product', required: true, kind: 'entryRef', apiId: 'product' },
+    { name: 'qty', required: true, kind: 'number', max: 5 },
+  ] }] };
+  const run = (product: unknown) => ({ type: 'run', name: 'buy', params: { product, qty: 1 } });
+  const msgs = (v: unknown, opts?: Parameters<typeof validateButtonAction>[3]) => validateButtonAction(v, ['a'], man, opts).map((i) => i.path.join('.'));
+  it("'@entry' needs a current entry of the param's type when the context is known", () => {
+    expect(msgs(run(CURRENT_ENTRY))).toEqual([]);
+    expect(msgs(run(CURRENT_ENTRY), { entry: { apiId: 'product' } })).toEqual([]);
+    expect(msgs(run(CURRENT_ENTRY), { entry: { apiId: 'event' } })).toEqual(['a.params.product']);
+    expect(msgs(run(CURRENT_ENTRY), { entry: { apiId: null } })).toEqual(['a.params.product']);
+    expect(msgs(run(ID), { entry: { apiId: null } })).toEqual([]);
+  });
+  it('skipRequired leaves out missing required params only', () => {
+    expect(msgs({ type: 'run', name: 'buy' }, { skipRequired: true })).toEqual([]);
+    expect(msgs({ type: 'run', name: 'buy', params: { qty: 9 } }, { skipRequired: true })).toEqual(['a.params.qty']);
+  });
+  const spec = (tree: unknown, binding?: unknown) => ({
+    id: 'blk_abc123', name: 'Buy', label: { 'en-US': 'Buy' }, category: 'basic', version: 1, fields: {}, ...(binding ? { binding } : {}), tree,
+  });
+  const btn = (action: unknown) => ({ el: 'Button', props: { action }, bind: { label: { from: 'const', value: 'Buy' } } });
+  const issues = (s: unknown) => validateComposedSpec(s, { actions: man }).map((i) => i.path.join('.'));
+  it("composed: '@entry' only under a binding or CollectionList item of the param's type; missing required params pass", () => {
+    expect(issues(spec({ el: 'Box', children: [btn(run(CURRENT_ENTRY))] }))).toEqual(['tree.children.0.props.action.params.product']);
+    expect(issues(spec({ el: 'Box', children: [btn(run(CURRENT_ENTRY))] }, { apiId: 'product', mode: 'single' }))).toEqual([]);
+    expect(issues(spec({ el: 'Box', children: [btn(run(CURRENT_ENTRY))] }, { apiId: 'event', mode: 'single' }))).toEqual(['tree.children.0.props.action.params.product']);
+    const list = { el: 'Box', children: [{ el: 'CollectionList', props: { key: 'items', apiId: 'product' }, children: [{ el: 'Card', children: [btn(run(CURRENT_ENTRY))] }] }] };
+    expect(issues(spec(list)).filter((p) => p.includes('action'))).toEqual([]);
+    expect(issues(spec({ el: 'Box', children: [btn({ type: 'run', name: 'buy' })] }))).toEqual([]);
+    expect(issues(spec({ el: 'Box', children: [btn({ type: 'run', name: 'nope' })] }))).toEqual(['tree.children.0.props.action.name']);
+  });
+});
+
