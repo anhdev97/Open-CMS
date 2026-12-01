@@ -1,4 +1,5 @@
 import { ApiError } from './errors.js';
+import { createAssets, createContent } from './content.js';
 import type { ApiIssue, Client, ClientOptions, HttpMethod, RequestOptions, ResolvedClientOptions } from './types.js';
 
 function credentialsFor(baseUrl: string): RequestCredentials {
@@ -12,6 +13,9 @@ function credentialsFor(baseUrl: string): RequestCredentials {
   }
 }
 
+/** `https://x`, `mailto:x` or `//host/x`: used as given, never prefixed with the base URL. */
+const isAbsolute = (path: string): boolean => /^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith('//');
+
 function queryValue(key: string, v: unknown): string {
   if (v instanceof Date) return v.toISOString();
   if (typeof v === 'object' && v !== null) throw new TypeError(`query value for ${key} must be a scalar or array`);
@@ -20,7 +24,7 @@ function queryValue(key: string, v: unknown): string {
 
 /** `path` (leading `/` ensured) with its own query merged with `query`; `locale` added on GET unless set (or `null`). */
 function buildPath(path: string, query: Record<string, unknown> | undefined, locale: string | undefined): string {
-  const p = path.startsWith('/') ? path : `/${path}`;
+  const p = isAbsolute(path) || path.startsWith('/') ? path : `/${path}`;
   const at = p.indexOf('?');
   const pathname = at < 0 ? p : p.slice(0, at);
   const qs = new URLSearchParams(at < 0 ? '' : p.slice(at + 1));
@@ -30,7 +34,8 @@ function buildPath(path: string, query: Record<string, unknown> | undefined, loc
   }
   const suppressed = query !== undefined && Object.prototype.hasOwnProperty.call(query, 'locale') && query.locale === null;
   if (locale && !suppressed && !qs.has('locale')) qs.set('locale', locale);
-  const s = qs.toString();
+  // Keep `[ ] ,` readable (`filter[a][in]=x,y`); all are legal in a query string.
+  const s = qs.toString().replace(/%5B/gi, '[').replace(/%5D/gi, ']').replace(/%2C/gi, ',');
   return s ? `${pathname}?${s}` : pathname;
 }
 
@@ -67,7 +72,8 @@ export function createClient(o: ClientOptions = {}): Client {
   const credentials = options.auth === 'cookie' ? credentialsFor(options.baseUrl) : undefined;
 
   async function request<T>(method: HttpMethod, path: string, r: RequestOptions = {}): Promise<T> {
-    const url = `${options.baseUrl}${buildPath(path, r.query, method === 'GET' ? options.locale : undefined)}`;
+    const abs = isAbsolute(path);
+    const url = `${abs ? '' : options.baseUrl}${buildPath(path, r.query, method === 'GET' && !abs ? options.locale : undefined)}`;
     const headers: Record<string, string> = { accept: 'application/json' };
     if (options.locale) headers['accept-language'] = options.locale;
     Object.assign(headers, lower(options.headers));
@@ -101,7 +107,10 @@ export function createClient(o: ClientOptions = {}): Client {
     return data as T;
   }
 
-  return { options, request };
+  const client = { options, request } as Client;
+  (client as { content: Client['content'] }).content = createContent(client);
+  (client as { assets: Client['assets'] }).assets = createAssets(options.baseUrl);
+  return client;
 }
 
 function lower(h: Record<string, string> | undefined): Record<string, string> {

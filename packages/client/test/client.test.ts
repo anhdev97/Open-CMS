@@ -161,7 +161,7 @@ describe('createClient().request', () => {
 
     const m2 = mockFetch(() => json(422, { error: { code: 'validation_failed', message: 'bad', issues: [{ path: ['input', 'qty'], message: 'too big' }] } }));
     const err2 = await createClient({ baseUrl: 'https://api.example.com', fetch: m2.fetch }).request('POST', '/x').catch((e) => e);
-    expect(err2.issues).toEqual([{ path: ['input', 'qty'], message: 'too big' }]);
+    expect((err2 as { issues: unknown }).issues).toEqual([{ path: ['input', 'qty'], message: 'too big' }]);
   });
 
   it('an HTML error page gives code http_<status>', async () => {

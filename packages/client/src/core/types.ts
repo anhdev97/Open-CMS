@@ -36,6 +36,43 @@ export interface RequestOptions {
 export interface Client {
   readonly options: ResolvedClientOptions;
   request<T = unknown>(method: HttpMethod, path: string, o?: RequestOptions): Promise<T>;
+  readonly content: ContentClient;
+  readonly assets: AssetsClient;
+}
+
+export type FilterValue = string | number | boolean | { in: (string | number)[] };
+
+export interface ListOptions<F = Record<string, FilterValue>> {
+  filter?: F;
+  sort?: string;
+  limit?: number;
+  offset?: number;
+  locale?: string;
+  fallback?: string;
+}
+
+export interface ReadOptions {
+  locale?: string;
+  fallback?: string;
+}
+
+/** `meta` is returned by the API as is. */
+export interface ListResult<T> {
+  data: T[];
+  meta: Record<string, unknown>;
+}
+
+export interface ContentClient {
+  list<T = Record<string, unknown>>(apiId: string, o?: ListOptions): Promise<ListResult<T>>;
+  /** `null` on 404. */
+  get<T = Record<string, unknown>>(apiId: string, documentId: string, o?: ReadOptions): Promise<T | null>;
+  bySlug<T = Record<string, unknown>>(apiId: string, slug: string, o?: ReadOptions): Promise<T | null>;
+  /** Chunks of 100; order of `ids` preserved, missing ids omitted. */
+  byIds<T = Record<string, unknown>>(apiId: string, ids: string[], o?: ReadOptions): Promise<T[]>;
+}
+
+export interface AssetsClient {
+  url(id: string, o?: { width?: number; format?: 'webp' | 'avif' | 'jpeg' | 'png' }): string;
 }
 
 export interface ApiIssue {
