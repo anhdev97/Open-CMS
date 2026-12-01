@@ -76,12 +76,12 @@ describe('build-specific entries', () => {
 });
 
 describe('loopbackUrl', () => {
-  it('honours OPENCLOUDCMS_INTERNAL_URL, then PORT, then 4000 (read per call)', () => {
+  it('is core\'s rule: http://127.0.0.1:${PORT ?? 4000}, read per call; OPENCLOUDCMS_INTERNAL_URL is ignored', () => {
+    expect(server.loopbackUrl()).toBe('http://127.0.0.1:4000');
+    vi.stubEnv('OPENCLOUDCMS_INTERNAL_URL', 'http://api.internal:8080/');
     expect(server.loopbackUrl()).toBe('http://127.0.0.1:4000');
     vi.stubEnv('PORT', '5123');
     expect(server.loopbackUrl()).toBe('http://127.0.0.1:5123');
-    vi.stubEnv('OPENCLOUDCMS_INTERNAL_URL', 'http://api.internal:8080/');
-    expect(server.loopbackUrl()).toBe('http://api.internal:8080');
   });
 });
 
