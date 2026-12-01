@@ -129,6 +129,24 @@ describe('createClient().request', () => {
     expect(header(m.calls[1].init, 'authorization')).toBe('Bearer tok-1');
   });
 
+  it('bearer client with a cross-origin baseUrl still sends Authorization on its own paths (page on another origin)', async () => {
+    vi.stubGlobal('location', new URL('https://www.shop.com/cart'));
+    try {
+      const m = mockFetch(() => json(200, {}));
+      const client = createClient({ baseUrl: 'https://api.shop.com', auth: 'bearer', fetch: m.fetch, getAccessToken: () => 'tok-x' });
+      await client.request('GET', '/api/customer/auth/me');
+      await client.request('POST', 'api/actions/add-to-cart', { body: {} });
+      await client.request('GET', 'https://evil.com/x');
+      expect(m.calls[0].url).toBe('https://api.shop.com/api/customer/auth/me');
+      expect(header(m.calls[0].init, 'authorization')).toBe('Bearer tok-x');
+      expect(m.calls[1].url).toBe('https://api.shop.com/api/actions/add-to-cart');
+      expect(header(m.calls[1].init, 'authorization')).toBe('Bearer tok-x');
+      expect(header(m.calls[2].init, 'authorization')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('merges client and request headers and passes cache / next / signal through', async () => {
     const m = mockFetch(() => json(200, {}));
     const client = createClient({ baseUrl: 'https://api.example.com', fetch: m.fetch, headers: { 'x-a': '1', cookie: 'c=1' } });
