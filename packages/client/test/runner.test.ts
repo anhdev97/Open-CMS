@@ -130,19 +130,96 @@ describe('ActionRunner', () => {
     expect(posts).toHaveLength(1);
     expect(r.ok).toBe(false);
     expect(r.error?.code).toBe('unauthenticated');
-    expect(assign).toHaveBeenCalledWith(`/account/login?returnTo=${encodeURIComponent('/cart?a=1')}`);
+    expect(ui.navigate).toHaveBeenCalledWith(`/account/login?returnTo=${encodeURIComponent('/cart?a=1')}`);
+    expect(assign).not.toHaveBeenCalled();
     expect(ui.toast).not.toHaveBeenCalled();
   });
 
+  it('401 path events: trigger, pending, error{unauthenticated}, settled', async () => {
+    const { runner } = setup({ respond: () => json(401, { error: { code: 'unauthenticated', message: 'x' }, signIn: '/account/login' }) });
+    const b = button();
+    const events = record(b);
+    await runner.run(b, { name: 'ping', params: {} });
+    expect(events).toEqual([
+      { name: 'ping', phase: 'trigger' },
+      { name: 'ping', phase: 'pending' },
+      { name: 'ping', phase: 'error', ok: false, code: 'unauthenticated' },
+      { name: 'ping', phase: 'settled', ok: false, code: 'unauthenticated' },
+    ]);
+  });
+
+  it('sign-in navigation falls back to location.assign without a UiAdapter navigate', async () => {
+    const { runner } = setup({ ui: {}, respond: () => json(401, { error: { code: 'unauthenticated', message: 'x' } }) });
+    await runner.run(button(), { name: 'ping', params: {} });
+    expect(assign).toHaveBeenCalledWith(`/account/login?returnTo=${encodeURIComponent('/cart?a=1')}`);
+  });
+
+  it('opens the sign-in overlay instead of navigating when the page has one', async () => {
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('data-ocms-overlay', 'sign-in');
+    document.body.append(dialog);
+    const { runner, ui, posts } = setup({ customer: null });
+    await runner.run(button(), { name: 'place-order', params: {} });
+    expect(posts).toHaveLength(0);
+    expect(ui.openOverlay).toHaveBeenCalledWith('sign-in');
+    expect(ui.navigate).not.toHaveBeenCalled();
+    const r401 = setup({ respond: () => json(401, { error: { code: 'unauthenticated', message: 'x' } }) });
+    await r401.runner.run(button(), { name: 'ping', params: {} });
+    expect(r401.ui.openOverlay).toHaveBeenCalledWith('sign-in');
+    expect(r401.ui.navigate).not.toHaveBeenCalled();
+  });
+
+  it('double-trigger guard holds during the async manifest, customer and confirm steps', async () => {
+    const m = deferred<Response>();
+    const c = deferred<typeof alice | null>();
+    const ok = deferred<boolean>();
+    let manifestCalls = 0;
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/actions/manifest')) {
+        manifestCalls++;
+        return m.promise;
+      }
+      if (init?.method === 'POST') return json(200, { ok: true, result: 1 });
+      return json(404, {});
+    }) as unknown as typeof globalThis.fetch;
+    const client = createClient({ fetch });
+    const confirm = vi.fn(() => ok.promise);
+    const runner = new ActionRunner({
+      client,
+      actions: [defineActionClient('place-order', { beforeRun: async (req, u) => ((await u.confirm('?')) ? req : false) })],
+      signInPath: '/account/login',
+      ui: { confirm, navigate: vi.fn() },
+      getCustomer: () => c.promise,
+      onAuthChange: vi.fn(),
+    });
+    const b = button();
+    const first = runner.run(b, { name: 'place-order', params: {} });
+    expect(await runner.run(b, { name: 'place-order', params: {} })).toEqual({ ok: false }); // during manifest
+    m.resolve(json(200, manifest));
+    await vi.waitFor(() => expect(manifestCalls).toBe(1));
+    await Promise.resolve();
+    expect(await runner.run(b, { name: 'place-order', params: {} })).toEqual({ ok: false }); // during getCustomer
+    c.resolve(alice);
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(await runner.run(b, { name: 'place-order', params: {} })).toEqual({ ok: false }); // during confirm
+    ok.resolve(true);
+    expect(await first).toEqual({ ok: true, result: 1 });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect((fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.filter((x) => (x[1] as RequestInit | undefined)?.method === 'POST')).toHaveLength(1);
+  });
+
   it('auth gate: requireCustomer and signed out → sign-in, no POST', async () => {
-    const { runner, posts, getCustomer } = setup({ customer: null });
+    const { runner, posts, getCustomer, ui } = setup({ customer: null });
+    const navigate = ui.navigate;
     const b = button();
     const events = record(b);
     const r = await runner.run(b, { name: 'place-order', params: {} });
     expect(r.ok).toBe(false);
     expect(getCustomer).toHaveBeenCalled();
     expect(posts).toHaveLength(0);
-    expect(assign).toHaveBeenCalledWith(`/account/login?returnTo=${encodeURIComponent('/cart?a=1')}`);
+    expect(r.error?.code).toBe('unauthenticated');
+    expect(navigate).toHaveBeenCalledWith(`/account/login?returnTo=${encodeURIComponent('/cart?a=1')}`);
     expect(events.map((e) => e.phase)).toEqual(['trigger', 'settled']);
   });
 
@@ -294,6 +371,22 @@ describe('ActionRunner', () => {
     expect(posts[0].body.id).not.toBe(posts[1].body.id);
   });
 
+  it('a throwing beforeRun emits error (action_failed) before settled', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { runner, posts } = setup({ actions: [defineActionClient('ping', { beforeRun: () => { throw new Error('nope'); } })] });
+    const b = button();
+    const events = record(b);
+    const r = await runner.run(b, { name: 'ping', params: {} });
+    expect(r.ok).toBe(false);
+    expect(posts).toHaveLength(0);
+    expect(events).toEqual([
+      { name: 'ping', phase: 'trigger' },
+      { name: 'ping', phase: 'error', ok: false, code: 'action_failed' },
+      { name: 'ping', phase: 'settled', ok: false, code: 'action_failed' },
+    ]);
+    expect(b.disabled).toBe(false);
+  });
+
   it('a throwing hook still settles and re-enables the trigger', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { runner } = setup({ actions: [defineActionClient('ping', { onSuccess: () => { throw new Error('boom'); } })] });
@@ -330,20 +423,21 @@ describe('ActionRunner', () => {
 
 describe('built-in actions', () => {
   it('sign-out built-in posts logout and refreshes customer', async () => {
-    const { runner, posts, onAuthChange } = setup();
+    const { runner, posts, onAuthChange, ui } = setup();
     const r = await runner.run(button(), { name: 'sign-out', params: {} });
     expect(r.ok).toBe(true);
     expect(posts.map((p) => p.url)).toEqual(['/api/customer/auth/logout']);
     expect(onAuthChange).toHaveBeenCalledTimes(1);
-    expect(assign).toHaveBeenCalledWith('/bye');
+    expect(ui.navigate).toHaveBeenCalledWith('/');
   });
 
   it('sign-out with a client onSuccess does not navigate', async () => {
     const onSuccess = vi.fn();
-    const { runner, onAuthChange } = setup({ actions: [defineActionClient('sign-out', { onSuccess })] });
+    const { runner, onAuthChange, ui } = setup({ actions: [defineActionClient('sign-out', { onSuccess })] });
     await runner.run(button(), { name: 'sign-out', params: {} });
     expect(onAuthChange).toHaveBeenCalled();
     expect(onSuccess).toHaveBeenCalledWith({ redirectTo: '/bye' }, expect.anything());
+    expect(ui.navigate).not.toHaveBeenCalled();
     expect(assign).not.toHaveBeenCalled();
   });
 

@@ -31,6 +31,7 @@ export interface UiAdapter {
   refresh?(): void;
 }
 
+/** `actions` and `ui` are read on every run (the provider passes getters over refs, so new props apply at once). */
 export interface ActionRunnerOptions {
   client: Client;
   actions: ActionClientDefinition[];
@@ -64,12 +65,17 @@ const currentPath = (): string =>
 
 export class ActionRunner {
   private readonly o: ActionRunnerOptions;
-  private readonly hooks: Map<string, ActionClientHooks>;
   private overrides: Partial<UiAdapter>[] = [];
 
   constructor(o: ActionRunnerOptions) {
     this.o = o;
-    this.hooks = new Map((o.actions ?? []).map((a) => [a.name, a.hooks ?? {}]));
+  }
+
+  /** Hooks of `name` from the current `actions` (the last definition wins). */
+  private hooksOf(name: string): ActionClientHooks {
+    const list = this.o.actions ?? [];
+    for (let i = list.length - 1; i >= 0; i--) if (list[i]?.name === name) return list[i].hooks ?? {};
+    return {};
   }
 
   /** Layer UI handlers over the constructor's adapter (e.g. the page's overlay store). Returns an undo. */
@@ -96,7 +102,7 @@ export class ActionRunner {
     const form = input.form ?? null;
     const ctx: RunCtx = { name, form, phase: 'before' };
     const ui = this.makeUi(ctx);
-    const hooks = this.hooks.get(name) ?? {};
+    const hooks = this.hooksOf(name);
     let outcome: ActionRunResult = { ok: false };
     let settled: Omit<ActionEventDetail, 'name' | 'phase'> = { ok: false };
     let restore: (() => void) | null = null;
@@ -161,8 +167,10 @@ export class ActionRunner {
     } catch (e) {
       // A throwing beforeRun (or anything unexpected before the call): logged, the run ends.
       console.error(`[opencloudcms] action "${name}" failed:`, e);
-      if (isApiError(e)) outcome = { ok: false, error: e };
-      settled = { ok: false, code: isApiError(e) ? e.code : 'action_failed' };
+      const error = isApiError(e) ? e : new ApiError(0, 'action_failed', e instanceof Error ? e.message : String(e));
+      outcome = { ok: false, error };
+      settled = { ok: false, code: error.code };
+      emit('error', settled);
       return outcome;
     } finally {
       restore?.();
@@ -207,11 +215,23 @@ export class ActionRunner {
     }
   }
 
+  /** The page's `sign-in` overlay when it has one (and an overlay handler), else `<signInPath>?returnTo=<current path>`. */
   private toSignIn(): void {
-    if (typeof location === 'undefined' || !location) return;
+    const open = this.adapter('openOverlay');
+    if (open && hasDom() && document.querySelector('dialog[data-ocms-overlay="sign-in"]')) {
+      open('sign-in');
+      return;
+    }
     const base = this.o.signInPath || '/account/login';
     const sep = base.includes('?') ? '&' : '?';
-    location.assign(`${base}${sep}returnTo=${encodeURIComponent(safeReturnTo(currentPath()))}`);
+    this.go(`${base}${sep}returnTo=${encodeURIComponent(safeReturnTo(currentPath()))}`);
+  }
+
+  /** The UiAdapter's `navigate`, else `location.assign`. `to` must already be safe. */
+  private go(to: string): void {
+    const nav = this.adapter('navigate');
+    if (nav) nav(to);
+    else if (typeof location !== 'undefined' && location) location.assign(to);
   }
 
   private adapter<K extends keyof UiAdapter>(key: K): UiAdapter[K] | undefined {
@@ -226,12 +246,7 @@ export class ActionRunner {
     const { client } = this.o;
     const locale = client.options.locale;
     const ui: ActionUi = {
-      navigate: (path) => {
-        const to = safeRedirectTarget(path);
-        const nav = this.adapter('navigate');
-        if (nav) nav(to);
-        else if (typeof location !== 'undefined' && location) location.assign(to);
-      },
+      navigate: (path) => this.go(safeRedirectTarget(path)),
       toast: (message, tone = 'info') => (this.adapter('toast') ?? domToast)(message, tone),
       confirm: async (message) => {
         const own = this.adapter('confirm');
@@ -255,7 +270,7 @@ export class ActionRunner {
       },
       defaultBehaviour: () => {
         if (ctx.phase === 'success') {
-          if (ctx.name === 'sign-out') client.auth.followRedirect(ctx.result as { redirectTo: string });
+          if (ctx.name === 'sign-out') ui.navigate('/');
           else if (ctx.form && !BUILTIN.has(ctx.name)) {
             if (ctx.form.getAttribute('data-reset-on-success') !== 'false') ui.resetForm();
             ui.toast(locale && /^vi(\b|[-_])/i.test(locale) ? SUCCESS_TEXT['vi-VN'] : SUCCESS_TEXT['en-US'], 'success');

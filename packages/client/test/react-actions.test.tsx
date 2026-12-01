@@ -63,6 +63,65 @@ describe('useAction / useActionRunner', () => {
     expect(f.urls.filter((u) => u.startsWith('POST /api/actions/ping'))).toHaveLength(1);
   });
 
+  it('useAction run() while pending returns the in-flight run (one POST)', async () => {
+    const gate = deferred<Response>();
+    const f = fakeFetch(() => gate.promise);
+    const client = createClient({ fetch: f.fetch });
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <OpenCloudCmsProvider client={client} initialCustomer={alice}>{children}</OpenCloudCmsProvider>
+    );
+    const { result } = renderHook(() => useAction('ping'), { wrapper });
+    let a!: Promise<unknown>;
+    let b!: Promise<unknown>;
+    act(() => {
+      a = result.current.run();
+    });
+    act(() => {
+      b = result.current.run();
+    });
+    gate.resolve(json(200, { ok: true, result: 'same' }));
+    let ra: unknown;
+    let rb: unknown;
+    await act(async () => {
+      [ra, rb] = await Promise.all([a, b]);
+    });
+    expect(ra).toEqual({ ok: true, result: 'same' });
+    expect(rb).toBe(ra);
+    expect(f.urls.filter((u) => u.startsWith('POST /api/actions/ping'))).toHaveLength(1);
+    expect(result.current.pending).toBe(false);
+    // Once settled, a new run posts again.
+    await act(async () => {
+      await result.current.run();
+    });
+    expect(f.urls.filter((u) => u.startsWith('POST /api/actions/ping'))).toHaveLength(2);
+  });
+
+  it('inline actions / ui props keep the same runner across renders, and the latest hooks are used', async () => {
+    const f = fakeFetch(() => json(200, { ok: true, result: 1 }));
+    const client = createClient({ fetch: f.fetch });
+    const seen: string[] = [];
+    let tag = 'first';
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <OpenCloudCmsProvider
+        client={client}
+        initialCustomer={alice}
+        ui={{ toast: () => {} }}
+        actions={[defineActionClient('ping', { onSuccess: () => { seen.push(tag); } })]}
+      >
+        {children}
+      </OpenCloudCmsProvider>
+    );
+    const { result, rerender } = renderHook(() => useActionRunner(), { wrapper });
+    const before = result.current;
+    tag = 'second';
+    rerender();
+    expect(result.current).toBe(before);
+    await act(async () => {
+      await result.current.run(null, { name: 'ping', params: {} });
+    });
+    expect(seen).toEqual(['second']);
+  });
+
   it('useAction exposes the error of a failed run', async () => {
     const f = fakeFetch(() => json(422, { error: { code: 'out_of_stock', message: 'x' } }));
     const client = createClient({ fetch: f.fetch });

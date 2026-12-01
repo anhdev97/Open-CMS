@@ -12,9 +12,9 @@ export type { ActionClientDefinition } from '../core/actions.js';
 
 export interface OpenCloudCmsProviderProps {
   client?: Client;
-  /** Browser halves of page actions (`defineActionClient`). Pass a module-level array (a new array re-creates the runner). */
+  /** Browser halves of page actions (`defineActionClient`). Read on every run: an inline array is fine. */
   actions?: ActionClientDefinition[];
-  /** Toast / confirm / overlay / navigation handlers for the action runner; defaults are minimal (see `UiAdapter`). */
+  /** Toast / confirm / overlay / navigation handlers for the action runner (read on every run); defaults are minimal. */
   ui?: UiAdapter;
   /** Where the action runner sends signed-out customers. Default `/account/login`. */
   signInPath?: string;
@@ -25,7 +25,6 @@ export interface OpenCloudCmsProviderProps {
 
 interface StableCtx {
   client: Client;
-  actions: ActionClientDefinition[];
   signInPath: string;
   runner: ActionRunner;
 }
@@ -79,16 +78,22 @@ export function OpenCloudCmsProvider(props: OpenCloudCmsProviderProps) {
     };
   }, [hasInitial, refresh]);
 
-  const actions = props.actions;
-  const ui = props.ui;
+  // Latest props, read lazily by the runner: inline `actions` / `ui` don't rebuild it or change the context.
+  const actionsRef = useRef<ActionClientDefinition[]>(props.actions ?? []);
+  actionsRef.current = props.actions ?? [];
+  const uiRef = useRef<UiAdapter>(props.ui ?? {});
+  uiRef.current = props.ui ?? {};
   const signInPath = props.signInPath ?? '/account/login';
   const stable = useMemo<StableCtx>(() => {
-    const list = actions ?? [];
     const runner = new ActionRunner({
       client,
-      actions: list,
+      get actions() {
+        return actionsRef.current;
+      },
       signInPath,
-      ui: ui ?? {},
+      get ui() {
+        return uiRef.current;
+      },
       // Same state as useCustomer: waits for the mount-time me() (or starts one); throws when it is unknown.
       async getCustomer() {
         if (!known.current.loaded) await (inflight.current ?? refresh());
@@ -97,8 +102,8 @@ export function OpenCloudCmsProvider(props: OpenCloudCmsProviderProps) {
       },
       onAuthChange: () => refresh(),
     });
-    return { client, actions: list, signInPath, runner };
-  }, [client, actions, signInPath, ui, refresh]);
+    return { client, signInPath, runner };
+  }, [client, signInPath, refresh]);
   const cust = useMemo<CustomerCtx>(() => ({ customer, loading, refresh }), [customer, loading, refresh]);
   return (
     <StableContext.Provider value={stable}>
@@ -162,8 +167,10 @@ export interface UseActionState {
 /** Runs action `name` from your own components: same lifecycle, client hooks and events as page triggers. */
 export function useAction(name: string): UseActionState {
   const runner = useActionRunner();
-  const [state, setState] = useState<{ count: number; error: ApiError | null; result: unknown }>({ count: 0, error: null, result: undefined });
+  const [state, setState] = useState<{ pending: boolean; error: ApiError | null; result: unknown }>({ pending: false, error: null, result: undefined });
   const live = useRef(true);
+  // One run at a time per hook instance: a second run() while pending gets the same promise (one POST).
+  const inflight = useRef<Promise<ActionRunResult> | null>(null);
   useEffect(() => {
     live.current = true;
     return () => {
@@ -171,23 +178,25 @@ export function useAction(name: string): UseActionState {
     };
   }, []);
   const run = useCallback(
-    async (req: Partial<Omit<ActionRequest, 'name'>> = {}) => {
-      setState((s) => ({ ...s, count: s.count + 1 }));
-      let out: ActionRunResult = { ok: false };
-      try {
-        out = await runner.run(null, { id: req.id, name, params: req.params ?? {}, input: req.input, page: req.page });
-      } finally {
-        if (live.current) {
-          setState((s) => ({
-            count: s.count - 1,
-            error: out.ok ? null : out.error ?? null,
-            result: out.ok ? out.result : s.result,
-          }));
+    (req: Partial<Omit<ActionRequest, 'name'>> = {}): Promise<ActionRunResult> => {
+      if (inflight.current) return inflight.current;
+      setState((s) => ({ ...s, pending: true }));
+      const p = (async () => {
+        let out: ActionRunResult = { ok: false };
+        try {
+          out = await runner.run(null, { id: req.id, name, params: req.params ?? {}, input: req.input, page: req.page });
+        } finally {
+          inflight.current = null;
+          if (live.current) {
+            setState((s) => ({ pending: false, error: out.ok ? null : out.error ?? null, result: out.ok ? out.result : s.result }));
+          }
         }
-      }
-      return out;
+        return out;
+      })();
+      inflight.current = p;
+      return p;
     },
     [runner, name],
   );
-  return { run, pending: state.count > 0, error: state.error, result: state.result };
+  return { run, pending: state.pending, error: state.error, result: state.result };
 }
