@@ -1,7 +1,12 @@
 # Page actions: button and form events handled in code — design
 
-Date: 2026-11-30 · Status: draft · Branch: `feat/customer-auth-hooks` (builds on
-`2026-11-30-customer-auth-hooks-design.md`, which it requires for `requireCustomer`, sign-in and sign-out)
+Date: 2026-11-30 (revised 2026-12-01) · Status: draft · Branch: `feat/customer-auth-hooks` (builds on
+`2026-11-30-customer-auth-hooks-design.md` for `requireCustomer`, sign-in and sign-out, and on
+`2026-12-01-storefront-client-sdk-design.md`, whose `@opencloudcms/client` hosts the client half)
+
+**Revision 2026-12-01:** the user wants coders to handle the events; admins only pick an action and fill its params.
+Admin-configured effects and confirm texts are dropped. The client half (`defineActionClient`, `ActionRunner`, `ui`,
+`useAction`) moves into `@opencloudcms/client`.
 
 ## Intent
 
@@ -10,8 +15,8 @@ Pages built in the page builder can only do UI things on click today: a Button /
 controls (Input, Select, Checkbox…) render but nothing submits them (the builder-components spec deferred it). So a
 storefront page cannot sign a customer in or out, place an order, or send a contact form.
 
-The user wants **developers to define actions in code** and **admins to attach them to buttons and forms in the
-builder**. A click or a form submit then runs the action through a **lifecycle with hooks**: checks before it runs,
+The user wants **developers to define actions and handle their events in code**; **admins attach an action to a
+button or form in the builder and fill its params**, nothing more. A click or a form submit then runs the action through a **lifecycle with hooks**: checks before it runs,
 the server work, and what happens on success or error. Sign-in, sign-out and form submission are handled the same
 way. Pages also get a lifecycle step before render (require a signed-in customer, or code that redirects / 404s).
 
@@ -20,7 +25,7 @@ browser. Each action is two halves, because one file cannot hold server code and
 server half into the page).
 
 Test target in `examples/my-store`: on a product detail page a "Mua ngay" button runs `place-order` with the product
-bound from the entry; signed out, it sends the shopper to `/account/login?returnTo=<this page>`; signed in, it asks
+bound from the entry; signed out, it sends the shopper to `/account/login?returnTo=<this page>`; signed in, its client hook asks
 for confirmation, creates the order and navigates to `/account/orders/<code>`. A contact form (Form element with
 name/email/message) runs `contact-submit`, shows field errors from the server next to the fields, resets and toasts
 on success. Header buttons "Đăng nhập" / "Đăng xuất" use the built-in actions. `/account` is set to "Requires sign-in".
@@ -63,52 +68,50 @@ The mobile app can call the same actions with a bearer token.
    Publishing a page that uses an unknown action → `422 unknown_action` (unless `force`, as for unknown blocks).
 5. **`ButtonAction` gains `run`:**
    ```ts
-   | { type: 'run'; name: string; params?: Record<string, ParamValue>;
-       onSuccess?: Effect[]; onError?: Effect[]; confirm?: LocalizedText }
-   type Effect =
-     | { type: 'navigate'; to: string }            // may use {result.<key>} and {returnTo}
-     | { type: 'toast'; message: LocalizedText; tone?: 'success' | 'error' }
-     | { type: 'overlay'; op: 'open' | 'close'; target?: string }
-     | { type: 'resetForm' } | { type: 'refresh' }
+   | { type: 'run'; name: string; params?: Record<string, ParamValue> }
    ```
-   Admin-configured effects work with no client code. Allowed on everything that takes `action` today (Button,
+   No admin-configured effects or confirm texts: what happens on success/error is code (goal 7) or the default
+   behaviour (goal 8). Allowed on everything that takes `action` today (Button,
    Image, Box, Card, `b.action()` fields) and on the new `Form` element.
 6. **`Form` element** (block builder): a container whose descendants' form controls are collected by `name`. Props:
    `action` (`run` only, required), `resetOnSuccess` (default true). Button gets `submit: boolean` (only valid inside
    a Form; a submit Button has no `href`/`action`). A Form may not contain a Form. Input values are typed: `number`
    inputs → number, Checkbox → boolean (or its `value`), Switch → boolean, multiple same-name controls → array, empty
    → omitted. Native constraints (`required`, `type=email`, `minLength`) run first.
-7. **Client half: `defineActionClient`** (optional), files `src/actions/<name>.client.ts`, collected in a
-   `'use client'` module and mounted once: `<ActionsProvider actions={clientActions}>` in the site layout.
+7. **Client half: `defineActionClient`** (optional, from `@opencloudcms/client`), files
+   `src/actions/<name>.client.ts`, collected in a `'use client'` module and mounted once:
+   `<OpenCloudCmsProvider actions={clientActions}>` in the site layout. Coders can also trigger actions from their
+   own components with `useAction(name)` (same lifecycle and hooks).
    ```ts
    export default defineActionClient('place-order', {
      beforeRun: async (req, ui) => (await ui.confirm('Xác nhận đặt hàng?')) ? req : false, // false cancels
-     onSuccess: (res, ui) => ui.navigate(`/account/orders/${res.code}`),                 // replaces admin effects
-     onError: (err, ui) => (err.code === 'out_of_stock' ? ui.toast('Hết hàng') : ui.defaultEffects()),
+     onSuccess: (res, ui) => ui.navigate(`/account/orders/${res.code}`),                 // replaces the default
+     onError: (err, ui) => (err.code === 'out_of_stock' ? ui.toast('Hết hàng') : ui.defaultBehaviour()),
    });
    ```
    `ui`: `navigate`, `toast`, `confirm`, `openOverlay`, `closeOverlay`, `resetForm`, `refresh`, `setFieldErrors`,
-   `defaultEffects()` (runs the admin-configured effects).
+   `defaultBehaviour()` (runs the default of goal 8 step 8). `ActionRunner` and `ui` live in `@opencloudcms/client`;
+   `core/blocks` renders triggers and delegates to it (overlay ops go through the existing overlay store).
 8. **Lifecycle, in order** (one `ActionRunner` for buttons and forms):
    1. *trigger* — click, or form submit (native validation passed);
    2. *collect* — `req = { name, params, input, page }`;
    3. *auth gate* — for an action with `requireCustomer` (from the manifest): the runner asks
       `GET /api/customer/auth/me` once per page view (lazily, on the first such trigger; cached, refreshed after
-      sign-in/out actions). No session → navigate to the sign-in page with `returnTo` (or open the overlay `sign-in`
-      when the page has one). A `401` from the server at step 7 does the same (session expired meanwhile). The
-      sign-in path comes from `<ActionsProvider signInPath>` (default `/account/login`, the storefront `loginPath`);
-   4. *confirm* — admin `confirm` text, if set;
-   5. *beforeRun* (client hook) — may change `req` or cancel;
-   6. *pending* — trigger disabled, `aria-busy`, double click/submit ignored; `POST /api/actions/:name`;
-   7. server: guard → rate limit → validate params + input → `run`;
-   8. *onSuccess* (client hook, else admin `onSuccess` effects, else a generic success toast for forms) /
-      *onError* (client hook, else admin `onError` effects, else field errors + an error toast);
-   9. *settled* — trigger enabled again.
+      sign-in/out actions; this is the SDK's `useCustomer` state). No session → navigate to the sign-in page with
+      `returnTo` (or open the overlay `sign-in` when the page has one). A `401` from the server at step 6 does the
+      same (session expired meanwhile). The sign-in path comes from `<OpenCloudCmsProvider signInPath>` (default `/account/login`, the storefront `loginPath`);
+   4. *beforeRun* (client hook) — may change `req` or cancel;
+   5. *pending* — trigger disabled, `aria-busy`, double click/submit ignored; `POST /api/actions/:name`;
+   6. server: guard → rate limit → validate params + input → `run`;
+   7. *onSuccess* (client hook, else the default: forms reset when `resetOnSuccess` and show a generic success
+      toast; buttons do nothing) / *onError* (client hook, else the default: field errors next to fields + an error
+      toast with `errorMessage(err)`);
+   8. *settled* — trigger enabled again.
    Each phase also dispatches a DOM event `opencloudcms:action` (`detail: { name, phase, ok?, code? }`) on the
    trigger (bubbling), for analytics without touching action code.
 9. **Built-in actions**, same mechanism, always present: `sign-in` (client-only: navigate to the sign-in page with
-   `returnTo`), `sign-out` (server: ends the customer session as `POST /api/customer/auth/logout`, then effects; default
-   navigate `/`), `navigate-back`. Projects may not redefine built-in names.
+   `returnTo`), `sign-out` (server: ends the customer session as `POST /api/customer/auth/logout`, then navigates to `/`
+   unless a client hook says otherwise), `navigate-back`. Projects may not redefine built-in names.
 10. **Page lifecycle.**
     - Page setting **Access**: `public` (default) or `customer` ("Requires sign-in"), stored in a new shared (not
       localizable) page field `access`. Allowed on standard pages and detail templates; a base page with `customer`
@@ -128,7 +131,7 @@ The mobile app can call the same actions with a bearer token.
     "Actions are disabled in preview". The builder shows the action's param fields from the manifest and validates
     them (required params, `entryRef` type).
 12. **my-store example.** `place-order` (server + client halves), `contact-submit` (server only, stores a private
-    `contact-message` entry, admin effects only), header sign-in / sign-out buttons, `/account` (a CMS page) with Access
+    `contact-message` entry, default behaviour only), header sign-in / sign-out buttons, `/account` (a CMS page) with Access
     `customer`, and a `pageHooks` example: the product detail template answers 404 for a product whose `active` is
     false. Order pages (`/account/orders/[code]`) are hand-written Next routes in the example (orders are private and
     per customer, so no CMS page serves them); they read the order through a `GET /api/store/orders/:code` route.
@@ -139,7 +142,8 @@ The mobile app can call the same actions with a bearer token.
   without it, with a `<noscript>` hint).
 - A generic "store form submissions" feature or a form-submissions admin page (an action does that in code).
 - File upload inputs in forms.
-- Visual flow editors / chaining several actions in the builder (one action per trigger; code can do more).
+- Admin-configured success/error effects and confirm texts; visual flow editors / chaining actions in the builder
+  (one action per trigger; code does the rest).
 - Page lifecycle hooks on the client (mount/unmount) and per-block lifecycle hooks.
 - Next.js Server Actions.
 
@@ -157,7 +161,7 @@ The mobile app can call the same actions with a bearer token.
 
 ## Constraints
 
-- **Build order** *(my call)*: the customer-auth design is implemented first (guard, `@CurrentCustomer`, CORS
+- **Build order** *(my call)*: the customer-auth design, then the storefront SDK, are implemented first (guard, `@CurrentCustomer`, CORS
   scopes, `PrivateEntriesService` actor); this design is planned on its interfaces as written there.
 
 - `ButtonAction` lives in `@opencloudcms/schema` (shared by admin, blocks and server); `validateButtonAction` extends
@@ -171,7 +175,7 @@ The mobile app can call the same actions with a bearer token.
 
 | | Approach | Trade-off |
 |---|---|---|
-| **A (chosen)** | Action registry on Nest (`POST /api/actions/:name`), client lifecycle hooks in the browser, admin effects for no-code cases. | Two halves per action; one endpoint serves site, other domains and mobile, and reuses guards, CORS and entry hooks. |
+| **A (chosen)** | Action registry on Nest (`POST /api/actions/:name`), client lifecycle hooks in the browser (via `@opencloudcms/client`). | Two halves per action; one endpoint serves site, other domains and mobile, and reuses guards, CORS and entry hooks. |
 | B | Next.js Server Actions. | Least boilerplate and end-to-end types; tied to Next, unreachable from mobile, bypasses the Nest guards and hooks. |
 | C | Client-only handlers calling any API. | Most flexible; every action re-implements fetch/errors, and business logic drifts into the browser. |
 
@@ -182,5 +186,5 @@ The mobile app can call the same actions with a bearer token.
 - Exact `p.*` descriptor format in the manifest and the builder field components for each param kind.
 - How `entryRef` binds to the current entry in detail templates / collection items (reuse the binding of
   `entryUrl`).
-- Message texts (add to `SITE_MESSAGES` for en-US / vi-VN).
+- Message texts (the SDK's `errorMessage` plus `SITE_MESSAGES` for en-US / vi-VN).
 - README sections (actions, Form element, page Access and `pageHooks`), CHANGELOG.
