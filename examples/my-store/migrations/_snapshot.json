@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "lastMigration": "20261127090000_create_content_type_question",
+  "lastMigration": "20261201000605_add_order_customer_id",
   "contentTypes": [
     {
       "id": "ct_brand0001",
@@ -112,6 +112,17 @@
               "application/pdf"
             ]
           }
+        },
+        {
+          "id": "fld_order_customer",
+          "name": "customerId",
+          "kind": "text",
+          "required": false,
+          "localizable": false,
+          "indexed": true,
+          "unique": false,
+          "options": {},
+          "readOnly": true
         }
       ],
       "group": "shop",

@@ -20,5 +20,8 @@ export default defineContentType({
     total: f.money({ id: 'fld_order_total', readOnly: true }),
     // Asset fields of a private type store private files (no /media URL, permission-checked download).
     invoice: f.asset({ id: 'fld_order_invoice', accept: ['application/pdf'] }),
+    // The storefront customer who placed the order (src/store/orders.controller.ts sets it from the signed-in
+    // customer, never from the request). Indexed: GET /api/store/orders filters on it.
+    customerId: f.text({ id: 'fld_order_customer', readOnly: true, indexed: true }),
   },
 });

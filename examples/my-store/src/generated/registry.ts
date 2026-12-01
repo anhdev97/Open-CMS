@@ -116,6 +116,17 @@ export const orderDefinition: ContentTypeDefinition = {
           "application/pdf"
         ]
       }
+    },
+    {
+      "id": "fld_order_customer",
+      "name": "customerId",
+      "kind": "text",
+      "required": false,
+      "localizable": false,
+      "indexed": true,
+      "unique": false,
+      "options": {},
+      "readOnly": true
     }
   ],
   "group": "shop",

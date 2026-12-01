@@ -43,6 +43,8 @@ export interface Order extends EntryMeta {
   total: Money | null;
   /** asset */
   invoice: string | null;
+  /** text, indexed */
+  customerId: string | null;
 }
 
 export interface OrderInput {
@@ -51,6 +53,7 @@ export interface OrderInput {
   items?: unknown | null;
   total?: Money | null;
   invoice?: string | null;
+  customerId?: string | null;
 }
 
 /** Product (product) */

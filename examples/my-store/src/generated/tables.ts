@@ -36,6 +36,7 @@ export interface OrderTable {
   total_amount: string | null;
   total_currency: string | null;
   invoice_id: string | null;
+  customer_id: string | null;
 }
 
 export interface OrderL10nTable {
