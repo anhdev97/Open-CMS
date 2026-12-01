@@ -7,4 +7,4 @@ export type {
   ApiIssue, Client, ClientOptions, ErrorMessages, HttpMethod, MessageLocale, RequestOptions, ResolvedClientOptions,
 } from './core/types.js';
 export type { ContentApi, TypedContent, TypedListOptions } from './core/typed.js';
-export type { AssetsClient, ContentClient, FilterValue, ListOptions, ListResult, ReadOptions } from './core/types.js';
+export type { AssetRef, AssetsClient, ContentClient, FilterValue, ListOptions, ListResult, ReadOptions } from './core/types.js';

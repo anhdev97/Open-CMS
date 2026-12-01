@@ -68,12 +68,24 @@ describe('client.content', () => {
   });
 });
 
-describe('client.assets.url', () => {
-  it('builds the public asset URL with width and format', () => {
-    const client = createClient({ baseUrl: 'https://cms.example.com/' });
-    expect(client.assets.url('a b')).toBe('https://cms.example.com/api/content/assets/a%20b/file');
-    expect(client.assets.url('x', { width: 320, format: 'webp' })).toBe('https://cms.example.com/api/content/assets/x/file?width=320&format=webp');
-    expect(createClient().assets.url('x')).toBe('/api/content/assets/x/file');
+describe('client.assets.byIds', () => {
+  it('calls GET /api/content/assets?ids= in chunks of 100 and keeps only items with string id and url', async () => {
+    const ids = Array.from({ length: 150 }, (_, i) => `a${i}`);
+    const m = mock((u) => {
+      const asked = new URL(u, 'http://x').searchParams.get('ids')!.split(',');
+      const data = asked.map((id) => ({ id, url: `/f/${id}`, alt: 'A', width: 10, height: 20, mimeType: 'image/png' }));
+      if (asked[0] === 'a0') data.push({ id: 'bad' } as never, { url: '/nope' } as never);
+      return json(200, { data });
+    });
+    const client = createClient({ fetch: m.fetch });
+    const out = await client.assets.byIds(ids);
+    expect(m.urls).toHaveLength(2);
+    expect(m.urls[0].startsWith('/api/content/assets?ids=a0,a1,')).toBe(true);
+    expect(new URL(m.urls[1], 'http://x').searchParams.get('ids')!.split(',')).toHaveLength(50);
+    expect(out).toHaveLength(150);
+    expect(out[0]).toEqual({ id: 'a0', url: '/f/a0', alt: 'A', width: 10, height: 20 });
+    expect(await client.assets.byIds([])).toEqual([]);
+    expect(m.urls).toHaveLength(2);
   });
 });
 

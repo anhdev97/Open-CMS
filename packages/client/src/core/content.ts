@@ -1,4 +1,4 @@
-import type { AssetsClient, Client, ContentClient, FilterValue, ListOptions, ListResult, ReadOptions } from './types.js';
+import type { AssetRef, AssetsClient, Client, ContentClient, FilterValue, ListOptions, ListResult, ReadOptions } from './types.js';
 import { isApiError } from './errors.js';
 
 const MAX_IDS = 100;
@@ -53,19 +53,26 @@ export function createContent(client: Pick<Client, 'request'>): ContentClient {
   return { list, get, bySlug, byIds };
 }
 
-/**
- * Public asset URL: `<baseUrl>/api/content/assets/<id>/file[?width=&format=]`. The delivery API's own
- * `GET /api/content/assets?ids=` returns absolute/relative `url`s resolved against the same base; this is the
- * id-addressed form.
- */
-export function createAssets(baseUrl: string): AssetsClient {
+/** Public delivery assets: `GET /api/content/assets?ids=a,b` in chunks of 100 (same parsing as core/blocks `fetchers.ts`). */
+export function createAssets(client: Pick<Client, 'request'>): AssetsClient {
   return {
-    url(id, o) {
-      const qs = new URLSearchParams();
-      if (o?.width !== undefined) qs.set('width', String(o.width));
-      if (o?.format !== undefined) qs.set('format', o.format);
-      const s = qs.toString();
-      return `${baseUrl}/api/content/assets/${encodeURIComponent(id)}/file${s ? `?${s}` : ''}`;
+    async byIds(ids) {
+      const unique = [...new Set(ids)];
+      const out: AssetRef[] = [];
+      for (let i = 0; i < unique.length; i += MAX_IDS) {
+        const r = await client.request<{ data?: Record<string, unknown>[] }>('GET', '/api/content/assets', { query: { ids: unique.slice(i, i + MAX_IDS) } });
+        for (const a of Array.isArray(r?.data) ? r.data : []) {
+          if (typeof a.id !== 'string' || typeof a.url !== 'string') continue;
+          out.push({
+            id: a.id,
+            url: a.url,
+            ...(typeof a.alt === 'string' ? { alt: a.alt } : {}),
+            ...(typeof a.width === 'number' ? { width: a.width } : {}),
+            ...(typeof a.height === 'number' ? { height: a.height } : {}),
+          });
+        }
+      }
+      return out;
     },
   };
 }

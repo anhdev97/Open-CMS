@@ -109,7 +109,7 @@ export function createClient(o: ClientOptions = {}): Client {
 
   const client = { options, request } as Client;
   (client as { content: Client['content'] }).content = createContent(client);
-  (client as { assets: Client['assets'] }).assets = createAssets(options.baseUrl);
+  (client as { assets: Client['assets'] }).assets = createAssets(client);
   return client;
 }
 

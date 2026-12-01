@@ -71,8 +71,17 @@ export interface ContentClient {
   byIds<T = Record<string, unknown>>(apiId: string, ids: string[], o?: ReadOptions): Promise<T[]>;
 }
 
+export interface AssetRef {
+  id: string;
+  url: string;
+  alt?: string;
+  width?: number;
+  height?: number;
+}
+
 export interface AssetsClient {
-  url(id: string, o?: { width?: number; format?: 'webp' | 'avif' | 'jpeg' | 'png' }): string;
+  /** Chunks of 100; unknown ids are omitted. */
+  byIds(ids: string[]): Promise<AssetRef[]>;
 }
 
 export interface ApiIssue {
