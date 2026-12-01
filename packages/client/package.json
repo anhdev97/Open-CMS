@@ -1,8 +1,6 @@
 {
   "name": "@opencloudcms/client",
-  "publishConfig": {
-    "access": "public"
-  },
+  "publishConfig": { "access": "public" },
   "version": "0.1.0",
   "description": "Storefront SDK for OpenCloudCMS: typed API client, customer auth, React hooks and page actions",
   "license": "MIT",
@@ -18,9 +16,7 @@
     },
     "./package.json": "./package.json"
   },
-  "files": [
-    "dist"
-  ],
+  "files": ["dist"],
   "scripts": {
     "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json && tsc -p tsconfig.cjs.json && node -e \"const fs=require('fs');fs.writeFileSync('dist/esm/package.json','{\\\"type\\\":\\\"module\\\"}\\n');fs.writeFileSync('dist/cjs/package.json','{\\\"type\\\":\\\"commonjs\\\"}\\n')\"",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.cjs.json --noEmit && tsc -p tsconfig.test.json"
@@ -33,12 +29,8 @@
     "react": "^19.0.0"
   },
   "peerDependenciesMeta": {
-    "next": {
-      "optional": true
-    },
-    "react": {
-      "optional": true
-    }
+    "next": { "optional": true },
+    "react": { "optional": true }
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",

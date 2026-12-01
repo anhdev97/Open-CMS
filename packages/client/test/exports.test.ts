@@ -88,12 +88,24 @@ describe('exports resolve per condition', () => {
     expect(index).toMatch(/from '\.\/react\/provider\.js'/);
   });
 
-  it('browser build has no top-level next/* import', () => {
-    const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith('.js') ? [path.join(d, e.name)] : []));
-    for (const f of walk(path.join(pkgDir, 'dist/esm'))) {
-      const src = fs.readFileSync(f, 'utf8');
-      expect(src, f).not.toMatch(/^\s*import[^(]*from\s+['"]next\//m);
-      expect(src, f).not.toMatch(/^\s*import\s+['"]next\//m);
-    }
+  it('browser entry import graph (static + dynamic + require) has no next/ specifier; server entry keeps the helpers', () => {
+    const specRe = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"]([^'"]+)['"]/g;
+    const seen = new Set<string>();
+    const specs: string[] = [];
+    const visit = (file: string) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      const src = fs.readFileSync(file, 'utf8');
+      for (const m of src.matchAll(specRe)) {
+        specs.push(m[1]);
+        if (m[1].startsWith('.')) visit(path.resolve(path.dirname(file), m[1]));
+      }
+    };
+    visit(path.join(pkgDir, 'dist/esm/index.js'));
+    visit(path.join(pkgDir, 'dist/cjs/index.js'));
+    expect(seen.size).toBeGreaterThan(5);
+    expect(specs.filter((s) => s === 'next' || s.startsWith('next/'))).toEqual([]);
+    const server = fs.readFileSync(path.join(pkgDir, 'dist/esm/server.js'), 'utf8');
+    expect(server).toMatch(/serverClient, publicClient, getCustomer, requireCustomer/);
   });
 });

@@ -1,5 +1,5 @@
 import { createClient } from './client.js';
-import { publicClient } from '../next/server.js';
+import { loopbackUrl } from '../next/loopback.js';
 import type { Client } from './types.js';
 
 let override: (() => Client) | undefined;
@@ -16,10 +16,10 @@ export function setDefaultClientFactory(fn: (() => Client) | undefined): void {
 /**
  * The client used by content entries without a bound client, chosen per call by environment (not by which entry
  * loaded last): no `window` → the process-cached `publicClient()` (loopback, cacheable); otherwise a same-origin
- * cookie client. `next/*` is only imported lazily inside next/server.ts functions, so this stays browser-safe.
+ * cookie client. No `next/*` is imported here; the server client is `publicClient()` minus the Next-only options.
  */
 export function defaultClient(): Client {
   if (override) return (overridden ??= override());
-  if (typeof window === 'undefined') return (server ??= publicClient());
+  if (typeof window === 'undefined') return (server ??= createClient({ baseUrl: loopbackUrl(), auth: 'cookie' }));
   return (browser ??= createClient());
 }

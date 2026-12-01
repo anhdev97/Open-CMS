@@ -21,16 +21,19 @@ export interface OpenCloudCmsProviderProps {
   children?: ReactNode;
 }
 
-interface Ctx {
+interface StableCtx {
   client: Client;
   actions: ActionClientDefinition[];
   signInPath: string;
+}
+interface CustomerCtx {
   customer: Customer | null;
   loading: boolean;
   refresh(): Promise<void>;
 }
 
-const OpenCloudCmsContext = createContext<Ctx | null>(null);
+const StableContext = createContext<StableCtx | null>(null);
+const CustomerContext = createContext<CustomerCtx | null>(null);
 
 export function OpenCloudCmsProvider(props: OpenCloudCmsProviderProps) {
   const { children, initialCustomer } = props;
@@ -41,10 +44,12 @@ export function OpenCloudCmsProvider(props: OpenCloudCmsProviderProps) {
   const [loading, setLoading] = useState(!hasInitial);
   const started = useRef(false);
   const live = useRef(true);
+  const seq = useRef(0);
 
   const refresh = useCallback(async () => {
+    const mine = ++seq.current;
     const next = await client.auth.me();
-    if (live.current) {
+    if (live.current && mine === seq.current) {
       setCustomer(next);
       setLoading(false);
     }
@@ -65,38 +70,51 @@ export function OpenCloudCmsProvider(props: OpenCloudCmsProviderProps) {
 
   const actions = props.actions;
   const signInPath = props.signInPath ?? '/account/login';
-  const value = useMemo<Ctx>(
-    () => ({ client, actions: actions ?? [], signInPath, customer, loading, refresh }),
-    [client, actions, signInPath, customer, loading, refresh],
+  const stable = useMemo<StableCtx>(() => ({ client, actions: actions ?? [], signInPath }), [client, actions, signInPath]);
+  const cust = useMemo<CustomerCtx>(() => ({ customer, loading, refresh }), [customer, loading, refresh]);
+  return (
+    <StableContext.Provider value={stable}>
+      <CustomerContext.Provider value={cust}>{children}</CustomerContext.Provider>
+    </StableContext.Provider>
   );
-  return <OpenCloudCmsContext.Provider value={value}>{children}</OpenCloudCmsContext.Provider>;
 }
 
-function useCtx(): Ctx {
-  const ctx = useContext(OpenCloudCmsContext);
-  if (!ctx) throw new Error('OpenCloudCmsProvider is missing: wrap your app in <OpenCloudCmsProvider>');
+const MISSING = 'OpenCloudCmsProvider is missing: wrap your app in <OpenCloudCmsProvider>';
+
+function useStable(): StableCtx {
+  const ctx = useContext(StableContext);
+  if (!ctx) throw new Error(MISSING);
+  return ctx;
+}
+
+function useCustomerCtx(): CustomerCtx {
+  const ctx = useContext(CustomerContext);
+  if (!ctx) throw new Error(MISSING);
   return ctx;
 }
 
 export function useClient(): Client {
-  return useCtx().client;
+  return useStable().client;
 }
 
 export function useCustomer(): { customer: Customer | null; loading: boolean; refresh(): Promise<void> } {
-  const { customer, loading, refresh } = useCtx();
-  return { customer, loading, refresh };
+  return useCustomerCtx();
 }
 
 export function useSignIn(): (returnTo?: string) => void {
-  const { client } = useCtx();
+  const { client } = useStable();
   return useCallback((returnTo?: string) => client.auth.signIn(returnTo), [client]);
 }
 
 export function useSignOut(): () => Promise<void> {
-  const { client, refresh } = useCtx();
+  const { client } = useStable();
+  const { refresh } = useCustomerCtx();
   return useCallback(async () => {
     const out = await client.auth.signOut({ navigate: false });
-    await refresh();
-    client.auth.followRedirect(out);
+    try {
+      await refresh();
+    } finally {
+      client.auth.followRedirect(out);
+    }
   }, [client, refresh]);
 }
