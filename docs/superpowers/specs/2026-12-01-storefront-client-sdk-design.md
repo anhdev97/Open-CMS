@@ -58,8 +58,8 @@ Test target: my-store's site and account pages, the block runtime and the genera
 3. **Content** — `client.content`: `list(apiId, { filter?, sort?, limit?, offset?, locale?, fallback? })` →
    `{ data, meta }` (query encoded as `filter[field]=v`, `filter[field][in]=a,b` exactly as `parseListQuery`
    accepts), `get(apiId, documentId, { locale? })` → entry or `null` on 404, `bySlug(apiId, slug, opts)` (list with
-   `filter[slug]`, first or `null`), `byIds(apiId, ids)` (chunks of 100). `client.assets.url(id, { width?, format? })`
-   builds the public asset URL (same rules as `core/blocks` today). `core/blocks` fetchers are reimplemented on this
+   `filter[slug]`, first or `null`), `byIds(apiId, ids)` (chunks of 100). `client.assets.byIds(ids)` → `{ id, url, alt?, width?, height? }[]` (public
+   `GET /api/content/assets?ids=`, chunks of 100; the server gives each asset's URL — there is no URL transform route). `core/blocks` fetchers are reimplemented on this
    (their exported names stay for compatibility).
 4. **Customer auth** — `client.auth`: `me()` (→ `Customer | null`, 401 → null; *(review call)* `GET
    /api/customer/auth/me` adds each identifier's `id`, so `Customer` has one shape and `identifiers.remove(id)` works), `methods()`, `signIn(returnTo?)`
