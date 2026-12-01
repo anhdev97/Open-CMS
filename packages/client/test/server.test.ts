@@ -60,19 +60,6 @@ describe('build-specific entries', () => {
     // Both builds export the same loopback helper.
     expect(browser.loopbackUrl).toBe(server.loopbackUrl);
   });
-
-  it('default content client: server build → publicClient (loopback), default build → same-origin cookie client', async () => {
-    // Entries register their factory at load; importing both in one process means the last call wins, so re-apply each.
-    const { configureServerDefault } = await import('../src/next/server');
-    configureServerDefault();
-    const s = defaultClient();
-    expect(s.options.baseUrl).toBe('http://127.0.0.1:4000');
-    expect(s.options.headers?.cookie).toBeUndefined();
-    setDefaultClientFactory(() => browser.createClient());
-    const b = defaultClient();
-    expect(b.options.baseUrl).toBe('');
-    expect(b.options.auth).toBe('cookie');
-  });
 });
 
 describe('loopbackUrl', () => {
@@ -163,5 +150,31 @@ describe('getCustomer / requireCustomer', () => {
     vi.stubGlobal('fetch', mockFetch(() => json(200, customer)).fetch);
     expect(await server.requireCustomer()).toEqual(customer);
     expect(redirect).not.toHaveBeenCalled();
+  });
+});
+
+describe('defaultClient environment selection (call time)', () => {
+  it('no window → process-cached publicClient (loopback), whichever entry loaded last', async () => {
+    const { setDefaultClientFactory: reset } = await import('../src/core/default-client');
+    reset(undefined);
+    expect(typeof window).toBe('undefined');
+    const a = defaultClient();
+    expect(a.options.baseUrl).toBe('http://127.0.0.1:4000');
+    expect(defaultClient()).toBe(a);
+  });
+
+  it('window defined → same-origin client; override still wins', async () => {
+    const { setDefaultClientFactory: reset } = await import('../src/core/default-client');
+    reset(undefined);
+    vi.stubGlobal('window', {});
+    try {
+      expect(defaultClient().options.baseUrl).toBe('');
+      const custom = browser.createClient({ baseUrl: 'http://x' });
+      reset(() => custom);
+      expect(defaultClient()).toBe(custom);
+    } finally {
+      vi.unstubAllGlobals();
+      reset(undefined);
+    }
   });
 });

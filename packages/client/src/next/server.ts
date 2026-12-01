@@ -1,7 +1,6 @@
 // Next.js server helpers (react-server build only). `next/headers` / `next/navigation` are imported lazily inside
 // the functions, never at module load, so this file can be loaded anywhere without Next.
 import { createClient } from '../core/client.js';
-import { setDefaultClientFactory } from '../core/default-client.js';
 import type { Client, ClientOptions } from '../core/types.js';
 import type { Customer } from '../core/auth.js';
 import { safeReturnTo } from '../core/utils.js';
@@ -64,9 +63,4 @@ export async function requireCustomer(o: { returnTo?: string } = {}): Promise<Cu
   }
   const { redirect } = await import('next/navigation');
   return redirect(`/api/customer/auth/login?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}`);
-}
-
-/** Server build: entries without a bound client (`createContentApi()`) use `publicClient()`. */
-export function configureServerDefault(): void {
-  setDefaultClientFactory(() => publicClient());
 }

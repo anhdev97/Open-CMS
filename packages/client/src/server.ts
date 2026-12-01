@@ -1,10 +1,5 @@
 // `react-server` build: no React context or hooks evaluated here. Real Next server helpers; hooks are stubs that
-// throw when called (the 'use client' Provider re-export comes later).
-import { configureServerDefault } from './next/server.js';
-
-// Server build: content entries without a bound client use `publicClient()` (loopback, no cookies, cacheable).
-configureServerDefault();
-
+// throw when called. The Provider is re-exported from its 'use client' file (a client reference in RSC).
 export { createClient } from './core/client.js';
 export { createContentApi } from './core/typed.js';
 export { setDefaultClientFactory } from './core/default-client.js';
@@ -22,3 +17,5 @@ export { loopbackUrl } from './next/loopback.js';
 export { serverClient, publicClient, getCustomer, requireCustomer } from './next/server.js';
 export type { ServerClientOptions } from './next/server.js';
 export { useCustomer, useClient, useSignIn, useSignOut, useAction } from './react/stubs.js';
+export { OpenCloudCmsProvider } from './react/provider.js';
+export type { OpenCloudCmsProviderProps, ActionClientDefinition } from './react/provider.js';
