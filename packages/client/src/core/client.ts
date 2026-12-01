@@ -2,6 +2,7 @@ import { ApiError } from './errors.js';
 import { createAssets, createContent } from './content.js';
 import { createAuth } from './auth.js';
 import { createAccount } from './account.js';
+import { createActions } from './actions.js';
 import type { ApiIssue, Client, ClientOptions, HttpMethod, RequestOptions, ResolvedClientOptions } from './types.js';
 
 function credentialsFor(baseUrl: string): RequestCredentials {
@@ -129,6 +130,7 @@ export function createClient(o: ClientOptions = {}): Client {
   (client as { assets: Client['assets'] }).assets = createAssets(client);
   (client as { auth: Client['auth'] }).auth = createAuth(client);
   (client as { account: Client['account'] }).account = createAccount(client);
+  (client as { actions: Client['actions'] }).actions = createActions(client);
   return client;
 }
 

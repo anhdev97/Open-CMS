@@ -16,5 +16,11 @@ export type { AccountClient } from './core/account.js';
 export { loopbackUrl } from './next/loopback.js';
 export { serverClient, publicClient, getCustomer, requireCustomer } from './next/stubs.js';
 export type { ServerClientOptions } from './next/server.js';
-export { OpenCloudCmsProvider, useClient, useCustomer, useSignIn, useSignOut } from './react/provider.js';
-export type { OpenCloudCmsProviderProps, ActionClientDefinition } from './react/provider.js';
+export { ActionRunner, ACTION_EVENT } from './actions/runner.js';
+export type { ActionEventDetail, ActionPhase, ActionRunInput, ActionRunResult, ActionRunnerOptions, UiAdapter } from './actions/runner.js';
+export { defineActionClient } from './core/actions.js';
+export type {
+  ActionClientHooks, ActionManifest, ActionRequest, ActionUi, ActionsClient, RunActionOptions,
+} from './core/actions.js';
+export { OpenCloudCmsProvider, useClient, useCustomer, useSignIn, useSignOut, useAction, useActionRunner } from './react/provider.js';
+export type { OpenCloudCmsProviderProps, ActionClientDefinition, UseActionState } from './react/provider.js';

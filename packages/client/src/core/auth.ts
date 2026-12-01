@@ -37,7 +37,8 @@ export interface AuthClient {
 
 const enc = encodeURIComponent;
 
-function target(redirectTo: string): string {
+/** A same-site navigation target: a safe local path, or an absolute http(s) URL on this origin; else `/`. */
+export function safeRedirectTarget(redirectTo: string): string {
   if (typeof redirectTo === 'string' && redirectTo.startsWith('/')) return safeReturnTo(redirectTo);
   const here = typeof location !== 'undefined' && location ? location : undefined;
   if (!here || typeof redirectTo !== 'string') return '/';
@@ -93,7 +94,7 @@ export function createAuth(client: Client): AuthClient {
         await post('/api/customer/auth/password-reset/confirm', { identifier, code, newPassword });
       },
     },
-    followRedirect: (r) => navigate(target(r?.redirectTo)),
+    followRedirect: (r) => navigate(safeRedirectTarget(r?.redirectTo)),
   };
   return auth;
 }

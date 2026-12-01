@@ -1,4 +1,5 @@
 import type { AccountClient } from './account.js';
+import type { ActionsClient } from './actions.js';
 import type { AuthClient } from './auth.js';
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
@@ -42,6 +43,7 @@ export interface Client {
   readonly assets: AssetsClient;
   readonly auth: AuthClient;
   readonly account: AccountClient;
+  readonly actions: ActionsClient;
 }
 
 export type FilterValue = string | number | boolean | { in: (string | number)[] };
