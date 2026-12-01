@@ -1,56 +1,76 @@
 'use client';
 // The signed-in customer's page: profile, add an email or phone, a quick order form (until the shop has a cart),
-// their orders, password set/change, sign out. Not signed in → the site's sign-in (/api/customer/auth/login), back here afterwards.
+// their orders, password set/change, sign out. Not signed in → the site's sign-in (/api/customer/auth/login), back here
+// afterwards. The customer comes from useCustomer() (one /api/customer/auth/me per page load, shared with the header).
 import Link from 'next/link';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { errorMessage, formatMoney, getJson, patchJson, postJson, signIn, ui, type Me, type Money, type OrderView } from './client';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { isApiError, useClient, useCustomer, useSignIn, useSignOut, utils, type Customer } from '@opencloudcms/client';
+import { cms } from '@/generated/client';
+import type { Product } from '@/generated/types';
+import { formatMoney, LOCALE, message, ui, type OrderView } from './ui';
+
+/** A failed call: 401 → sign in again and come back to /account; anything else → its message. */
+function useFailure(setError: (m: string) => void) {
+  const signIn = useSignIn();
+  return useCallback(
+    (e: unknown) => {
+      if (isApiError(e) && e.status === 401) signIn('/account');
+      else setError(message(e));
+    },
+    [signIn, setError],
+  );
+}
 
 export default function AccountPage() {
-  const [me, setMe] = useState<Me | null>(null);
+  const client = useClient();
+  const { customer, loading } = useCustomer();
+  const signIn = useSignIn();
+  const signOut = useSignOut();
   const [orders, setOrders] = useState<OrderView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const failed = useFailure(setError);
+  // Signed out after having been signed in (Sign out here or in the header): that sign-out navigates by itself.
+  const seen = useRef(false);
 
-  const loadOrders = useCallback(async () => {
-    const r = await getJson<{ data: OrderView[] }>('/api/store/orders').catch(() => null);
-    if (!r) return setError(errorMessage(''));
-    if (r.status === 401) return signIn('/account');
-    if (r.status !== 200) return setError(errorMessage(r));
-    setOrders(r.body.data);
-  }, []);
+  const loadOrders = useCallback(() => {
+    client
+      .request<{ data: OrderView[] }>('GET', '/api/store/orders')
+      .then((r) => setOrders(r.data))
+      .catch(failed);
+  }, [client, failed]);
 
+  const id = customer?.id;
   useEffect(() => {
-    getJson<Me>('/api/customer/auth/me')
-      .then((r) => {
-        if (r.status === 401) return signIn('/account');
-        if (r.status !== 200) return setError(errorMessage(r));
-        setMe(r.body);
-        return loadOrders();
-      })
-      .catch(() => setError(errorMessage('')));
-  }, [loadOrders]);
+    if (loading) return;
+    if (!id) {
+      if (!seen.current) signIn('/account');
+      return;
+    }
+    seen.current = true;
+    loadOrders();
+  }, [loading, id, signIn, loadOrders]);
 
-  async function signOut() {
-    const r = await postJson<{ redirectTo: string }>('/api/customer/auth/logout');
-    window.location.assign(r.status === 200 ? r.body.redirectTo : '/');
+  function onSignOut() {
+    signOut().catch(() => client.auth.followRedirect({ redirectTo: '/' }));
   }
 
   if (error) return <main className={ui.page}><p className={ui.error}>{error}</p></main>;
-  if (!me) return <main className={ui.page}><p className={ui.muted}>Loading…</p></main>;
+  if (!customer) return <main className={ui.page}><p className={ui.muted}>Loading…</p></main>;
 
   return (
     <main className={`${ui.page} space-y-10`}>
       <header className="flex items-start justify-between gap-4">
         <div>
           <h2>Your account</h2>
-          <p className={`mt-2 ${ui.muted}`}>{me.identifiers.map((i) => i.value).join(' · ')}</p>
+          <p className={`mt-2 ${ui.muted}`}>{customer.identifiers.map((i) => i.value).join(' · ')}</p>
         </div>
-        <button className={`${ui.link} text-sm`} onClick={signOut}>
+        <button className={`${ui.link} text-sm`} onClick={onSignOut}>
           Sign out
         </button>
       </header>
 
-      <Profile me={me} onSaved={setMe} />
-      <AddIdentifier onAdded={setMe} />
+      <Profile customer={customer} />
+      <AddIdentifier />
       <QuickOrder onOrdered={loadOrders} />
 
       <section>
@@ -66,7 +86,7 @@ export default function AccountPage() {
                 <Link className={ui.link} href={`/account/orders/${encodeURIComponent(o.code)}`}>
                   {o.code}
                 </Link>
-                <span className={ui.muted}>{new Date(o.createdAt).toLocaleDateString()}</span>
+                <span className={ui.muted}>{utils.formatDate(o.createdAt, LOCALE)}</span>
                 <span className="text-sm">{o.orderStatus}</span>
                 <span className="font-medium">{formatMoney(o.total)}</span>
               </li>
@@ -80,18 +100,22 @@ export default function AccountPage() {
   );
 }
 
-function Profile({ me, onSaved }: { me: Me; onSaved: (me: Me) => void }) {
-  const [name, setName] = useState(me.name ?? '');
+function Profile({ customer }: { customer: Customer }) {
+  const client = useClient();
+  const { refresh } = useCustomer();
+  const [name, setName] = useState(customer.name ?? '');
   const [state, setState] = useState<{ busy?: boolean; error?: string; saved?: boolean }>({});
 
   async function save(e: FormEvent) {
     e.preventDefault();
     setState({ busy: true });
-    const r = await patchJson<Me>('/api/customer/account', { name: name.trim() || null }).catch(() => null);
-    if (!r) return setState({ error: errorMessage('') });
-    if (r.status !== 200) return setState({ error: errorMessage(r) });
-    onSaved({ ...me, name: r.body.name });
-    setState({ saved: true });
+    try {
+      await client.account.update({ name: name.trim() || null });
+      setState({ saved: true });
+      await refresh().catch(() => undefined);
+    } catch (err) {
+      setState({ error: message(err) });
+    }
   }
 
   return (
@@ -109,26 +133,22 @@ function Profile({ me, onSaved }: { me: Me; onSaved: (me: Me) => void }) {
   );
 }
 
-interface ProductRow {
-  documentId: string;
-  name: string | null;
-  price: Money | null;
-  active: boolean | null;
-}
-
 /**
- * Picks products from the public content API and orders them. Only ids and quantities are sent: the server reads
- * the prices of the published products itself.
+ * Picks products from the public content API (the typed `cms` client of src/generated) and orders them. Only ids
+ * and quantities are sent: the server reads the prices of the published products itself.
  */
 function QuickOrder({ onOrdered }: { onOrdered: () => void }) {
-  const [products, setProducts] = useState<ProductRow[]>([]);
+  const client = useClient();
+  const signIn = useSignIn();
+  const [products, setProducts] = useState<Product[]>([]);
   const [qty, setQty] = useState<Record<string, number>>({});
   const [state, setState] = useState<{ busy?: boolean; error?: string; placed?: string }>({});
 
   useEffect(() => {
-    getJson<{ data: ProductRow[] }>('/api/content/product?limit=50').then((r) => {
-      if (r.status === 200) setProducts(r.body.data.filter((p) => p.price && p.active !== false));
-    }).catch(() => setProducts([]));
+    cms.product
+      .list({ limit: 50 })
+      .then((r) => setProducts(r.data.filter((p) => p.price && p.active !== false)))
+      .catch(() => setProducts([]));
   }, []);
 
   const items = Object.entries(qty)
@@ -138,13 +158,15 @@ function QuickOrder({ onOrdered }: { onOrdered: () => void }) {
   async function order(e: FormEvent) {
     e.preventDefault();
     setState({ busy: true });
-    const r = await postJson<OrderView>('/api/store/orders', { items }).catch(() => null);
-    if (!r) return setState({ error: errorMessage('') });
-    if (r.status === 401) return signIn('/account');
-    if (r.status !== 201) return setState({ error: errorMessage(r) });
-    setQty({});
-    setState({ placed: r.body.code });
-    onOrdered();
+    try {
+      const placed = await client.request<OrderView>('POST', '/api/store/orders', { body: { items } });
+      setQty({});
+      setState({ placed: placed.code });
+      onOrdered();
+    } catch (err) {
+      if (isApiError(err) && err.status === 401) return signIn('/account');
+      setState({ error: message(err) });
+    }
   }
 
   if (!products.length) return null;
@@ -180,10 +202,13 @@ function QuickOrder({ onOrdered }: { onOrdered: () => void }) {
 }
 
 /**
- * Adds an email or phone number: `POST /api/customer/account/identifiers` sends a code to it, then
- * `POST …/identifiers/verify` adds it, verified. Afterwards the customer can also sign in with it (and a password).
+ * Adds an email or phone number: client.account.identifiers.add sends a code to it, then identifiers.verify adds it,
+ * verified. Afterwards the customer can also sign in with it (and a password).
  */
-function AddIdentifier({ onAdded }: { onAdded: (me: Me) => void }) {
+function AddIdentifier() {
+  const client = useClient();
+  const signIn = useSignIn();
+  const { refresh } = useCustomer();
   const [identifier, setIdentifier] = useState('');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
@@ -193,13 +218,12 @@ function AddIdentifier({ onAdded }: { onAdded: (me: Me) => void }) {
     e.preventDefault();
     setState({ busy: true });
     try {
-      const r = await postJson('/api/customer/account/identifiers', { identifier });
-      if (r.status === 401) return signIn('/account');
-      if (r.status !== 202) return setState({ error: errorMessage(r) });
+      await client.account.identifiers.add(identifier);
       setSent(true);
       setState({});
-    } catch {
-      setState({ error: errorMessage('') });
+    } catch (err) {
+      if (isApiError(err) && err.status === 401) return signIn('/account');
+      setState({ error: message(err) });
     }
   }
 
@@ -207,16 +231,16 @@ function AddIdentifier({ onAdded }: { onAdded: (me: Me) => void }) {
     e.preventDefault();
     setState({ busy: true });
     try {
-      const r = await postJson<any>('/api/customer/account/identifiers/verify', { identifier, code });
-      if (r.status === 401 && r.body?.error?.code === 'unauthenticated') return signIn('/account');
-      if (r.status !== 200) return setState({ error: errorMessage(r) });
-      onAdded(r.body);
+      await client.account.identifiers.verify(identifier, code);
       setIdentifier('');
       setCode('');
       setSent(false);
       setState({ added: true });
-    } catch {
-      setState({ error: errorMessage('') });
+      await refresh().catch(() => undefined);
+    } catch (err) {
+      // A wrong code answers invalid_code; only a lost session sends the customer to sign in again.
+      if (isApiError(err) && err.status === 401 && err.code === 'unauthenticated') return signIn('/account');
+      setState({ error: message(err) });
     }
   }
 
@@ -258,6 +282,7 @@ function AddIdentifier({ onAdded }: { onAdded: (me: Me) => void }) {
 
 /** Set a password (none yet: leave "current" empty) or change it (current password required). */
 function PasswordForm() {
+  const client = useClient();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [state, setState] = useState<{ busy?: boolean; error?: string; saved?: boolean }>({});
@@ -265,12 +290,14 @@ function PasswordForm() {
   async function save(e: FormEvent) {
     e.preventDefault();
     setState({ busy: true });
-    const r = await postJson('/api/customer/account/password', { ...(current ? { currentPassword: current } : {}), newPassword: next }).catch(() => null);
-    if (!r) return setState({ error: errorMessage('') });
-    if (r.status !== 204) return setState({ error: errorMessage(r) });
-    setCurrent('');
-    setNext('');
-    setState({ saved: true });
+    try {
+      await (current ? client.account.password.change(current, next) : client.account.password.set(next));
+      setCurrent('');
+      setNext('');
+      setState({ saved: true });
+    } catch (err) {
+      setState({ error: message(err) });
+    }
   }
 
   return (

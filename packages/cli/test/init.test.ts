@@ -60,6 +60,7 @@ describe('runInit', () => {
       'app/(site)/layout.tsx',
       'app/(site)/messages.ts',
       'app/globals.css',
+      'app/providers.tsx',
       '.env',
       '.env.example',
       '.gitignore',
@@ -218,7 +219,7 @@ describe('runInit', () => {
     expect(Object.keys(defaultTheme().palettes)).toHaveLength(1);
     const layout = read(dir, 'app/(site)/layout.tsx');
     expect(layout).toContain("import { ThemeStyle } from '@opencloudcms/core/blocks';");
-    expect(layout).toContain("import theme from '../../src/theme';");
+    expect(layout).toContain("import theme from '@/theme';");
     expect(layout).toMatch(/<head>\s*<ThemeStyle theme=\{theme\} \/>\s*<\/head>/);
     expect(layout).toContain('bg-(--ocms-color-surface) text-(--ocms-color-ink)');
     expect(read(dir, 'README.md')).toContain('src/theme.ts');
@@ -252,7 +253,7 @@ describe('runInit', () => {
 
     const page = read(dir, 'app/(site)/[[...path]]/page.tsx');
     expect(page).toContain("import { createCmsPage } from '@opencloudcms/core/blocks/next';");
-    expect(page).toContain("import blocks from '../../../src/blocks';");
+    expect(page).toContain("import blocks from '@/blocks';");
     expect(page).toContain("const cms = createCmsPage({ blocks, siteName: 'my-shop' });");
     expect(page).toContain("export const dynamic = 'force-dynamic';");
     expect(page).toContain('export default cms.Page;');
@@ -270,7 +271,7 @@ describe('runInit', () => {
     const wrapper = read(dir, 'app/(admin)/admin/AdminWithBlocks.tsx');
     expect(wrapper.split('\n')[0]).toBe("'use client';");
     expect(wrapper).toContain("import AdminApp from '@opencloudcms/core/admin';");
-    expect(wrapper).toContain("import blocks from '../../../src/blocks';");
+    expect(wrapper).toContain("import blocks from '@/blocks';");
     expect(wrapper).toContain('return <AdminApp blocks={blocks} />;');
     const adminPage = read(dir, 'app/(admin)/admin/[[...slug]]/page.tsx');
     expect(adminPage).toContain("export { default } from '../AdminWithBlocks';");
@@ -310,6 +311,30 @@ describe('runInit', () => {
       const out = ts.transpileModule(read(dir, f), { fileName: f, reportDiagnostics: true, compilerOptions: { jsx: ts.JsxEmit.ReactJSX } });
       expect(out.diagnostics ?? [], f).toEqual([]);
     }
+  });
+
+  it('wires the storefront SDK: @/ alias, providers, server tsconfig excludes the browser action files', async () => {
+    const dir = path.join(tmp, 'My Shop');
+    await runInit(dir, base);
+    const next = JSON.parse(read(dir, 'tsconfig.json'));
+    expect(next.compilerOptions.paths).toEqual({ '@/*': ['./src/*'] });
+    const providers = read(dir, 'app/providers.tsx');
+    expect(providers.split('\n')[0]).toBe("'use client';");
+    expect(providers).toContain("import { OpenCloudCmsProvider } from '@opencloudcms/client';");
+    expect(providers).toContain('<OpenCloudCmsProvider signInPath="/account/login">');
+    const layout = read(dir, 'app/(site)/layout.tsx');
+    expect(layout).toContain("import Providers from '../providers';");
+    expect(layout).toMatch(/<body[^>]*>\s*<Providers>\{children\}<\/Providers>\s*<\/body>/);
+    expect(layout).toContain("import locales from '@/locales';");
+    const server = JSON.parse(read(dir, 'tsconfig.server.json'));
+    expect(server.exclude).toEqual(['src/actions/*.client.ts', 'src/actions/client.ts']);
+    // No Next-compiled file reaches into src/ with a relative path.
+    for (const f of fs.readdirSync(path.join(dir, 'app'), { recursive: true }) as string[]) {
+      if (!/\.tsx?$/.test(f)) continue;
+      expect(read(dir, path.join('app', f)), f).not.toMatch(/from '(\.\.\/)+src\//);
+    }
+    const out = ts.transpileModule(providers, { fileName: 'providers.tsx', reportDiagnostics: true, compilerOptions: { jsx: ts.JsxEmit.ReactJSX } });
+    expect(out.diagnostics ?? []).toEqual([]);
   });
 
   it('links internal packages and core-owned dependencies with --link', async () => {

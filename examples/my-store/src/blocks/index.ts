@@ -10,6 +10,9 @@
 // src/blocks/<name>/<name>.block.ts and are listed in ./composed.ts, which the builder rewrites.
 import { coreBlocks, defineBlocks } from '@opencloudcms/core/blocks';
 import { composedBlocks } from './composed';
+import HeaderAccount from './header-account/header-account.block';
 import ProductGrid from './product-grid/product-grid.block';
 
-export default defineBlocks([...coreBlocks, ...composedBlocks, ProductGrid]);
+// HeaderAccount (code block): the sign-in / account entry placed in StoreHeader's slot. Its render delegates to a
+// 'use client' component (./header-account/account-menu.tsx) that uses the @opencloudcms/client hooks.
+export default defineBlocks([...coreBlocks, ...composedBlocks, ProductGrid, HeaderAccount]);

@@ -8,7 +8,8 @@
 // popup) and hides the footer.
 // Builder components (spec 2026-11-26): the header has a two-level "Shop" menu (Dropdown) whose links go to the
 // category pages `/shop/ao`, `/shop/quan`, `/shop/phu-kien`; the home page adds a banner carousel (HomeBanner) and an
-// FAQ (Faq). Placeholder copy only.
+// FAQ (Faq). Placeholder copy only. StoreHeader's slot holds HeaderAccount (src/blocks/header-account): "Sign in" /
+// the customer's name and "Sign out" ("Đăng nhập" / "Đăng xuất" in vi-VN) at the right of the header on every page.
 // Collection lists and detail pages (spec 2026-11-27): `product` has a detail page `/products/{slug}`, so the seed
 // creates one template page, "Product detail" (ProductTabs without a picked entry: it shows the product of the URL,
 // then ProductStrip, whose cards link there), instead of a page per product: products added later get a page too.
@@ -142,7 +143,11 @@ async function main() {
 
     // The base page "Store": the frame every page below sits in (none sets `layout.baseId`, so the default base).
     const pagesService = app.get(PagesService);
-    type Nav = { nav: [string, string, string]; shop: [string, string, string]; contact: string; menu: string };
+    type Nav = {
+      nav: [string, string, string]; shop: [string, string, string]; contact: string; menu: string;
+      /** Labels of the HeaderAccount block in StoreHeader's slot (sign in / sign out). */
+      account: { signInLabel: string; signOutLabel: string };
+    };
     /** Labels of the two-level menu, the same in the header and in the drawer (links: the block defaults). */
     const navLabels = (h: Nav) => ({
       nav1Label: h.nav[0], nav2Label: h.nav[1], nav3Label: h.nav[2], shop1Label: h.shop[0], shop2Label: h.shop[1], shop3Label: h.shop[2],
@@ -151,7 +156,8 @@ async function main() {
       content(
         item('StoreFrame', {
           region__header: [
-            item('StoreHeader', { ...navLabels(header), contactLabel: header.contact, menuLabel: header.menu }),
+            // The header's account entry (sign in / the customer's name + sign out): HeaderAccount in its slot.
+            item('StoreHeader', { ...navLabels(header), contactLabel: header.contact, menuLabel: header.menu, slot: [item('HeaderAccount', header.account)] }),
             // Overlays take no space: the ☰ button toggles the drawer, the Contact buttons open the popup.
             item('MobileMenu', { name: 'menu-mobile', title: menu, ...navLabels(header) }),
             item('ContactModal', { name: 'lien-he', ...modal }),
@@ -179,12 +185,20 @@ async function main() {
     const base = {
       kind: 'base',
       title: 'Store',
-      content: frame({ nav: ['Home', 'Shop', 'About'], shop: ['Tops', 'Trousers', 'Accessories'], contact: 'Contact', menu: '☰ Menu' }, {}, 'Menu', {}),
+      content: frame(
+        { nav: ['Home', 'Shop', 'About'], shop: ['Tops', 'Trousers', 'Accessories'], contact: 'Contact', menu: '☰ Menu', account: { signInLabel: 'Sign in', signOutLabel: 'Sign out' } },
+        {},
+        'Menu',
+        {},
+      ),
       translations: {
         'vi-VN': {
           title: 'Cửa hàng',
           content: frame(
-            { nav: ['Trang chủ', 'Cửa hàng', 'Giới thiệu'], shop: ['Áo', 'Quần', 'Phụ kiện'], contact: 'Liên hệ', menu: '☰ Danh mục' },
+            {
+              nav: ['Trang chủ', 'Cửa hàng', 'Giới thiệu'], shop: ['Áo', 'Quần', 'Phụ kiện'], contact: 'Liên hệ', menu: '☰ Danh mục',
+              account: { signInLabel: 'Đăng nhập', signOutLabel: 'Đăng xuất' },
+            },
             viModal,
             'Danh mục',
             {

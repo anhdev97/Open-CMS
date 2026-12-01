@@ -1,5 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "outDir": "dist", "rootDir": ".", "declaration": false, "jsx": "react-jsx" },
-  "include": ["src", "scripts", "opencloudcms.config.ts"]
+  "include": ["src", "scripts", "opencloudcms.config.ts"],
+  "exclude": ["src/actions/*.client.ts", "src/actions/client.ts"]
 }

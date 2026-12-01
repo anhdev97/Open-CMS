@@ -44,6 +44,8 @@ export const tsconfigServerJson = (): string =>
         rootDir: '.',
       },
       include: ['src', 'opencloudcms.config.ts'],
+      // Browser-only page action files (Next compiles them, with `@/` imports); the server never loads them.
+      exclude: ['src/actions/*.client.ts', 'src/actions/client.ts'],
     },
     null,
     2,
@@ -158,7 +160,7 @@ export const adminWithBlocksTsx = (): string => `'use client';
 // The admin with the page-builder blocks of this project (src/blocks). A client component: the block
 // registry holds functions, which a server component cannot pass to AdminApp.
 import AdminApp from '@opencloudcms/core/admin';
-import blocks from '../../../src/blocks';
+import blocks from '@/blocks';
 
 export default function AdminWithBlocks() {
   return <AdminApp blocks={blocks} />;
@@ -169,24 +171,39 @@ export const siteLayoutTsx = (name: string): string => `import '../globals.css';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { ThemeStyle } from '@opencloudcms/core/blocks';
-import locales from '../../src/locales';
-import theme from '../../src/theme';
+import locales from '@/locales';
+import theme from '@/theme';
+import Providers from '../providers';
 
 export const metadata: Metadata = {
   title: '${name}',
 };
 
 // ThemeStyle writes the brand colors of src/theme.ts (active palette) as --ocms-color-* variables; blocks use them
-// as \`brand:<name>\` colors.
+// as \`brand:<name>\` colors. Providers (app/providers.tsx) gives client components the storefront SDK hooks.
 export default function SiteLayout({ children }: { children: ReactNode }) {
   return (
     <html lang={locales.defaultLocale}>
       <head>
         <ThemeStyle theme={theme} />
       </head>
-      <body className="bg-(--ocms-color-surface) text-(--ocms-color-ink) antialiased">{children}</body>
+      <body className="bg-(--ocms-color-surface) text-(--ocms-color-ink) antialiased">
+        <Providers>{children}</Providers>
+      </body>
     </html>
   );
+}
+`;
+
+/** `app/providers.tsx`: the storefront SDK provider (customer, sign-in, page actions) around the website. */
+export const providersTsx = (): string => `'use client';
+// Client-side providers of the website. OpenCloudCmsProvider (@opencloudcms/client) gives client components
+// useCustomer / useSignIn / useSignOut / useClient; signInPath is where signed-out customers are sent.
+import type { ReactNode } from 'react';
+import { OpenCloudCmsProvider } from '@opencloudcms/client';
+
+export default function Providers({ children }: { children: ReactNode }) {
+  return <OpenCloudCmsProvider signInPath="/account/login">{children}</OpenCloudCmsProvider>;
 }
 `;
 
@@ -222,7 +239,7 @@ export const siteCatchAllPageTsx = (name: string): string => `// Every website p
 // (Pages), rendered with the blocks of src/blocks. Draft mode (website preview) shows drafts to signed-in admins.
 // Until a page is published at /, the home shows a welcome page. A path without a page is a 404 (not-found.tsx).
 import { createCmsPage } from '@opencloudcms/core/blocks/next';
-import blocks from '../../../src/blocks';
+import blocks from '@/blocks';
 
 const cms = createCmsPage({ blocks, siteName: '${name}' });
 
@@ -377,6 +394,8 @@ export const tsconfigNextJson = (): string =>
         jsx: 'react-jsx',
         incremental: true,
         plugins: [{ name: 'next' }],
+        // `@/…` = src/… in Next-compiled files (app/**); the NestJS server (src/**) keeps relative imports.
+        paths: { '@/*': ['./src/*'] },
       },
       include: ['next-env.d.ts', 'app/**/*', '.next/types/**/*.ts', '.next/dev/types/**/*.ts'],
       exclude: ['node_modules'],
@@ -438,9 +457,10 @@ app/                  Next.js App Router: one app for the admin and the website
     [[...path]]/      renders the pages built in the admin (Pages)
     %5F_opencloudcms/ website preview routes (/__opencloudcms/preview and /exit)
   globals.css         Tailwind v4 + the admin theme (scans the core blocks and src/blocks)
+  providers.tsx       client providers of the website (OpenCloudCmsProvider from @opencloudcms/client)
 migrations/           SQL migrations (opencloudcms migrate:create / migrate:up)
 next.config.ts        Next config
-tsconfig.json         for Next; tsconfig.server.json is for the NestJS server
+tsconfig.json         for Next (\`@/…\` imports = src/…); tsconfig.server.json is for the NestJS server
 opencloudcms.config.ts database, locales
 .env                  configuration (see .env.example)
 \`\`\`

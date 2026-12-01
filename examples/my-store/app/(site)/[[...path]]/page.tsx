@@ -2,7 +2,7 @@
 // (Pages), rendered with the blocks of src/blocks. Draft mode (website preview) shows drafts to signed-in admins.
 // Until a page is published at /, the home shows a welcome page. A path without a page is a 404 (not-found.tsx).
 import { createCmsPage } from '@opencloudcms/core/blocks/next';
-import blocks from '../../../src/blocks';
+import blocks from '@/blocks';
 
 const cms = createCmsPage({ blocks, siteName: 'my-store' });
 

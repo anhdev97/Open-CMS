@@ -149,6 +149,7 @@ export async function runInit(dir: string, opts: InitOptions): Promise<InitResul
     ['next-env.d.ts', t.nextEnvDts()],
     ['postcss.config.mjs', t.postcssConfig()],
     ['app/globals.css', t.globalsCss()],
+    ['app/providers.tsx', t.providersTsx()],
     ['app/(admin)/layout.tsx', t.adminLayoutTsx()],
     ['app/(admin)/admin/[[...slug]]/page.tsx', t.adminPageTsx()],
     ['app/(admin)/admin/AdminWithBlocks.tsx', t.adminWithBlocksTsx()],

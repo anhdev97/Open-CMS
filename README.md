@@ -446,6 +446,34 @@ with `NODE_ENV=production` (`src/dev-otp.ts`); started any other way, `/api/cust
 admin's Order list with its `customerId`. On `/account`, add an email (a code is sent to it too), set a password, and
 sign in again with that email and the password. Details: [`packages/oauth2/README.md`](packages/oauth2/README.md#customer-sign-in-storefront).
 
+## Storefront code
+
+Website code that calls the backend uses one SDK, [`@opencloudcms/client`](packages/client/README.md), imported from
+that single path everywhere (server components get a server build through the `react-server` condition, the NestJS
+server a CommonJS build):
+
+- **Client components** — `app/providers.tsx` (`'use client'`) wraps the site in
+  `<OpenCloudCmsProvider signInPath="/account/login">`; components use `useCustomer()` (`{ customer, loading,
+  refresh }`), `useSignIn()`, `useSignOut()` and `useClient()` (`.auth`, `.account`, `.request` for project routes
+  such as `/api/store/orders`). Errors are `ApiError`s; `errorMessage(err, locale)` gives en-US / vi-VN texts.
+- **Server components** — `getCustomer()`, `requireCustomer()`, `serverClient()` (forwards the request's cookie) and
+  `publicClient()` (cacheable).
+- **Content** — `opencloudcms generate` writes `src/generated/client.ts` with a typed `cms`
+  (`cms.product.bySlug('x')` → `Product | null`), usable on both sides.
+- **Utilities** — `utils.formatMoney`, `utils.formatDate`, `utils.normalizeIdentifier`, `utils.safeReturnTo`,
+  `utils.buildQuery`.
+- **Imports** — `tsconfig.json` maps `@/*` to `src/*`, so Next-compiled files (`app/**`) import `@/blocks`,
+  `@/generated/client`, `@/locales`, `@/theme` instead of `../../../src/…`. Code compiled by the NestJS server
+  (`src/**`) keeps relative imports (`tsc` does not rewrite `paths`); browser-only files under `src/`
+  (`src/actions/*.client.ts`, `src/actions/client.ts`) are excluded from `tsconfig.server.json`.
+
+`opencloudcms init` sets all of this up. In `examples/my-store` the account pages (`app/(site)/account`) are built on
+the SDK, `/account/login` opened without an interaction redirects to the sign-in on the server, and the store header
+has an account entry: the code block `HeaderAccount` (`src/blocks/header-account`, placed in `StoreHeader`'s slot by
+`pnpm seed:pages`; re-run it with `-- --force` on an existing database) shows "Sign in" (vi-VN "Đăng nhập") and
+brings the shopper back to the page they were on, or their name with "Sign out" once signed in. A code block whose
+render needs hooks delegates to a `'use client'` component, as `header-account.block.tsx` does with `AccountMenu`.
+
 ## Breaking changes
 
 See [`CHANGELOG.md`](CHANGELOG.md). In short: `adminToken` / `OPENCLOUDCMS_ADMIN_TOKEN` are gone (sign in

@@ -12,6 +12,18 @@
 
 ### Added
 
+- **my-store and `opencloudcms init` on the storefront SDK (`@opencloudcms/client`).** New projects get
+  `tsconfig.json` `paths` `@/*` → `./src/*` (app files import `@/blocks`, `@/locales`, `@/theme`), an
+  `app/providers.tsx` (`'use client'`, `<OpenCloudCmsProvider signInPath="/account/login">`) wrapping the site layout,
+  and a `tsconfig.server.json` that excludes the browser-only `src/actions/*.client.ts` and `src/actions/client.ts`.
+  my-store does the same: its account, login and order pages use `useCustomer`, `useSignIn`, `useSignOut`,
+  `useClient().auth` / `.account` / `.request`, `errorMessage` and `utils`, and the quick order reads products
+  through the generated `cms`; `app/(site)/account/client.ts` is gone. `/account/login` opened without `uid` now
+  redirects on the server to `/api/customer/auth/login?returnTo=…` (the `returnTo` query, through `safeReturnTo`,
+  default `/`). The store header has a sign-in entry: the code block `HeaderAccount` ("Header account" / "Tài khoản
+  (đầu trang)") in a new `StoreHeader` slot, showing a sign-in button that returns to the current page, or the
+  customer's name (linking to `/account`) and a sign-out button; `pnpm seed:pages -- --force` places it on an
+  existing database. New script `pnpm --filter my-store typecheck:next` (Next route types + `tsc -p tsconfig.json`).
 - **Storefront customers: sign-in, multi-client OAuth2, admin-managed sign-in methods and CORS** (spec 2026-11-30).
   With `auth.storefront.enabled`, the embedded OAuth2/OIDC server serves customer clients next to the admin one, each
   in its own account realm (`auth_customers`, migration `oauth2_0004_customers`): `opencloudcms-storefront` (the

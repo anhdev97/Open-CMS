@@ -3,23 +3,26 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { errorMessage, formatMoney, getJson, signIn, ui, type OrderView } from '../../client';
+import { isApiError, useClient, useSignIn, utils } from '@opencloudcms/client';
+import { formatMoney, LOCALE, message, ui, type OrderView } from '../../ui';
 
 export default function OrderPage() {
   const { code } = useParams<{ code: string }>();
+  const client = useClient();
+  const signIn = useSignIn();
   const [order, setOrder] = useState<OrderView | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    getJson<OrderView>(`/api/store/orders/${encodeURIComponent(code)}`)
-      .then((r) => {
-        if (r.status === 401) return signIn(`/account/orders/${encodeURIComponent(code)}`);
-        if (r.status === 404) return setError('Order not found.');
-        if (r.status !== 200) return setError(errorMessage(r));
-        setOrder(r.body);
-      })
-      .catch(() => setError(errorMessage('')));
-  }, [code]);
+    client
+      .request<OrderView>('GET', `/api/store/orders/${encodeURIComponent(code)}`)
+      .then(setOrder)
+      .catch((e: unknown) => {
+        if (isApiError(e) && e.status === 401) return signIn(`/account/orders/${encodeURIComponent(code)}`);
+        if (isApiError(e) && e.status === 404) return setError('Order not found.');
+        setError(message(e));
+      });
+  }, [client, signIn, code]);
 
   return (
     <main className={`${ui.page} space-y-6`}>
@@ -35,7 +38,7 @@ export default function OrderPage() {
           <header>
             <h2>Order {order.code}</h2>
             <p className={`mt-2 ${ui.muted}`}>
-              {new Date(order.createdAt).toLocaleString()} · {order.orderStatus}
+              {utils.formatDate(order.createdAt, LOCALE, 'datetime')} · {order.orderStatus}
             </p>
           </header>
           <ul className="divide-y divide-(--ocms-color-line) border-y border-(--ocms-color-line)">
