@@ -11,12 +11,14 @@ export default function OrderPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    getJson<OrderView>(`/api/store/orders/${encodeURIComponent(code)}`).then((r) => {
-      if (r.status === 401) return signIn(`/account/orders/${encodeURIComponent(code)}`);
-      if (r.status === 404) return setError('Order not found.');
-      if (r.status !== 200) return setError(errorMessage(r));
-      setOrder(r.body);
-    });
+    getJson<OrderView>(`/api/store/orders/${encodeURIComponent(code)}`)
+      .then((r) => {
+        if (r.status === 401) return signIn(`/account/orders/${encodeURIComponent(code)}`);
+        if (r.status === 404) return setError('Order not found.');
+        if (r.status !== 200) return setError(errorMessage(r));
+        setOrder(r.body);
+      })
+      .catch(() => setError(errorMessage('')));
   }, [code]);
 
   return (

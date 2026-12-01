@@ -1,6 +1,6 @@
 'use client';
-// The signed-in customer's page: profile, a quick order form (until the shop has a cart), their orders, password
-// set/change, sign out. Not signed in → the site's sign-in (/api/customer/auth/login), back here afterwards.
+// The signed-in customer's page: profile, add an email or phone, a quick order form (until the shop has a cart),
+// their orders, password set/change, sign out. Not signed in → the site's sign-in (/api/customer/auth/login), back here afterwards.
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { errorMessage, formatMoney, getJson, patchJson, postJson, signIn, ui, type Me, type Money, type OrderView } from './client';
@@ -11,19 +11,22 @@ export default function AccountPage() {
   const [error, setError] = useState<string | null>(null);
 
   const loadOrders = useCallback(async () => {
-    const r = await getJson<{ data: OrderView[] }>('/api/store/orders');
+    const r = await getJson<{ data: OrderView[] }>('/api/store/orders').catch(() => null);
+    if (!r) return setError(errorMessage(''));
     if (r.status === 401) return signIn('/account');
     if (r.status !== 200) return setError(errorMessage(r));
     setOrders(r.body.data);
   }, []);
 
   useEffect(() => {
-    getJson<Me>('/api/customer/auth/me').then((r) => {
-      if (r.status === 401) return signIn('/account');
-      if (r.status !== 200) return setError(errorMessage(r));
-      setMe(r.body);
-      void loadOrders();
-    });
+    getJson<Me>('/api/customer/auth/me')
+      .then((r) => {
+        if (r.status === 401) return signIn('/account');
+        if (r.status !== 200) return setError(errorMessage(r));
+        setMe(r.body);
+        return loadOrders();
+      })
+      .catch(() => setError(errorMessage('')));
   }, [loadOrders]);
 
   async function signOut() {
@@ -47,6 +50,7 @@ export default function AccountPage() {
       </header>
 
       <Profile me={me} onSaved={setMe} />
+      <AddIdentifier onAdded={setMe} />
       <QuickOrder onOrdered={loadOrders} />
 
       <section>
@@ -83,7 +87,8 @@ function Profile({ me, onSaved }: { me: Me; onSaved: (me: Me) => void }) {
   async function save(e: FormEvent) {
     e.preventDefault();
     setState({ busy: true });
-    const r = await patchJson<Me>('/api/customer/account', { name: name.trim() || null });
+    const r = await patchJson<Me>('/api/customer/account', { name: name.trim() || null }).catch(() => null);
+    if (!r) return setState({ error: errorMessage('') });
     if (r.status !== 200) return setState({ error: errorMessage(r) });
     onSaved({ ...me, name: r.body.name });
     setState({ saved: true });
@@ -123,7 +128,7 @@ function QuickOrder({ onOrdered }: { onOrdered: () => void }) {
   useEffect(() => {
     getJson<{ data: ProductRow[] }>('/api/content/product?limit=50').then((r) => {
       if (r.status === 200) setProducts(r.body.data.filter((p) => p.price && p.active !== false));
-    });
+    }).catch(() => setProducts([]));
   }, []);
 
   const items = Object.entries(qty)
@@ -133,7 +138,8 @@ function QuickOrder({ onOrdered }: { onOrdered: () => void }) {
   async function order(e: FormEvent) {
     e.preventDefault();
     setState({ busy: true });
-    const r = await postJson<OrderView>('/api/store/orders', { items });
+    const r = await postJson<OrderView>('/api/store/orders', { items }).catch(() => null);
+    if (!r) return setState({ error: errorMessage('') });
     if (r.status === 401) return signIn('/account');
     if (r.status !== 201) return setState({ error: errorMessage(r) });
     setQty({});
@@ -173,6 +179,83 @@ function QuickOrder({ onOrdered }: { onOrdered: () => void }) {
   );
 }
 
+/**
+ * Adds an email or phone number: `POST /api/customer/account/identifiers` sends a code to it, then
+ * `POST …/identifiers/verify` adds it, verified. Afterwards the customer can also sign in with it (and a password).
+ */
+function AddIdentifier({ onAdded }: { onAdded: (me: Me) => void }) {
+  const [identifier, setIdentifier] = useState('');
+  const [code, setCode] = useState('');
+  const [sent, setSent] = useState(false);
+  const [state, setState] = useState<{ busy?: boolean; error?: string; added?: boolean }>({});
+
+  async function send(e: FormEvent) {
+    e.preventDefault();
+    setState({ busy: true });
+    try {
+      const r = await postJson('/api/customer/account/identifiers', { identifier });
+      if (r.status === 401) return signIn('/account');
+      if (r.status !== 202) return setState({ error: errorMessage(r) });
+      setSent(true);
+      setState({});
+    } catch {
+      setState({ error: errorMessage('') });
+    }
+  }
+
+  async function verify(e: FormEvent) {
+    e.preventDefault();
+    setState({ busy: true });
+    try {
+      const r = await postJson<any>('/api/customer/account/identifiers/verify', { identifier, code });
+      if (r.status === 401 && r.body?.error?.code === 'unauthenticated') return signIn('/account');
+      if (r.status !== 200) return setState({ error: errorMessage(r) });
+      onAdded(r.body);
+      setIdentifier('');
+      setCode('');
+      setSent(false);
+      setState({ added: true });
+    } catch {
+      setState({ error: errorMessage('') });
+    }
+  }
+
+  return (
+    <form onSubmit={sent ? verify : send} className={`${ui.card} space-y-3`}>
+      <h3>Add an email or phone number</h3>
+      <label className={ui.label}>
+        Email or phone number
+        <input
+          className={ui.input}
+          value={identifier}
+          onChange={(e) => setIdentifier(e.target.value)}
+          disabled={sent}
+          autoComplete="email"
+          required
+        />
+      </label>
+      {sent && (
+        <label className={ui.label}>
+          Code
+          <input className={ui.input} value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" required />
+        </label>
+      )}
+      {state.error && <p className={ui.error}>{state.error}</p>}
+      <div className="flex items-center gap-3">
+        <button className={ui.button} disabled={state.busy || !identifier || (sent && !code)}>
+          {sent ? 'Verify and add' : 'Send code'}
+        </button>
+        {sent && (
+          <button type="button" className={`${ui.link} text-sm`} onClick={() => { setSent(false); setCode(''); setState({}); }}>
+            Use another
+          </button>
+        )}
+        {state.added && <span className={ui.muted}>Added.</span>}
+      </div>
+    </form>
+  );
+}
+
 /** Set a password (none yet: leave "current" empty) or change it (current password required). */
 function PasswordForm() {
   const [current, setCurrent] = useState('');
@@ -182,7 +265,8 @@ function PasswordForm() {
   async function save(e: FormEvent) {
     e.preventDefault();
     setState({ busy: true });
-    const r = await postJson('/api/customer/account/password', { ...(current ? { currentPassword: current } : {}), newPassword: next });
+    const r = await postJson('/api/customer/account/password', { ...(current ? { currentPassword: current } : {}), newPassword: next }).catch(() => null);
+    if (!r) return setState({ error: errorMessage('') });
     if (r.status !== 204) return setState({ error: errorMessage(r) });
     setCurrent('');
     setNext('');

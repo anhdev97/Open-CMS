@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, NotFoundException, Param, Post, UnprocessableEntityException } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Inject, NotFoundException, Param, Post, UnprocessableEntityException } from '@nestjs/common';
 import { CurrentCustomer, CustomerAuth, EntriesService, PrivateEntriesService, type RequestCustomer } from '@opencloudcms/core';
 import type { Order, Product } from '../generated';
 import { newOrderCode, parseOrderBody, priceOrder, type Result } from './order-pricing';
@@ -22,7 +22,7 @@ function unprocessable(r: Extract<Result<object>, { ok: false }>): never {
  * The storefront checkout (`/api/store/**`: a project's own customer routes; `/api/customer/**` belongs to
  * @opencloudcms/oauth2). `@CustomerAuth()`: the site's `oc_customer` cookie or a mobile/web bearer token, never an
  * admin session. The owner is always the signed-in customer and prices always come from the published products:
- * nothing in the request body can change either.
+ * nothing in the request body can change either. Every answer is a customer's own data: `Cache-Control: no-store`.
  */
 @CustomerAuth()
 @Controller('api/store/orders')
@@ -35,6 +35,7 @@ export class OrdersController {
   /** `{ items: { productId, qty }[] }` → 201 the new order (status `pending`). */
   @Post()
   @HttpCode(201)
+  @Header('Cache-Control', 'no-store')
   async create(@CurrentCustomer() customer: RequestCustomer, @Body() body: unknown): Promise<OrderView> {
     const parsed = parseOrderBody(body);
     if (!parsed.ok) unprocessable(parsed);
@@ -66,6 +67,7 @@ export class OrdersController {
 
   /** The caller's orders, newest first. */
   @Get()
+  @Header('Cache-Control', 'no-store')
   async list(@CurrentCustomer() customer: RequestCustomer): Promise<{ data: OrderView[] }> {
     const { data } = await this.orders.list('order', {
       filter: { customerId: customer.id },
@@ -77,6 +79,7 @@ export class OrdersController {
 
   /** One of the caller's orders; another customer's order (or an unknown code) is 404, never 403. */
   @Get(':code')
+  @Header('Cache-Control', 'no-store')
   async one(@CurrentCustomer() customer: RequestCustomer, @Param('code') code: string): Promise<OrderView> {
     const { data } = await this.orders.list('order', { filter: { code, customerId: customer.id }, limit: 1 });
     const order = data[0] as unknown as Order | undefined;

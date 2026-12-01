@@ -53,12 +53,14 @@ function SignInForms({ uid }: { uid: string }) {
   const [tab, setTab] = useState<Tab>('otp');
 
   useEffect(() => {
-    getJson<Methods>('/api/customer/auth/methods').then((r) => {
-      if (r.status !== 200) return setLoadError(errorMessage(r));
-      setMethods(r.body);
-      const otp = !!(r.body.email?.otp || r.body.phone?.otp);
-      setTab(otp ? 'otp' : 'password');
-    });
+    getJson<Methods>('/api/customer/auth/methods')
+      .then((r) => {
+        if (r.status !== 200) return setLoadError(errorMessage(r));
+        setMethods(r.body);
+        const otp = !!(r.body.email?.otp || r.body.phone?.otp);
+        setTab(otp ? 'otp' : 'password');
+      })
+      .catch(() => setLoadError(errorMessage('')));
   }, []);
 
   if (loadError) return <main className={ui.page}><p className={ui.error}>{loadError}</p></main>;
@@ -132,8 +134,9 @@ function OtpForm({ uid, kinds }: { uid: string; kinds: string[] }) {
     e?.preventDefault();
     setBusy(true);
     setError(null);
-    const r = await postJson(`${base}/otp`, { identifier });
+    const r = await postJson(`${base}/otp`, { identifier }).catch(() => null);
     setBusy(false);
+    if (!r) return setError(errorMessage(''));
     if (r.status === 200 && follow(r.body)) return;
     if (r.status !== 202) return setError(errorMessage(r));
     setSent(true);
@@ -144,7 +147,11 @@ function OtpForm({ uid, kinds }: { uid: string; kinds: string[] }) {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const r = await postJson(`${base}/otp/verify`, { identifier, code: code.trim(), ...(name.trim() ? { name: name.trim() } : {}) });
+    const r = await postJson(`${base}/otp/verify`, { identifier, code: code.trim(), ...(name.trim() ? { name: name.trim() } : {}) }).catch(() => null);
+    if (!r) {
+      setBusy(false);
+      return setError(errorMessage(''));
+    }
     if (r.status === 200 && follow(r.body)) return;
     setBusy(false);
     setError(errorMessage(r));
@@ -203,7 +210,11 @@ function PasswordForm({ uid, kinds }: { uid: string; kinds: string[] }) {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const r = await postJson(`/oauth2/interaction/${encodeURIComponent(uid)}/customer/password`, { identifier, password });
+    const r = await postJson(`/oauth2/interaction/${encodeURIComponent(uid)}/customer/password`, { identifier, password }).catch(() => null);
+    if (!r) {
+      setBusy(false);
+      return setError(errorMessage(''));
+    }
     if (r.status === 200 && follow(r.body)) return;
     setBusy(false);
     setError(errorMessage(r));

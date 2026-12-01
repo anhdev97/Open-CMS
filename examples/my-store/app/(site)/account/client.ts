@@ -61,8 +61,8 @@ const MESSAGES: Record<string, string> = {
   invalid_identifier: 'Enter a valid phone number or email address.',
   identifier_kind_disabled: 'Signing in with this kind of identifier is turned off.',
   method_disabled: 'This sign-in method is turned off for this kind of identifier.',
-  invalid_code: 'That code is not right. Check it and try again.',
-  code_expired: 'That code has expired or was used too many times. Ask for a new one.',
+  // Verify answers only invalid_code (wrong, expired or used-up code alike): one message covers them all.
+  invalid_code: 'That code is not right, or it has expired. Check it or ask for a new one.',
   invalid_credentials: 'Wrong phone number / email or password.',
   account_disabled: 'This account is disabled.',
   rate_limited: 'Too many attempts. Wait a moment and try again.',
