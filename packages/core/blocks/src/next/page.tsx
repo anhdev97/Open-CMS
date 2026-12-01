@@ -15,6 +15,7 @@ import { richTextFieldTransforms } from '../richtext-render';
 import type { BlockRegistry, CustomFieldRenderers, DetailPaths, PuckConfig, PuckData } from '../types';
 import { PreviewBar, type PreviewBarVariant } from './PreviewBar';
 import { OverlayRouteWatcher } from './overlay-route-watcher';
+import { ActionScope } from '../client/action-scope';
 import { Welcome } from './Welcome';
 import { PREVIEW_LOCALE_COOKIE, asLocale, copyLocale, isPagePath, resolveBaseUrl } from './shared';
 
@@ -393,11 +394,13 @@ export function createCmsPage(o: CreateCmsPageOptions): {
         ...(r.route ? { detailPathsTried: true } : {}),
       });
       warnUnknownBlocks(data, o.blocks);
+      // Page actions (goals 5, 11): triggers send this page's id and locale; in draft preview (any preview bar,
+      // also an expired session) only `previewSafe` actions run.
       body = (
-        <>
+        <ActionScope mode={r.bar ? 'preview' : 'live'} page={{ documentId: r.entry.documentId, locale: r.locale }}>
           <Render config={configFor(r.locale)} data={data} fieldTransforms={richTextFieldTransforms} />
           {containsInteractive(data, o.blocks) ? <OverlayRouteWatcher /> : null}
-        </>
+        </ActionScope>
       );
     }
     return (

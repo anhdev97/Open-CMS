@@ -11,6 +11,7 @@ const manifest = {
     { name: 'place-order', params: [], requireCustomer: true },
     { name: 'contact', params: [], hasInput: true },
     { name: 'ping', params: [] },
+    { name: 'safe', params: [], previewSafe: true },
   ],
 };
 
@@ -456,5 +457,49 @@ describe('built-in actions', () => {
     await runner.run(button(), { name: 'navigate-back', params: {} });
     expect(back).toHaveBeenCalled();
     expect(posts).toHaveLength(0);
+  });
+});
+
+describe('draft preview (page-actions goal 11)', () => {
+  it('preview: a non-previewSafe action is not sent; a toast says so', async () => {
+    const { runner, posts, ui } = setup();
+    const b = button();
+    const events = record(b);
+    const out = await runner.run(b, { name: 'ping', params: {}, preview: true });
+    expect(out.ok).toBe(false);
+    expect(posts).toHaveLength(0);
+    expect(ui.toast).toHaveBeenCalledWith('Actions are disabled in preview', 'info');
+    expect(events.map((e) => e.phase)).toEqual(['trigger', 'settled']);
+    expect(events[1].code).toBe('preview_disabled');
+  });
+
+  it('preview: a previewSafe action runs for real', async () => {
+    const { runner, posts, ui } = setup();
+    const out = await runner.run(button(), { name: 'safe', params: {}, preview: true });
+    expect(out.ok).toBe(true);
+    expect(posts).toHaveLength(1);
+    expect(ui.toast).not.toHaveBeenCalledWith('Actions are disabled in preview', 'info');
+  });
+
+  it('preview: client-only built-ins run, sign-out does not', async () => {
+    const { runner, posts } = setup();
+    history.back = vi.fn();
+    expect((await runner.run(button(), { name: 'navigate-back', params: {}, preview: true })).ok).toBe(true);
+    expect(history.back).toHaveBeenCalled();
+    expect((await runner.run(button(), { name: 'sign-out', params: {}, preview: true })).ok).toBe(false);
+    expect(posts).toHaveLength(0);
+  });
+
+  it('preview: an unreadable manifest blocks the action (fail closed)', async () => {
+    const { runner, posts, client } = setup();
+    vi.spyOn(client.actions, 'manifest').mockRejectedValue(new Error('down'));
+    expect((await runner.run(button(), { name: 'safe', params: {}, preview: true })).ok).toBe(false);
+    expect(posts).toHaveLength(0);
+  });
+
+  it('the preview flag is never sent to the server', async () => {
+    const { runner, posts } = setup();
+    await runner.run(button(), { name: 'safe', params: {}, preview: true });
+    expect(posts[0].body).not.toHaveProperty('preview');
   });
 });

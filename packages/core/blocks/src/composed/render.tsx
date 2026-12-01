@@ -16,6 +16,9 @@ import { Dropdown, type DropdownDisplay } from '../client/Dropdown';
 import { Tabs } from '../client/Tabs';
 import { Carousel } from '../client/Carousel';
 import { Combobox } from '../client/Combobox';
+import { Form } from '../client/Form';
+import { ActionScope } from '../client/action-scope';
+import { styleAttr, styleProps } from '../ui/style';
 import { composedHelpers } from './helpers';
 
 type Props = Record<string, unknown>;
@@ -82,7 +85,7 @@ function focusableSelf(ctx: Ctx, n: ComposedNode): boolean {
   const p = n.props ?? {};
   switch (n.el) {
     case 'Button':
-      return !!validAction(p.action) || !!safeHref(h.href(val(ctx, n, 'href')));
+      return p.submit === true || !!validAction(p.action) || !!safeHref(h.href(val(ctx, n, 'href')));
     case 'Image':
       return !!h.image(val(ctx, n, 'src'), val(ctx, n, 'alt')) && (!!validAction(p.action) || !!boundHref(ctx, n));
     case 'Box':
@@ -264,8 +267,25 @@ function renderNode(ctx: Ctx, n: ComposedNode, key?: number): ReactNode {
           iconPosition={p.iconPosition === 'end' ? 'end' : undefined}
           iconOnly={p.iconOnly === true}
           describedBy={describedBy(ctx, n)}
+          submit={p.submit === true}
         />
       );
+    case 'Form': {
+      const sp = styleProps(st, 'block');
+      return (
+        <Form
+          key={key}
+          id={id}
+          action={validAction(p.action)}
+          resetOnSuccess={p.resetOnSuccess !== false}
+          locale={ctx.locale}
+          className={sp.className || undefined}
+          style={styleAttr(sp)}
+        >
+          {kids()}
+        </Form>
+      );
+    }
     case 'Icon':
       return <Icon key={key} id={id} name={str(p.name) ?? ''} size={tok<IconSize>(p.size)} label={h.text(val(ctx, n, 'label'))} style={st} />;
     case 'Tooltip': {
@@ -486,6 +506,13 @@ function renderNode(ctx: Ctx, n: ComposedNode, key?: number): ReactNode {
   }
 }
 
+/** Whether `n` or a descendant is a Form or has a `run` action. */
+function runsActions(n: ComposedNode): boolean {
+  const a = n.props?.action;
+  if (n.el === 'Form' || (isObj(a) && (a as { type?: unknown }).type === 'run')) return true;
+  return (n.children ?? []).some(runsActions);
+}
+
 /** `'list'`, `'grid-<2..6>'` or `'carousel-<1..6>'`: the stored value of the editor `layout` field (default grid 3). */
 export function layoutValue(l: NonNullable<ComposedBlockSpec['binding']>['layout']): string {
   if (l?.kind === 'list') return 'list';
@@ -502,7 +529,7 @@ export function createComposedRender(spec: ComposedBlockSpec, slots: WeakMap<Com
   const binding = spec.binding;
   const block = { name: spec.name, label: spec.label };
 
-  return (props) => {
+  const render = (props: Props): ReactNode => {
     const locale = h.locale(props);
     const blockLabel = localizedText(spec.label, locale as Locale, spec.name) || spec.name;
     const link = linkFor({ props, get }, binding?.urlPattern, binding?.apiId);
@@ -522,4 +549,7 @@ export function createComposedRender(spec: ComposedBlockSpec, slots: WeakMap<Com
       (entry) => renderNode(ctx(entry), spec.tree),
     );
   };
+  // On the editor canvas, `run` buttons and Forms are inert and show "Runs <label>" (page-actions goal 11).
+  if (!runsActions(spec.tree)) return render;
+  return (props) => (h.editor(props) ? <ActionScope mode="editor">{render(props)}</ActionScope> : render(props));
 }

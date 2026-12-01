@@ -1,0 +1,89 @@
+'use client';
+// Where page-action triggers render (page-actions goals 5, 6, 11): the live site, a draft preview or the editor, and
+// which page they belong to. `createCmsPage` mounts one around the page; composed blocks on the editor canvas mount
+// an `editor` one. Triggers outside any scope run as on the live site, without `page`.
+import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
+import { useActionRunner, type ActionRunner } from '@opencloudcms/client';
+import { closeOverlay, openOverlay } from './overlay-store';
+
+export type ActionMode = 'live' | 'preview' | 'editor';
+export interface ActionPage {
+  documentId: string;
+  locale: string;
+}
+export interface ActionScopeValue {
+  mode: ActionMode;
+  page?: ActionPage;
+  /** Action labels by name (from the action manifest) for the editor tooltip "Runs <label>". */
+  labels?: Record<string, string>;
+}
+
+const ScopeContext = createContext<ActionScopeValue | null>(null);
+
+/** Nested scopes inherit `page` and `labels`; an `editor` scope stays `editor` all the way down. */
+export function ActionScope({ mode, page, labels, children }: ActionScopeValue & { children?: ReactNode }) {
+  const parent = useContext(ScopeContext);
+  const documentId = page?.documentId;
+  const locale = page?.locale;
+  const value = useMemo<ActionScopeValue>(
+    () => ({
+      mode: parent?.mode === 'editor' ? 'editor' : mode,
+      page: documentId && locale ? { documentId, locale } : parent?.page,
+      labels: labels ?? parent?.labels,
+    }),
+    [parent, mode, documentId, locale, labels],
+  );
+  return <ScopeContext.Provider value={value}>{children}</ScopeContext.Provider>;
+}
+
+export function useActionScope(): ActionScopeValue | null {
+  return useContext(ScopeContext);
+}
+
+/** The provider's runner, or `null` without `<OpenCloudCmsProvider>` (admin editor, base frame, server build stubs). */
+function useOptionalRunner(): ActionRunner | null {
+  try {
+    // useActionRunner always calls useContext before throwing: the hook order is stable either way.
+    return useActionRunner();
+  } catch {
+    return null;
+  }
+}
+
+/** One overlay-store registration per runner, however many triggers are mounted. */
+const registered = new WeakMap<ActionRunner, { count: number; undo: () => void }>();
+
+/** Runner + scope for a trigger; registers the overlay store as the runner's `openOverlay` / `closeOverlay`. */
+export function useActionTrigger(): { runner: ActionRunner | null; scope: ActionScopeValue | null } {
+  const runner = useOptionalRunner();
+  const scope = useActionScope();
+  useEffect(() => {
+    if (!runner) return;
+    let r = registered.get(runner);
+    if (!r) {
+      r = { count: 0, undo: runner.setUi({ openOverlay, closeOverlay }) };
+      registered.set(runner, r);
+    }
+    r.count++;
+    const mine = r;
+    return () => {
+      if (--mine.count === 0) {
+        mine.undo();
+        registered.delete(runner);
+      }
+    };
+  }, [runner]);
+  return { runner, scope };
+}
+
+/** Editor: the scope says so, or the trigger sits under `[data-ocms-editor]` (checked at click time). */
+export const inEditor = (scope: ActionScopeValue | null, el: Element | null): boolean =>
+  scope?.mode === 'editor' || !!el?.closest('[data-ocms-editor]');
+
+const warned = new Set<string>();
+/** Logged once per action name: a trigger clicked without `<OpenCloudCmsProvider>` does nothing. */
+export function warnNoProvider(name: string): void {
+  if (warned.has(name)) return;
+  warned.add(name);
+  console.warn(`[opencloudcms] action "${name}": no <OpenCloudCmsProvider> on this page, so the trigger does nothing.`);
+}

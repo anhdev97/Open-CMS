@@ -34,6 +34,14 @@ vi.mock('../../blocks/src/next/overlay-route-watcher', async () => {
   return { OverlayRouteWatcher: () => createElement('i', { 'data-test-watcher': '' }) };
 });
 vi.mock('next/server', () => ({ connection: vi.fn(async () => undefined) }));
+// The action scope is a context provider (no markup); a marker shows its mode and page.
+vi.mock('../../blocks/src/client/action-scope', async () => {
+  const { createElement } = await import('react');
+  return {
+    ActionScope: ({ mode, page, children }: { mode: string; page?: { documentId: string; locale: string }; children?: ReactNode }) =>
+      createElement('i', { 'data-test-scope': mode, 'data-test-page': page ? `${page.documentId}:${page.locale}` : '' }, children),
+  };
+});
 
 import { defineBlocks, defineComposedBlock, coreBlocks, type ComposedBlockSpec } from '../../blocks/src';
 import { createCmsPage } from '../../blocks/src/next/page';
@@ -156,6 +164,12 @@ describe('createCmsPage: published (draft mode off)', () => {
     expect(calls()[0].url.searchParams.get('path')).toBe('/');
   });
 
+  it('wraps the page in a live action scope with the page id and locale (page-actions goal 5)', async () => {
+    routes(publicByPath({ '/about': page({}) }));
+    const out = await html(await cms.Page(params('about')));
+    expect(out).toContain('data-test-scope="live" data-test-page="p1:en-US"');
+  });
+
   it('a missing page elsewhere calls notFound()', async () => {
     routes(publicByPath({}));
     await expect(cms.Page(params('x'))).rejects.toThrow(NOT_FOUND);
@@ -249,6 +263,18 @@ describe('createCmsPage: draft mode', () => {
       expect((c.init.headers as Record<string, string>).cookie).toBe(SESSION);
       expect(c.init.cache, c.url.href).toBe('no-store');
     }
+  });
+
+  it('draft preview: the action scope is "preview" (only previewSafe actions run, goal 11)', async () => {
+    routes(adminMeta(), adminByPath(200, page({ locale: 'vi-VN' })));
+    const out = await html(await cms.Page(params('about')));
+    expect(out).toContain('data-test-scope="preview" data-test-page="p1:vi-VN"');
+  });
+
+  it('expired preview session: the published page still runs actions in preview mode', async () => {
+    routes(adminMeta(401), publicByPath({ '/about': page({}) }));
+    const out = await html(await cms.Page(params('about')));
+    expect(out).toContain('data-test-scope="preview"');
   });
 
   it('a preview locale that is not enabled falls back to the default locale', async () => {

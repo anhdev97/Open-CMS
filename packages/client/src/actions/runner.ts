@@ -44,7 +44,15 @@ export interface ActionRunnerOptions {
   onAuthChange(): void | Promise<void>;
 }
 
-export type ActionRunInput = Omit<ActionRequest, 'id'> & { id?: string; form?: HTMLFormElement };
+export type ActionRunInput = Omit<ActionRequest, 'id'> & {
+  id?: string;
+  form?: HTMLFormElement;
+  /**
+   * Draft preview (page-actions goal 11): only actions whose manifest entry sets `previewSafe` (and the client-only
+   * built-ins `sign-in`, `navigate-back`) run; any other shows a toast and sends nothing. Never sent to the server.
+   */
+  preview?: boolean;
+};
 export interface ActionRunResult {
   ok: boolean;
   result?: unknown;
@@ -58,6 +66,10 @@ const BUILTIN = new Set(BUILTIN_ACTIONS);
 const busy = new WeakSet<object>();
 
 const SUCCESS_TEXT = { 'en-US': 'Sent successfully.', 'vi-VN': 'Đã gửi thành công.' } as const;
+const PREVIEW_TEXT = { 'en-US': 'Actions are disabled in preview', 'vi-VN': 'Hành động bị tắt khi xem trước' } as const;
+/** Built-ins that only navigate in the browser: harmless in a draft preview. */
+const PREVIEW_SAFE_BUILTINS = new Set(['sign-in', 'navigate-back']);
+const isVi = (locale: string | undefined) => !!locale && /^vi(\b|[-_])/i.test(locale);
 
 const hasDom = () => typeof document !== 'undefined' && !!document;
 const currentPath = (): string =>
@@ -113,6 +125,12 @@ export class ActionRunner {
       let req: ActionRequest = { id: input.id ?? newRequestId(), name, params: input.params ?? {} };
       if (input.input !== undefined) req.input = input.input;
       if (input.page) req.page = input.page;
+
+      if (input.preview && !(await this.previewSafe(name))) {
+        ui.toast(isVi(this.o.client.options.locale) ? PREVIEW_TEXT['vi-VN'] : PREVIEW_TEXT['en-US'], 'info');
+        settled = { ok: false, code: 'preview_disabled' };
+        return outcome;
+      }
 
       if (!BUILTIN.has(name) && (await this.signedOutButRequired(name))) {
         this.toSignIn();
@@ -198,6 +216,18 @@ export class ActionRunner {
     }
   }
 
+  /** Draft preview: whether `name` may run for real. An unreadable manifest blocks it (fail closed). */
+  private async previewSafe(name: string): Promise<boolean> {
+    if (PREVIEW_SAFE_BUILTINS.has(name)) return true;
+    if (BUILTIN.has(name)) return false;
+    try {
+      const m = await this.o.client.actions.manifest();
+      return m?.actions?.find((a) => a.name === name)?.previewSafe === true;
+    } catch {
+      return false;
+    }
+  }
+
   /** True only when the manifest says `requireCustomer` and the customer is known to be signed out. */
   private async signedOutButRequired(name: string): Promise<boolean> {
     let required = false;
@@ -273,7 +303,7 @@ export class ActionRunner {
           if (ctx.name === 'sign-out') ui.navigate('/');
           else if (ctx.form && !BUILTIN.has(ctx.name)) {
             if (ctx.form.getAttribute('data-reset-on-success') !== 'false') ui.resetForm();
-            ui.toast(locale && /^vi(\b|[-_])/i.test(locale) ? SUCCESS_TEXT['vi-VN'] : SUCCESS_TEXT['en-US'], 'success');
+            ui.toast(isVi(locale) ? SUCCESS_TEXT['vi-VN'] : SUCCESS_TEXT['en-US'], 'success');
           }
         } else if (ctx.phase === 'error' && ctx.error) {
           if (ctx.form && ctx.error.issues) ui.setFieldErrors(ctx.error.issues);
