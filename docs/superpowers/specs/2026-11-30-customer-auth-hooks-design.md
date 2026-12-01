@@ -85,7 +85,8 @@ never works on any admin route.
     - A list of **allowed origins** (exact `scheme://host[:port]`; `https` required except `localhost`/`127.0.0.1`),
       each with a label and what it may call: **Content API** (`/api/content/**`, read-only, as today) and/or
       **Customer API & sign-in** (`/oauth2/token`, `/oauth2/token/revocation`, `/oauth2/me`-style userinfo,
-      `/api/customer/**`, and project routes marked `@CustomerAuth()` such as `/api/store/**`).
+      `/api/customer/**`, and project routes under `/api/store/**` — the convention for a project's customer routes;
+      customer-scope CORS is applied to that prefix only, so a `@CustomerAuth()` route elsewhere gets none).
     - Per origin with *Customer API & sign-in*: its **redirect URIs** (must share the origin), which become the
       `opencloudcms-storefront-web` client's `redirect_uris` (and its post-logout URIs).
     - Cross-origin calls carry `Authorization: Bearer`; CORS answers never allow credentials (no cookies cross-origin).
@@ -220,8 +221,9 @@ interaction's client is not a customer client (and the admin `:uid/login` refuse
 
 - `POST otp` `{ identifier }` → `202 { resendAfterSec }` always (unknown identifiers too; disabled accounts get no
   code but the same answer).
-- `POST otp/verify` `{ identifier, code, name? }` → `{ redirectTo }`; wrong code `401 invalid_code` (attempt counted),
-  expired / too many attempts `401 code_expired`; unknown identifier → `beforeSignUp`, create customer + verified
+- `POST otp/verify` `{ identifier, code, name? }` → `{ redirectTo }`; every refusal (wrong code — attempt counted —,
+  expired, too many attempts, no code issued) answers `401 invalid_code`, so the answer never tells them apart;
+  `code_expired` is never surfaced to customers (the real reason is only audited); unknown identifier → `beforeSignUp`, create customer + verified
   identifier, `afterSignUp`; known → identifier marked verified. Then finish the interaction; `afterSignIn` fires when
   the BFF callback (site) or the token endpoint (mobile) completes — builder picks the exact point, it must fire once
   per sign-in.

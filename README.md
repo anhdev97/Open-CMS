@@ -430,7 +430,8 @@ OTP creation (`generator`) and delivery (`senders`, one per channel: plug in you
 With `NODE_ENV=production` the app refuses to boot with `FixedOtpGenerator`, or with an enabled kind whose channel has
 no sender or a `ConsoleOtpSender`.
 
-Project routes for customers go under `/api/store/**` (`/api/customer/**` belongs to the framework) and use
+Project routes for customers go under `/api/store/**` (`/api/customer/**` belongs to the framework; customer-scope
+CORS for project routes covers `/api/store/**` only, so keep them there if another origin calls them) and use
 `@CustomerAuth()` + `@CurrentCustomer()`; write private entries on the customer's behalf with
 `PrivateEntriesService.create(apiId, data, { customer: { id } })` (the entry hooks then see
 `ctx.actor = { kind: 'customer', id }`).
@@ -438,9 +439,12 @@ Project routes for customers go under `/api/store/**` (`/api/customer/**` belong
 `examples/my-store` has the whole flow: `/account/login` (shows only the enabled methods), `/account` (orders, quick
 order, set/change password, sign out), `/account/orders/<code>`, `POST/GET /api/store/orders` (`src/store`: prices
 read from the published products, `customerId` from the signed-in customer, others' orders are 404), an
-`order.hooks.ts` with `afterCreate` and an `auth.hooks.ts`. Run it, open `/account`, sign in with `0912345678`
-and the code `123456` from the server log, place an order, and find it in the admin's Order list with its
-`customerId`. Details: [`packages/oauth2/README.md`](packages/oauth2/README.md#customer-sign-in-storefront).
+`order.hooks.ts` with `afterCreate` and an `auth.hooks.ts`. Its storefront (with the fixed code `123456` and
+console senders) is on only when `OPENCLOUDCMS_DEV_OTP=1` is set, which `pnpm --filter my-store dev` does, and never
+with `NODE_ENV=production` (`src/dev-otp.ts`); started any other way, `/api/customer/**` answers 404. Run it, open
+`/account`, sign in with `0912345678` and the code `123456` from the server log, place an order, and find it in the
+admin's Order list with its `customerId`. On `/account`, add an email (a code is sent to it too), set a password, and
+sign in again with that email and the password. Details: [`packages/oauth2/README.md`](packages/oauth2/README.md#customer-sign-in-storefront).
 
 ## Breaking changes
 
@@ -518,7 +522,8 @@ export default defineAuthHooks({
 });
 ```
 
-They run after the change is committed with `ctx = { db, ip?, userAgent? }`. Details:
+They run after the change is committed with `ctx = { db, ip?, userAgent? }`. `afterSignIn` also fires when a mobile or
+web client exchanges a code obtained by silent SSO (no sign-in page shown). Details:
 [`packages/oauth2/README.md`](packages/oauth2/README.md#customer-auth-hooks).
 
 ## Roadmap

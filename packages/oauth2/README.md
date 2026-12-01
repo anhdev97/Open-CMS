@@ -12,7 +12,8 @@ or storefronts on another domain use standard authorization code + PKCE.
 - Global `AuthGuard` on every `/api/**` route (opt out per handler with `@Public()`).
 - Hourly cleanup of expired sessions and provider payloads.
 - Storefront customers: phone or email, one-time code (OTP, pluggable generator and senders) or password,
-  `@CustomerAuth()` routes, customer auth hooks, sign-in methods and CORS origins managed in the admin.
+  `@CustomerAuth()` routes, customer auth hooks, sign-in methods and CORS origins managed in the admin. A project's
+  own customer routes go under `/api/store/**`: that is the only project prefix that gets customer-scope CORS.
 
 ## Wiring
 
@@ -25,7 +26,7 @@ import { OAuth2Module } from '@opencloudcms/oauth2';
     OpenCloudCmsModule.forRoot({ /* ... */ }),
     OAuth2Module.forRoot({
       dbToken: OPENCLOUDCMS_DB,     // DI token of the app's Kysely instance
-      auth: { /* non-secret `auth` section of opencloudcms.config.ts */ },
+      auth: { /* non-secret auth options (the `auth` option of OpenCloudCmsModule.forRoot) */ },
       publicPathPrefixes: ['/api/content/'], // default, see below
     }),
   ],
@@ -59,7 +60,7 @@ Importing `@opencloudcms/oauth2` registers its core migrations (`oauth2_0001_ini
 
 `OPENCLOUDCMS_SECRET` is mandatory. `OPENCLOUDCMS_PUBLIC_URL` is optional outside production (default
 `http://localhost:${PORT ?? 4000}`) and mandatory when `NODE_ENV=production`; the app refuses to start without them.
-Env values override the `auth` section of `opencloudcms.config.ts`.
+Env values override the `auth` option (of `OpenCloudCmsModule.forRoot`, or `OAuth2Module.forRoot` when wired by hand).
 
 | Key | Default | Env |
 |---|---|---|
@@ -191,7 +192,8 @@ const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyPa
 app.set('trust proxy', 1); // one proxy in front
 ```
 
-Without it, every request appears to come from the proxy and shares one per-IP budget. Set
+> **Warning.** Without it, every request appears to come from the proxy: **all users share one per-IP rate-limit
+> bucket** (admin login, customer sign-in, OTP requests), so a few clients can lock everybody out. Set
 `OPENCLOUDCMS_PUBLIC_URL` to the public https origin; the BFF reaches the provider on the loopback address by
 itself, so nothing else is needed.
 
@@ -291,13 +293,16 @@ change something need a same-origin `Origin` header (`403 origin_mismatch`); bea
 | `POST /api/customer/account/identifiers` `{ identifier }`, `POST …/identifiers/verify` `{ identifier, code }`, `DELETE …/identifiers/:id` | Add (verified by a code) / remove an identifier |
 | `POST /api/customer/auth/password-reset` `{ identifier }`, `POST …/password-reset/confirm` `{ identifier, code, newPassword }` | Forgot password (public) |
 
-Error codes: `invalid_identifier` 422, `identifier_kind_disabled` 422, `method_disabled` 422, `invalid_code` 401,
-`code_expired` 401, `invalid_credentials` 401, `account_disabled` 403, `rate_limited` 429 (`Retry-After`),
+Error codes: `invalid_identifier` 422, `identifier_kind_disabled` 422, `method_disabled` 422, `invalid_code` 401
+(every refused code: wrong, expired, used up or never issued — customers never get `code_expired`; the real reason is
+audited as `customer.otp_failed`), `invalid_credentials` 401, `account_disabled` 403, `rate_limited` 429 (`Retry-After`),
 `unauthenticated` 401. An expired interaction answers `200 { redirectTo }` that starts over.
 
 ### Your own customer routes: `@CustomerAuth()`
 
-The prefix `/api/customer/**` belongs to this package; put project routes elsewhere (e.g. `/api/store/**`).
+The prefix `/api/customer/**` belongs to this package; put project routes under `/api/store/**`. That prefix is the
+convention: `@opencloudcms/core` applies customer-scope CORS to `/api/store/**` only, so a `@CustomerAuth()` route
+elsewhere still authenticates customers but cannot be called from another origin's browser.
 
 ```ts
 import { CurrentCustomer, CustomerAuth, type RequestCustomer } from '@opencloudcms/core';
@@ -348,6 +353,12 @@ export default defineAuthHooks({
 Pass them as `authHooks: [...]`. `ctx = { db, ip?, userAgent? }`. `after*` hooks run after the change is committed;
 a `beforeSignUp` that throws `AuthHookError(code, message)` refuses the sign-up with `422 <code>`.
 
+`afterSignIn` fires once per completed sign-in: for the site, in the BFF callback; for the mobile and web clients, when
+the client exchanges the authorization code at `/oauth2/token`. That includes **silent SSO**: when a web or mobile
+client gets a code without the sign-in page (the customer still has a provider session), the code exchange fires
+`afterSignIn` again, with the `method` of the original sign-in. Treat it as "a client obtained tokens for this
+customer", not "the customer typed a code or password".
+
 ## Admin settings: customer sign-in and CORS
 
 Both are stored in the database, audited and applied without a restart: each instance re-reads them at most every
@@ -365,8 +376,8 @@ Each allowed origin (exact `scheme://host[:port]`, `https` except `localhost` / 
 may call from a browser:
 
 - **Content API**: `/api/content/**`, methods `GET, HEAD, OPTIONS`;
-- **Customer API & sign-in**: `/oauth2/token`, `/oauth2/token/revocation`, userinfo, `/api/customer/**` and
-  `@CustomerAuth()` routes, methods `GET, POST, PATCH, DELETE, OPTIONS`; plus its **redirect URIs** (same origin),
+- **Customer API & sign-in**: `/oauth2/token`, `/oauth2/token/revocation`, userinfo, `/api/customer/**` and the
+  project's routes under `/api/store/**` (only that prefix: a `@CustomerAuth()` route elsewhere gets no CORS), methods `GET, POST, PATCH, DELETE, OPTIONS`; plus its **redirect URIs** (same origin),
   which become the `opencloudcms-storefront-web` client's redirect and post-logout URIs.
 
 CORS answers allow the headers `Authorization, Content-Type`, always send `Vary: Origin` and never allow credentials:
@@ -376,6 +387,12 @@ cross-origin calls use `Authorization: Bearer`, never cookies. Origins from code
 ## Known limits
 
 - The in-memory rate limiter (also used for OTP limits) is correct for a single instance only.
+- Behind a proxy, set `trust proxy` (see [Running behind a reverse proxy](#running-behind-a-reverse-proxy)), or all
+  users share one per-IP rate-limit bucket.
+- The per-identifier OTP limit (`otp.perIdentifierPerHour`, default 5 per hour) is keyed by the identifier, not by who
+  asks: a stranger who knows a customer's phone number or email can use up that budget and delay the customer's code
+  sign-in (and password reset) for up to an hour. Password sign-in is not affected. Raise the limit, or add your own
+  abuse checks (CAPTCHA, per-device limits) in front of the sign-in page, if that matters for your shop.
 - Signing keys are not rotated automatically.
 - The BFFs assume the admin UI, the site and the API share one origin.
 - No SMS or email delivery ships with the package: bring your own `OtpSender`s.
