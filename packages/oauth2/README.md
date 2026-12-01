@@ -1,14 +1,18 @@
 # @opencloudcms/oauth2
 
-Authentication for the OpenCloudCMS admin: an embedded OAuth2/OIDC authorization server (`oidc-provider`) plus a
-backend-for-frontend (BFF) that keeps all tokens on the server. The browser only ever holds an opaque,
-httpOnly `oc_session` cookie.
+Authentication for OpenCloudCMS: an embedded OAuth2/OIDC authorization server (`oidc-provider`) plus
+backends-for-frontend (BFF) that keep all tokens on the server. The admin browser only ever holds an opaque,
+httpOnly `oc_session` cookie; a storefront's shoppers (customers) get their own `oc_customer` cookie, and mobile apps
+or storefronts on another domain use standard authorization code + PKCE.
 
-- Authorization code + PKCE (S256 only), `refresh_token` grant, single client `opencloudcms-admin`.
+- Authorization code + PKCE (S256 only), `refresh_token` grant, several clients in two account realms (admin users,
+  storefront customers), see [Clients and realms](#clients-and-realms).
 - Local email/password (argon2id) and an optional generic OIDC identity provider.
 - Permission groups (`super-admin` system group, `contenter`, `reviewer`), `@RequirePermission(...)`, user management API, first-run setup, audit events.
 - Global `AuthGuard` on every `/api/**` route (opt out per handler with `@Public()`).
 - Hourly cleanup of expired sessions and provider payloads.
+- Storefront customers: phone or email, one-time code (OTP, pluggable generator and senders) or password,
+  `@CustomerAuth()` routes, customer auth hooks, sign-in methods and CORS origins managed in the admin.
 
 ## Wiring
 
@@ -41,7 +45,7 @@ oidc-provider reads its own requests as designed.
 ### Migrations
 
 Importing `@opencloudcms/oauth2` registers its core migrations (`oauth2_0001_init`, `oauth2_0002_user_locale`,
-`oauth2_0003_groups`) with `@opencloudcms/db`'s
+`oauth2_0003_groups`, `oauth2_0004_customers`) with `@opencloudcms/db`'s
 `coreMigrator()`. Any process that runs migrations must therefore load the package first:
 
 - The `opencloudcms` CLI and `@opencloudcms/core` do this themselves (`import '@opencloudcms/oauth2/migrations'`, a
@@ -71,6 +75,12 @@ Env values override the `auth` section of `opencloudcms.config.ts`.
 | `rateLimit.login` | 5 / 15 min per email, 20 / 15 min per IP | config only |
 | `idp.oidc` | disabled | `OPENCLOUDCMS_IDP_OIDC_ISSUER`, `OPENCLOUDCMS_IDP_OIDC_CLIENT_ID`, `OPENCLOUDCMS_IDP_OIDC_CLIENT_SECRET`, `OPENCLOUDCMS_IDP_OIDC_LABEL` |
 | admin seed | none | `OPENCLOUDCMS_ADMIN_EMAIL`, `OPENCLOUDCMS_ADMIN_PASSWORD`, `OPENCLOUDCMS_ADMIN_NAME`, `OPENCLOUDCMS_ADMIN_FORCE_RESET` |
+| `storefront.enabled` | `false` | config only (customer clients, routes and tables in use) |
+| `storefront.loginPath` | `/account/login` | config only (the site's sign-in page; the provider sends `?uid=<interaction>`) |
+| `storefront.phoneRegion` | `VN` | config only (region of phone numbers typed without `+`) |
+| `storefront.mobile.redirectUris` | none (no mobile client) | config only |
+| `storefront.otp` | `ttlSec: 300`, `maxAttempts: 5`, `resendSec: 60`, `perIdentifierPerHour: 5`, `perIpPerHour: 30` | config only |
+| `storefront.ttl` | `accessToken: 900`, `refreshToken: 7776000` (90 days), `sessionIdle: 2592000` (30 days), `sessionAbsolute: 7776000` | config only; separate from the admin TTLs |
 
 The BFF always calls its own provider at `http://127.0.0.1:${PORT ?? 4000}` (with the public URL's
 `X-Forwarded-Proto`/`X-Forwarded-Host`; for an http public URL the provider applies that host only to
@@ -93,6 +103,13 @@ oldest when full.
 | `POST /api/admin/groups`, `PATCH/DELETE /api/admin/groups/:id`, `GET /api/admin/permissions` | Group management (`settings.groups`) |
 | `/oauth2/*` | The OIDC provider (discovery, auth, token, jwks, end_session) and login interaction (`/oauth2/interaction/:uid`) |
 | `/oauth2/interaction/:uid/idp/:provider`, `/oauth2/idp/:provider/callback` | External IdP sign-in |
+| `GET /api/admin/customers?q=&limit=&offset=`, `GET /api/admin/customers/:id` | Customers, searched by identifier (`customers.read`) |
+| `PATCH /api/admin/customers/:id` `{ status?: 'active' \| 'disabled', name? }` | Disable / rename a customer; disabling ends their sessions and grants (`customers.manage`) |
+| `GET/PUT /api/admin/customer-auth/settings`, `POST …/preview` | Customer sign-in methods (`settings.customer-auth`), see [Admin settings](#admin-settings-customer-sign-in-and-cors) |
+| `GET/POST /api/admin/cors-origins`, `PATCH/DELETE /api/admin/cors-origins/:id` | CORS origins and web redirect URIs (`settings.cors`) |
+
+The customer routes (`/api/customer/**`, `/oauth2/interaction/:uid/customer/*`) are listed in
+[Customer endpoints](#customer-endpoints).
 
 Errors under `/api/**` look like `{ "error": { "code", "message", "issues"? } }`; failures inside the redirect chain
 answer `302 /admin/login?error=<code>`.
@@ -101,7 +118,8 @@ answer `302 /admin/login?error=<code>`.
 
 Permissions are a fixed list (`PERMISSIONS` / `Permission`, defined in `@opencloudcms/schema` and re-exported here):
 `content.read`, `content.create`, `content.update`, `content.delete`, `content.submit`, `content.publish`,
-`settings.users`, `settings.groups`, `settings.content-types`, `settings.languages`.
+`settings.users`, `settings.groups`, `settings.content-types`, `settings.languages`, `customers.read`,
+`customers.manage`, `settings.customer-auth`, `settings.cors`.
 
 A **group** (`auth_groups`: `key`, `name`, `roles text[]`, `system`) holds a set of permissions; a user
 (`auth_user_groups`) belongs to any number of groups and their effective permissions are the union, recomputed
@@ -194,8 +212,170 @@ There is no password reset by email. Another super admin can reset the password,
 `OPENCLOUDCMS_ADMIN_EMAIL`, `OPENCLOUDCMS_ADMIN_PASSWORD` and `OPENCLOUDCMS_ADMIN_FORCE_RESET=true` for one boot to reset
 that existing account's password and re-activate it (remove the flag and password variable afterwards, or it resets on every boot).
 
+## Clients and realms
+
+Clients are data, not a constant. Every client belongs to an **account realm**: `admin` (accounts in `auth_users`)
+or `customer` (accounts in `auth_customers`). The account lookup, grants, interaction routes and guards all resolve
+the realm from the client, so an account of one realm can never obtain tokens or sessions for a client of the other
+(a browser signed in to the admin that opens a storefront authorize URL lands on the customer sign-in page).
+
+| Client id | Realm | Kind | Redirect URIs | Present when |
+|---|---|---|---|---|
+| `opencloudcms-admin` | admin | confidential (BFF `/api/auth`) | `<publicUrl>/api/auth/callback` | always |
+| `opencloudcms-storefront` | customer | confidential (the site's BFF `/api/customer/auth`; secret derived from `OPENCLOUDCMS_SECRET`) | `<publicUrl>/api/customer/auth/callback` | `storefront.enabled` |
+| `opencloudcms-storefront-mobile` | customer | public, PKCE, refresh tokens | `storefront.mobile.redirectUris` | `storefront.enabled` and redirect URIs configured |
+| `opencloudcms-storefront-web` | customer | public, PKCE, refresh tokens | the redirect URIs of the admin-managed CORS origins | `storefront.enabled` |
+
+Customer clients get the scopes `openid profile email phone offline_access` and the storefront TTLs. Their
+interaction URL is the site's `storefront.loginPath`.
+
+## Customer sign-in (storefront)
+
+```ts
+// src/app.module.ts of a project
+OpenCloudCmsModule.forRoot({
+  // ...
+  auth: { storefront: { enabled: true, mobile: { redirectUris: ['com.mystore.app:/oauth/callback'] } } },
+  authHooks: [authHooks], // src/extensions/auth.hooks.ts
+  otp: { senders: { sms: mySmsSender, email: myEmailSender } }, // generator: RandomOtpGenerator by default
+});
+```
+
+A **customer** has one or more identifiers: `email` (trimmed, lower-cased) and/or `phone` (normalized to E.164 with
+`storefront.phoneRegion`: `0912 345 678`, `84912345678` and `+84912345678` are the same number). An identifier
+belongs to at most one customer. Customers sign in with:
+
+- **a one-time code (OTP)**: request a code for an identifier, then verify it. The first successful verification of
+  an unknown identifier creates the customer (sign-up). Codes are 6 digits, stored as HMAC-SHA256, single use,
+  expire after `otp.ttlSec`, allow `otp.maxAttempts` attempts, can be re-sent after `otp.resendSec`, and are rate
+  limited per identifier and per IP. A new code invalidates the previous one.
+- **a password**: identifier + password, for a customer who set one (a customer may have none). Forgot password is a
+  `reset` code followed by a new password; it ends all of the customer's sessions.
+
+Requesting a code (sign-in or reset) answers `202` immediately for known, unknown and disabled identifiers alike;
+sending runs in the background and a sender failure is only logged and audited (`customer.otp_failed`).
+
+### The site (BFF)
+
+`GET /api/customer/auth/login?returnTo=/account` starts the sign-in (as the confidential storefront client; tokens
+never reach the browser). The provider redirects to `storefront.loginPath?uid=<uid>`, where the site's page posts
+to the interaction routes below and follows the `redirectTo` they answer. The callback sets `oc_customer`
+(httpOnly, `path=/`, its own table `auth_customer_sessions`) and redirects to `returnTo` (a same-site path).
+Failures redirect to `storefront.loginPath?error=<code>`.
+
+### Mobile apps and storefronts on another domain
+
+Standard OAuth: open `/oauth2/auth` (system browser) with `client_id=opencloudcms-storefront-mobile` (or
+`-web`), PKCE S256 and one of the client's redirect URIs; the provider shows the site's sign-in page; exchange the
+code at `/oauth2/token`, refresh there, revoke at `/oauth2/token/revocation`. Customer routes accept the access token
+as `Authorization: Bearer <token>`. A browser storefront on another domain needs its origin allowed with *Customer API
+& sign-in* (see [Admin settings](#admin-settings-customer-sign-in-and-cors)); its redirect URIs become the web
+client's.
+
+### Customer endpoints
+
+All answer `Cache-Control: no-store`; errors are `{ error: { code, message, issues? } }`. Cookie requests that
+change something need a same-origin `Origin` header (`403 origin_mismatch`); bearer requests do not.
+
+| Route | Purpose |
+|---|---|
+| `GET /api/customer/auth/methods` | Public: `{ email: { otp, password } \| null, phone: … \| null }`, the methods the admin turned on (`null` = kind off) |
+| `GET /api/customer/auth/login?returnTo=`, `GET /api/customer/auth/callback` | Start / finish the site's sign-in (BFF) |
+| `POST /oauth2/interaction/:uid/customer/otp` `{ identifier }` | Send a sign-in code → `202 { resendAfterSec }` |
+| `POST /oauth2/interaction/:uid/customer/otp/verify` `{ identifier, code, name? }` | Verify it (unknown identifier: sign-up, `name` optional) → `{ redirectTo }` |
+| `POST /oauth2/interaction/:uid/customer/password` `{ identifier, password }` | Password sign-in → `{ redirectTo }` |
+| `GET /api/customer/auth/me` | `{ id, name, identifiers: { kind, value, verified }[] }` (cookie or bearer) |
+| `POST /api/customer/auth/logout` | Cookie: ends the session and clears `oc_customer`; bearer: revokes the grant → `{ redirectTo }` |
+| `POST /api/customer/account/password` `{ currentPassword?, newPassword }` | Set (no password yet) or change (current required; ends the other sessions) → 204 |
+| `PATCH /api/customer/account` `{ name }` | Rename |
+| `POST /api/customer/account/identifiers` `{ identifier }`, `POST …/identifiers/verify` `{ identifier, code }`, `DELETE …/identifiers/:id` | Add (verified by a code) / remove an identifier |
+| `POST /api/customer/auth/password-reset` `{ identifier }`, `POST …/password-reset/confirm` `{ identifier, code, newPassword }` | Forgot password (public) |
+
+Error codes: `invalid_identifier` 422, `identifier_kind_disabled` 422, `method_disabled` 422, `invalid_code` 401,
+`code_expired` 401, `invalid_credentials` 401, `account_disabled` 403, `rate_limited` 429 (`Retry-After`),
+`unauthenticated` 401. An expired interaction answers `200 { redirectTo }` that starts over.
+
+### Your own customer routes: `@CustomerAuth()`
+
+The prefix `/api/customer/**` belongs to this package; put project routes elsewhere (e.g. `/api/store/**`).
+
+```ts
+import { CurrentCustomer, CustomerAuth, type RequestCustomer } from '@opencloudcms/core';
+
+@CustomerAuth()
+@Controller('api/store/orders')
+export class OrdersController {
+  @Get()
+  list(@CurrentCustomer() customer: RequestCustomer) { /* customer.id, .name, .identifiers, .via, .clientId */ }
+}
+```
+
+`@CustomerAuth()` (on a class or a handler, on any path) authenticates with the customer realm only: the
+`oc_customer` cookie or a customer bearer token. An admin session never satisfies it, and a customer credential never
+satisfies any other route (admin routes keep requiring an admin session). A disabled customer is signed out on their
+next request. Never take the customer id from the request body: use `@CurrentCustomer()`.
+
+### OTP: generator and senders
+
+OTP has two pluggable parts. The `OtpService` issues and verifies codes; it never knows a fixed code.
+
+- `generator: OtpGenerator` (`generate(): string`): `RandomOtpGenerator` (default, 6 crypto-random digits) or
+  `FixedOtpGenerator('123456')` (development and tests).
+- `senders: { sms?: OtpSender, email?: OtpSender }` (`send({ channel, to, code, purpose, locale })`): one per
+  channel, supplied by the project (your SMS gateway, your mailer). `ConsoleOtpSender` logs the recipient and the code
+  (development).
+
+**Production guard.** With `NODE_ENV=production` and `storefront.enabled`, the app refuses to start if the
+generator is `FixedOtpGenerator`, or if an **enabled** identifier kind's channel (`phone` → `sms`, `email` →
+`email`) has no sender or a `ConsoleOtpSender`. Turning such a kind on later in the admin answers
+`409 otp_sender_missing`.
+
+### Customer auth hooks
+
+```ts
+// src/extensions/auth.hooks.ts
+import { AuthHookError, defineAuthHooks } from '@opencloudcms/core';
+
+export default defineAuthHooks({
+  beforeSignUp: async (input) => ({ name: input.name ?? 'Shopper' }), // or throw new AuthHookError('code', 'message')
+  afterSignUp: async (customer, ctx) => {},
+  afterSignIn: async (customer, ctx) => {}, // ctx.method: 'otp' | 'password', ctx.clientId
+  afterSignOut: async (customer, ctx) => {},
+  afterPasswordChange: async (customer, ctx) => {}, // ctx.reason: 'set' | 'change' | 'reset'
+});
+```
+
+Pass them as `authHooks: [...]`. `ctx = { db, ip?, userAgent? }`. `after*` hooks run after the change is committed;
+a `beforeSignUp` that throws `AuthHookError(code, message)` refuses the sign-up with `422 <code>`.
+
+## Admin settings: customer sign-in and CORS
+
+Both are stored in the database, audited and applied without a restart: each instance re-reads them at most every
+30 s, and immediately after its own write.
+
+**Settings → Customer sign-in** (`settings.customer-auth`; `GET/PUT /api/admin/customer-auth/settings`, audited
+`customer_auth.settings_update`). For each identifier kind (email, phone): on or off, and which methods it allows
+(OTP, password). Defaults: both kinds on with both methods. A kind that is off answers `422 identifier_kind_disabled`
+wherever it is used; a method that is off answers `422 method_disabled`; at least one kind with one method must stay
+on (`422 no_sign_in_method`). Turning a kind off keeps the identifiers; the page first shows how many customers would
+be left without a usable sign-in (`POST …/preview`) and asks to confirm.
+
+**Settings → CORS origins** (`settings.cors`; `/api/admin/cors-origins`, audited `cors.create|update|delete`).
+Each allowed origin (exact `scheme://host[:port]`, `https` except `localhost` / `127.0.0.1`) has a label and what it
+may call from a browser:
+
+- **Content API**: `/api/content/**`, methods `GET, HEAD, OPTIONS`;
+- **Customer API & sign-in**: `/oauth2/token`, `/oauth2/token/revocation`, userinfo, `/api/customer/**` and
+  `@CustomerAuth()` routes, methods `GET, POST, PATCH, DELETE, OPTIONS`; plus its **redirect URIs** (same origin),
+  which become the `opencloudcms-storefront-web` client's redirect and post-logout URIs.
+
+CORS answers allow the headers `Authorization, Content-Type`, always send `Vary: Origin` and never allow credentials:
+cross-origin calls use `Authorization: Bearer`, never cookies. Origins from code (`cors.origins` of
+`OpenCloudCmsModule.forRoot`) stay valid with the content scope and are shown read-only on the page.
+
 ## Known limits
 
-- The in-memory rate limiter is correct for a single instance only.
+- The in-memory rate limiter (also used for OTP limits) is correct for a single instance only.
 - Signing keys are not rotated automatically.
-- The BFF assumes the admin UI and the API share one origin.
+- The BFFs assume the admin UI, the site and the API share one origin.
+- No SMS or email delivery ships with the package: bring your own `OtpSender`s.

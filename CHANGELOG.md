@@ -12,6 +12,36 @@
 
 ### Added
 
+- **Storefront customers: sign-in, multi-client OAuth2, admin-managed sign-in methods and CORS** (spec 2026-11-30).
+  With `auth.storefront.enabled`, the embedded OAuth2/OIDC server serves customer clients next to the admin one, each
+  in its own account realm (`auth_customers`, migration `oauth2_0004_customers`): `opencloudcms-storefront` (the
+  site's BFF, `/api/customer/auth/login|callback|me|logout`, cookie `oc_customer`), `opencloudcms-storefront-mobile`
+  (PKCE, redirect URIs from `storefront.mobile.redirectUris`) and `opencloudcms-storefront-web` (PKCE, redirect URIs
+  from the CORS origins). Customers sign in with a phone number (E.164, default region `VN`) or email, by one-time
+  code or password; the first code sign-in creates the account. OTP is two pluggable parts, `otp.generator`
+  (`RandomOtpGenerator` by default, `FixedOtpGenerator` for development) and `otp.senders` per channel
+  (`ConsoleOtpSender` for development); production refuses to boot with the fake ones. `@CustomerAuth()` /
+  `@CurrentCustomer()` protect project routes (cookie or bearer; an admin session never passes, and a customer
+  credential never passes an admin route). Account routes (`/api/customer/account`: name, password set/change,
+  identifiers) and password reset (`/api/customer/auth/password-reset`). New admin pages Settings > Customer sign-in
+  (kinds and methods, with the number of customers left without a sign-in before saving) and Settings > CORS origins
+  (content and/or customer scope, redirect URIs; applied without restart), and the customers API
+  (`/api/admin/customers`). New permissions `customers.read`, `customers.manage`, `settings.customer-auth`,
+  `settings.cors` (Super Admin has them; give them to other groups as needed). Customer auth hooks
+  (`defineAuthHooks`: `beforeSignUp`, `afterSignUp`, `afterSignIn`, `afterSignOut`, `afterPasswordChange`) are passed
+  as `authHooks`. See "Customer sign-in" in `packages/oauth2/README.md`.
+- **Entry hooks: `afterCreate`, `afterUpdate`, `beforeTransition` / `afterTransition` and `ctx.actor`.** `after*`
+  run after commit with the stored draft; transition hooks cover review `submit`, `withdraw`, `reject`; every hook
+  gets `ctx.actor` (`admin`, `customer` or `system`). `PrivateEntriesService` calls take `{ customer: { id } }` to
+  act on a customer's behalf.
+- **my-store: customer sign-in, orders and account pages.** `/account/login` (only the methods the admin enabled),
+  `/account` (profile, quick order, orders, set/change password, sign out) and `/account/orders/<code>`; a
+  `StoreModule` with `POST /api/store/orders` (prices from the published products, server-generated `code`, written
+  through `PrivateEntriesService` with the customer) and `GET /api/store/orders[/:code]` (own orders only); `order`
+  gets a readOnly, indexed `customerId` (migration `20261201000605_add_order_customer_id`); `order.hooks.ts`
+  (`afterCreate`) and `auth.hooks.ts`. Development only: the example enables the storefront with the fixed code
+  `123456` printed in the server log, and leaves it off under `NODE_ENV=production` until real senders are plugged in.
+
 - **Collection lists, slug patterns and entry detail pages** (spec 2026-11-27). A `CollectionList` element puts a
   repeating list inside a block (the rest renders once): in the Block builder's "Data" category, with its content type,
   filters, sort, limit, layout, empty text, page-editor options and a "List with heading" template. Slug fields hold
