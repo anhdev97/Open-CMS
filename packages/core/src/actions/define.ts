@@ -21,7 +21,11 @@ export interface ActionContext {
   db: Kysely<any>;
   /** Writes (`create`, `update`, `remove`) report the customer (or `system`) to entry hooks as `ctx.actor`. */
   entries: EntriesService;
-  /** Writes (`create`, `update`, `remove`) run on behalf of the customer, when there is one. */
+  /**
+   * Writes (`create`, `update`, `remove`) run on behalf of the customer, when there is one. Reads (`get`, `list`) are
+   * NOT scoped to the customer: filter by the owner field yourself (e.g. `filter: { customer: ctx.customer.id }`)
+   * before returning private entries.
+   */
   private: PrivateEntriesService;
   /** The published page the trigger is on (`path` is '' for a detail template), or null when unknown. */
   page: { documentId: string; path: string } | null;
@@ -47,6 +51,10 @@ export interface ActionSpec<P extends ParamsShape | undefined, I extends z.ZodTy
   requireCustomer?: boolean;
   /** Default false. Whether the client runner may run it in draft preview. */
   previewSafe?: boolean;
+  /**
+   * Fixed-window limits per IP (`action:<name>:ip:<ip>`) and per signed-in customer (`action:<name>:cust:<id>`).
+   * There is no default limit: set `perIp` for public write actions (`perCustomer` alone never limits anonymous callers).
+   */
   rateLimit?: ActionRateLimit;
   run(args: { params: ParamValues<P>; input: InputOf<I> }, ctx: ActionContext): unknown | Promise<unknown>;
 }

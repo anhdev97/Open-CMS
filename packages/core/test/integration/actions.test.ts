@@ -14,7 +14,7 @@ const productDef = defineContentType({
   id: 'ct_acprod',
   apiId: 'product',
   displayName: 'Product',
-  fields: { title: f.text({ id: 'fld_acptit' }) },
+  fields: { title: f.text({ id: 'fld_acptit', localizable: true }) },
 } as any);
 const orderDef = defineContentType({
   id: 'ct_acordr',
@@ -63,6 +63,33 @@ const actions = [
     },
   }),
   defineAction('huge', { label: { 'en-US': 'Huge' }, run: () => ({ blob: 'x'.repeat(70_000) }) }),
+  defineAction('where', {
+    label: { 'en-US': 'Where' },
+    params: { product: p.entryRef('product') },
+    run: ({ params }, ctx) => ({ page: ctx.page, locale: ctx.locale, product: params.product ?? null }),
+  }),
+  defineAction('async-input', {
+    label: { 'en-US': 'Async input' },
+    input: z.object({ code: z.string().refine(async (v) => v === 'ok', 'Bad code') }),
+    run: ({ input }) => input,
+  }),
+  defineAction('per-customer', {
+    label: { 'en-US': 'Per customer' },
+    rateLimit: { perCustomer: 1, windowSec: 60 },
+    run: (_a, ctx) => ctx.customer?.id ?? null,
+  }),
+  defineAction('loose-issues', {
+    label: { 'en-US': 'Loose issues' },
+    run: () => {
+      throw new ActionError('nope', 'Nope', [
+        { path: ['input', 'a'], message: 'ok', secret: 'leak' } as any,
+        { path: 'input.b', message: 'bad path' } as any,
+        { path: ['input', { x: 1 }], message: 'bad segment' } as any,
+        { path: ['input', 'c'] } as any,
+        null as any,
+      ]);
+    },
+  }),
   defineAction('limited', {
     label: { 'en-US': 'Limited' },
     rateLimit: { perIp: 2, windowSec: 60 },
@@ -77,6 +104,8 @@ describe('server actions', () => {
   let customerId = '';
   let publishedId = '';
   let draftId = '';
+  let viProductId = '';
+  let viPageId = '';
 
   const admin = async (path: string, body?: unknown) => {
     const res = await fetch(`${t.baseUrl}${path}`, {
@@ -106,6 +135,7 @@ describe('server actions', () => {
       otp: { generator: new FixedOtpGenerator('123456'), senders: { sms: { send: async () => {} }, email: { send: async () => {} } } },
       hooks: [defineHooks('order', { beforeCreate: (data, ctx) => (actorsSeen.push(ctx.actor), data) })],
       actions,
+      locales: ['en-US', 'vi-VN'],
     });
     const setup = await fetch(`${t.baseUrl}/api/auth/setup`, {
       method: 'POST',
@@ -122,6 +152,12 @@ describe('server actions', () => {
     publishedId = pub.body.data.documentId;
     expect((await admin(`/api/admin/content/product/${publishedId}/publish`)).status).toBeLessThan(300);
     draftId = (await admin('/api/admin/content/product', { title: 'Draft only' })).body.data.documentId;
+    viProductId = (await admin('/api/admin/content/product?locale=vi-VN', { title: 'Áo' })).body.data.documentId;
+    expect((await admin(`/api/admin/content/product/${viProductId}/publish`)).status).toBeLessThan(300);
+    const page = await admin('/api/admin/content/opencloudcmsPage?locale=vi-VN', { title: 'Sản phẩm', path: '/san-pham' });
+    expect(page.status, JSON.stringify(page.body)).toBeLessThan(300);
+    viPageId = page.body.data.documentId;
+    expect((await admin(`/api/admin/content/opencloudcmsPage/${viPageId}/publish`)).status).toBeLessThan(300);
 
     const login = await customerLogin(t, 'shopper@example.com', { name: 'Shopper' });
     expect(login.sessionCookie).toBeTruthy();
@@ -210,6 +246,74 @@ describe('server actions', () => {
       expect(res.status, `${name}: ${res.text}`).toBe(422);
       expect(res.body.error.issues).toContainEqual(expect.objectContaining({ path: ['params', name] }));
     }
+  });
+
+  it('__proto__ / constructor keys in params → 422', async () => {
+    for (const key of ['__proto__', 'constructor', 'toString']) {
+      const res = await fetch(`${t.baseUrl}/api/actions/echo`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: t.url },
+        body: `{"id":"${randomUUID()}","params":{"${key}":{"polluted":true}}}`,
+      });
+      const body = (await res.json()) as any;
+      expect(res.status, key).toBe(422);
+      expect(body.error.issues, key).toContainEqual(expect.objectContaining({ path: ['params', key] }));
+    }
+    expect(({} as any).polluted).toBeUndefined();
+  });
+
+  it('non-empty input to an action without input → 422 [input]', async () => {
+    const res = await act('echo', { input: { anything: 1 } });
+    expect(res.status).toBe(422);
+    expect(res.body.error.issues).toContainEqual(expect.objectContaining({ path: ['input'] }));
+    expect((await act('echo', { input: {} })).status).toBe(200);
+  });
+
+  it('async input refinements → 422, not a crash', async () => {
+    const bad = await act('async-input', { input: { code: 'no' } });
+    expect(bad.status, bad.text).toBe(422);
+    expect(bad.body.error.issues).toContainEqual(expect.objectContaining({ path: ['input', 'code'], message: 'Bad code' }));
+    const good = await act('async-input', { input: { code: 'ok' } });
+    expect(good.status, good.text).toBe(200);
+    expect(good.body.result).toEqual({ code: 'ok' });
+  });
+
+  it('ctx.page / ctx.locale come from the published page in its locale; entryRef published only there passes', async () => {
+    const res = await act('where', { page: { documentId: viPageId, locale: 'vi-VN' }, params: { product: viProductId } });
+    expect(res.status, res.text).toBe(200);
+    expect(res.body.result).toEqual({ page: { documentId: viPageId, path: '/san-pham' }, locale: 'vi-VN', product: viProductId });
+    const unknown = await act('where', { page: { documentId: randomUUID(), locale: 'fr-FR' } });
+    expect(unknown.status, unknown.text).toBe(200);
+    expect(unknown.body.result).toEqual({ page: null, locale: 'en-US', product: null });
+    const bad = await act('where', { page: { documentId: 'nope' } });
+    expect(bad.status).toBe(422);
+    expect(bad.body.error.issues).toContainEqual(expect.objectContaining({ path: ['page', 'documentId'] }));
+  });
+
+  it('perCustomer limits per customer key; anonymous callers are not counted against it', async () => {
+    expect((await act('per-customer', {}, { cookie: customerCookie })).status).toBe(200);
+    const second = await act('per-customer', {}, { cookie: customerCookie });
+    expect(second.status).toBe(429);
+    expect(second.body.error.code).toBe('rate_limited');
+    expect(Number(second.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect((await act('per-customer')).status).toBe(200);
+    expect((await act('per-customer')).status).toBe(200);
+  });
+
+  it('an invalid bearer on an optional-customer action leaves no WWW-Authenticate; a required one keeps it', async () => {
+    const opt = await act('echo', {}, { authorization: 'Bearer not-a-real-token' });
+    expect(opt.status).toBe(200);
+    expect(opt.headers.get('www-authenticate')).toBeNull();
+    const req = await act('place', { input: { note: 'x' } }, { authorization: 'Bearer not-a-real-token' });
+    expect(req.status).toBe(401);
+    expect(req.headers.get('www-authenticate')).toMatch(/Bearer/);
+  });
+
+  it('ActionError issues are reduced to { path, message } and malformed ones dropped', async () => {
+    const res = await act('loose-issues');
+    expect(res.status).toBe(422);
+    expect(res.body.error).toEqual({ code: 'nope', message: 'Nope', issues: [{ path: ['input', 'a'], message: 'ok' }] });
+    expect(res.text).not.toContain('leak');
   });
 
   it('entryRef of a draft-only entry → 422', async () => {
@@ -318,6 +422,27 @@ describe('server actions at boot', () => {
       (e: Error) => e,
     );
     expect(err?.message).toContain('private');
+  }, 60_000);
+
+  it('a database error during the entryRef check → 500 action_failed', async () => {
+    // Registered from options but without tables (no generated migration): the lookup fails in the database.
+    const t = await createCoreTestApp({
+      contentTypes: [productDef],
+      actions: [defineAction('look', { label: { 'en-US': 'x' }, params: { product: p.entryRef('product') }, run: () => 'ran' })],
+    });
+    try {
+      const res = await fetch(`${t.baseUrl}/api/actions/look`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: t.url },
+        body: JSON.stringify({ id: randomUUID(), params: { product: randomUUID() } }),
+      });
+      const text = await res.text();
+      expect(res.status, text).toBe(500);
+      expect(JSON.parse(text).error.code).toBe('action_failed');
+      expect(text).not.toMatch(/relation|ct_/);
+    } finally {
+      await t.close();
+    }
   }, 60_000);
 
   it('defineAction refuses an invalid name', () => {

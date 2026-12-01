@@ -22,6 +22,19 @@ const first = (v: unknown): string | undefined =>
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
+const isSegment = (s: unknown): s is string | number => typeof s === 'string' || (typeof s === 'number' && Number.isFinite(s));
+
+/** `ActionError` issues as sent: only `{ path: (string | number)[], message: string }`; anything else is dropped. */
+function cleanIssues(issues: unknown): ParamIssue[] {
+  if (!Array.isArray(issues)) return [];
+  const out: ParamIssue[] = [];
+  for (const i of issues) {
+    if (!isObject(i) || !Array.isArray(i.path) || !i.path.every(isSegment) || typeof i.message !== 'string') continue;
+    out.push({ path: [...i.path], message: i.message });
+  }
+  return out;
+}
+
 /** `EntriesService` whose writes report `actor` to entry hooks unless the call names one. */
 function entriesAs(svc: EntriesService, actor: HookActor): EntriesService {
   const bound = Object.create(svc) as EntriesService;
@@ -102,6 +115,8 @@ export class ActionsController {
     if (action.requireCustomer && !customer) {
       return fail(401, 'unauthenticated', 'Sign in to continue', { signIn: this.authConfig.storefront.loginPath });
     }
+    // An unusable bearer on an action that runs without a customer is not a challenge: the answer is not a 401.
+    if (!customer) res.removeHeader('WWW-Authenticate');
 
     const ip = req.ip ?? 'unknown';
     const limited = this.rateLimit(action, ip, customer);
@@ -117,15 +132,24 @@ export class ActionsController {
     if (pageIn !== undefined && pageIn !== null && (!isObject(pageIn) || !isUuid(pageIn.documentId))) {
       issues.push({ path: ['page', 'documentId'], message: 'Expected a page id' });
     }
-    const params = await this.registry.validateParams(action, b.params);
-    issues.push(...params.issues);
-    const input = this.validateInput(action, b.input);
-    issues.push(...input.issues);
+    const page = isObject(pageIn) ? pageIn : undefined;
+    const locale = this.localeOf(page?.locale);
+    let params: { values: Record<string, unknown>; issues: ParamIssue[] };
+    let input: { value: unknown; issues: ParamIssue[] };
+    let pageCtx: ActionContext['page'] = null;
+    try {
+      params = await this.registry.validateParams(action, b.params, locale);
+      input = await this.validateInput(action, b.input);
+      if (page && isUuid(page.documentId)) pageCtx = await this.pageOf(page.documentId, locale);
+    } catch (e) {
+      // Database errors of the entryRef / page lookups, a throwing refinement of the input schema.
+      this.logger.error(`Action "${action.name}" could not be validated: ${(e as Error)?.stack ?? String(e)}`);
+      return fail(500, 'action_failed', 'The action failed');
+    }
+    issues.push(...params.issues, ...input.issues);
     if (!isObject(body)) issues.unshift({ path: [], message: 'Expected a JSON object' });
     if (issues.length) return fail(422, 'validation_failed', 'Invalid request', { issues });
 
-    const page = isObject(pageIn) ? pageIn : undefined;
-    const locale = this.localeOf(page?.locale);
     const ctx: ActionContext = {
       customer,
       locale,
@@ -134,7 +158,7 @@ export class ActionsController {
       db: this.db,
       entries: entriesAs(this.entries, customer ? { kind: 'customer', id: customer.id } : { kind: 'system' }),
       private: privateAs(this.privateEntries, customer),
-      page: page ? await this.pageOf(page.documentId as string, locale) : null,
+      page: pageCtx,
       requestId: (b.id as string).toLowerCase(),
     };
 
@@ -143,7 +167,8 @@ export class ActionsController {
       result = await action.run({ params: params.values, input: input.value }, ctx);
     } catch (e) {
       if (e instanceof ActionError) {
-        return fail(422, e.code, e.message, Array.isArray(e.issues) ? { issues: e.issues } : {});
+        const clean = cleanIssues(e.issues);
+        return fail(422, String(e.code), String(e.message), clean.length ? { issues: clean } : {});
       }
       this.logger.error(`Action "${action.name}" failed: ${(e as Error)?.stack ?? String(e)}`);
       return fail(500, 'action_failed', 'The action failed');
@@ -179,12 +204,13 @@ export class ActionsController {
     return 0;
   }
 
-  private validateInput(action: ActionDefinition, raw: unknown): { value: unknown; issues: ParamIssue[] } {
+  private async validateInput(action: ActionDefinition, raw: unknown): Promise<{ value: unknown; issues: ParamIssue[] }> {
     if (!action.input) {
       const empty = raw === undefined || raw === null || (isObject(raw) && Object.keys(raw).length === 0);
       return empty ? { value: undefined, issues: [] } : { value: undefined, issues: [{ path: ['input'], message: 'This action takes no input' }] };
     }
-    const r = action.input.safeParse(raw ?? {});
+    // Async refinements / transforms are allowed in input schemas.
+    const r = await action.input.safeParseAsync(raw ?? {});
     if (r.success) return { value: r.data, issues: [] };
     return {
       value: undefined,

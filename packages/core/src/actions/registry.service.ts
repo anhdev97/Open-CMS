@@ -73,7 +73,7 @@ export class ActionsRegistry {
    * Validates browser-sent params against the action's params (untrusted): unknown keys, shapes, and that every
    * entryRef names a published entry of its (public) type. Issues carry `path: ['params', <name>]`.
    */
-  async validateParams(action: ActionDefinition, raw: unknown): Promise<{ values: Record<string, unknown>; issues: ParamIssue[] }> {
+  async validateParams(action: ActionDefinition, raw: unknown, locale?: string): Promise<{ values: Record<string, unknown>; issues: ParamIssue[] }> {
     const issues: ParamIssue[] = [];
     const values: Record<string, unknown> = {};
     if (raw !== undefined && raw !== null && (typeof raw !== 'object' || Array.isArray(raw))) {
@@ -89,7 +89,7 @@ export class ActionsRegistry {
         issues.push({ path: ['params', k], message: r.message });
         continue;
       }
-      if (r.value !== undefined && s.kind === 'entryRef' && !(await this.isPublished(s.apiId, r.value as string))) {
+      if (r.value !== undefined && s.kind === 'entryRef' && !(await this.isPublished(s.apiId, r.value as string, locale))) {
         issues.push({ path: ['params', k], message: 'No such entry' });
         continue;
       }
@@ -98,11 +98,12 @@ export class ActionsRegistry {
     return { values, issues };
   }
 
-  private async isPublished(apiId: string, documentId: string): Promise<boolean> {
+  /** Database errors propagate (the controller answers them as `500 action_failed`). */
+  private async isPublished(apiId: string, documentId: string, locale?: string): Promise<boolean> {
     const def = this.content.all().find((d) => d.apiId === apiId);
     if (!def || def.private) return false;
     try {
-      await this.entries.get(apiId, documentId, 'published');
+      await this.entries.get(apiId, documentId, 'published', locale);
       return true;
     } catch (e) {
       if (e instanceof NotFoundException) return false;
