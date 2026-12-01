@@ -4,7 +4,8 @@ import { EntriesService } from '../entries.service';
 import { OPENCLOUDCMS_OPTIONS, type ResolvedOpenCloudCmsOptions } from '../options';
 import { ContentRegistry } from '../registry.service';
 import { RESERVED_ACTION_NAMES, type ActionDefinition } from './define';
-import { checkParam, describeParam, type ParamDescriptor, type ParamIssue } from './params';
+import { buildActionManifest } from './manifest';
+import { checkParam, type ParamDescriptor, type ParamIssue } from './params';
 
 export interface ActionManifestEntry {
   name: string;
@@ -49,16 +50,7 @@ export class ActionsRegistry {
       }
       this.byName.set(a.name, a);
     }
-    this.cachedManifest = {
-      actions: [...this.byName.values()].map((a) => ({
-        name: a.name,
-        label: a.label,
-        params: Object.entries(a.params).map(([k, s]) => describeParam(k, s)),
-        hasInput: a.input !== undefined,
-        requireCustomer: a.requireCustomer,
-        previewSafe: a.previewSafe,
-      })),
-    };
+    this.cachedManifest = buildActionManifest([...this.byName.values()]);
   }
 
   get(name: string): ActionDefinition | undefined {

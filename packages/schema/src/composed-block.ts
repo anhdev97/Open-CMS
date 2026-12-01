@@ -1,6 +1,6 @@
 // Pure spec types, validation and versioning for composed (builder-made) page blocks.
 // Must not import from `node:*` (bundled for the browser and shared with Nest and the blocks package).
-import { ANCHOR_ID_RE, OVERLAY_NAME_RE, validateButtonAction } from './actions';
+import { ANCHOR_ID_RE, OVERLAY_NAME_RE, validateButtonAction, type ActionManifest } from './actions';
 import { AUTOCOMPLETE_TOKENS, FORM_CONTROL_NAME_RE, INPUT_TYPES, MAX_OPTION_VALUE, optionValues, validateOptions } from './form-controls';
 import { validateLocalizedText } from './groups';
 import type { LocalizedText } from './i18n';
@@ -390,6 +390,11 @@ export interface ValidateComposedOptions {
    * the bound type is in the set; when absent (no type context), such an `entryUrl` is accepted.
    */
   detailTypes?: ReadonlySet<string>;
+  /**
+   * The server's action manifest. When given, `run` actions must name one of its actions or a built-in, with valid
+   * params; when absent only their shape is checked.
+   */
+  actions?: ActionManifest;
 }
 
 /** Key names a CollectionList may not take (besides manual field names and the other lists' keys). */
@@ -630,11 +635,11 @@ export function validateComposedSpec(spec: unknown, opts: ValidateComposedOption
       }
       if (n.props.action !== undefined) {
         if (el === 'Form') { /* checked below: run only */ }
-        else if (ACTION_ELEMENTS.includes(el)) for (const i of validateButtonAction(n.props.action, [...pp, 'action'])) add(i.path, i.message);
+        else if (ACTION_ELEMENTS.includes(el)) for (const i of validateButtonAction(n.props.action, [...pp, 'action'], opts.actions)) add(i.path, i.message);
         else add([...pp, 'action'], 'action is only allowed on Button, Image, Box and Card');
       }
       if (el === 'Form' && n.props.action !== undefined) {
-        const fa = validateButtonAction(n.props.action, [...pp, 'action']);
+        const fa = validateButtonAction(n.props.action, [...pp, 'action'], opts.actions);
         for (const i of fa) add(i.path, i.message);
         if (fa.length === 0 && (n.props.action as { type?: unknown }).type !== 'run') add([...pp, 'action'], "a Form's action must be a run action");
       }

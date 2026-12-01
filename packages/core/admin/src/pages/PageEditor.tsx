@@ -383,6 +383,11 @@ function Editor({ documentId, locale, defaultLocale, locales, entry, theme, base
       if (e instanceof ApiError && e.code === 'unknown_block') {
         const names = e.issues.map((i) => (i as { path?: unknown[] }).path?.[0]).filter(Boolean).join(', ');
         toast.error(t('pageEditor.publishUnknownBlocks', { names }));
+      } else if (e instanceof ApiError && e.code === 'unknown_action') {
+        const names = e.issues.map((i) => (i as { path?: unknown[] }).path?.[0]).filter(Boolean).join(', ');
+        toast.error(t('pageEditor.publishUnknownActions', { names }));
+      } else if (e instanceof ApiError && e.code === 'invalid_action_params') {
+        toast.error(t('pageEditor.publishInvalidActions'));
       } else toast.error(errorMessage(e));
     } finally {
       setPublishing(false);

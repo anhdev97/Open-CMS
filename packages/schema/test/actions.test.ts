@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ANCHOR_ID_RE, OVERLAY_NAME_RE, validateButtonAction, type ActionManifest } from '../src/actions';
+import { ANCHOR_ID_RE, CURRENT_ENTRY, OVERLAY_NAME_RE, resolveActionEntry, validateButtonAction, type ActionManifest } from '../src/actions';
+import { validateComposedSpec } from '../src/composed-block';
 
 const paths = (v: unknown) => validateButtonAction(v, ['a']).map((i) => i.path.join('.'));
 
@@ -50,17 +51,74 @@ describe('run action', () => {
     expect(paths({ type: 'run', name: 'ok-name', params: [] })).toEqual(['a.params']);
     expect(paths({ type: 'overlay', op: 'open', target: 'menu' })).toEqual([]);
   });
+  const ID = '0b6f4c1e-8a7d-4f43-9a52-1f0c2d3e4f50';
   it('with a manifest', () => {
-    expect(m({ type: 'run', name: 'place-order', params: { productId: 'abc', qty: 1, size: 'm' } })).toEqual([]);
+    expect(m({ type: 'run', name: 'place-order', params: { productId: ID, qty: 1, size: 'm' } })).toEqual([]);
     expect(m({ type: 'run', name: 'nope' })).toEqual(['a.name|unknown_action']);
     expect(m({ type: 'run', name: 'place-order' }).map((x) => x.split('|')[0])).toEqual(['a.params.productId']);
-    expect(m({ type: 'run', name: 'place-order', params: { productId: 'abc', qty: 'x' } }).map((x) => x.split('|')[0])).toEqual(['a.params.qty']);
-    expect(m({ type: 'run', name: 'place-order', params: { productId: 'abc', gift: 'yes' } }).map((x) => x.split('|')[0])).toEqual(['a.params.gift']);
-    expect(m({ type: 'run', name: 'place-order', params: { productId: 'abc', size: 'xl' } }).map((x) => x.split('|')[0])).toEqual(['a.params.size']);
-    expect(m({ type: 'run', name: 'place-order', params: { productId: 'abc', price: 1 } }).map((x) => x.split('|')[0])).toEqual(['a.params.price']);
+    expect(m({ type: 'run', name: 'place-order', params: { productId: ID, qty: 'x' } }).map((x) => x.split('|')[0])).toEqual(['a.params.qty']);
+    expect(m({ type: 'run', name: 'place-order', params: { productId: ID, gift: 'yes' } }).map((x) => x.split('|')[0])).toEqual(['a.params.gift']);
+    expect(m({ type: 'run', name: 'place-order', params: { productId: ID, size: 'xl' } }).map((x) => x.split('|')[0])).toEqual(['a.params.size']);
+    expect(m({ type: 'run', name: 'place-order', params: { productId: ID, price: 1 } }).map((x) => x.split('|')[0])).toEqual(['a.params.price']);
   });
   it('built-in client actions need no manifest entry and take no params', () => {
     for (const name of ['sign-in', 'sign-out', 'navigate-back']) expect(m({ type: 'run', name })).toEqual([]);
     expect(m({ type: 'run', name: 'sign-in', params: { a: 1 } }).map((x) => x.split('|')[0])).toEqual(['a.params.a']);
+  });
+  it('checks param values like the server: entryRef uuid, number min/max, text max, url rule', () => {
+    const man: ActionManifest = { actions: [{ name: 'act', params: [
+      { name: 'ref', required: false, kind: 'entryRef', apiId: 'product' },
+      { name: 'n', required: false, kind: 'number', min: 1, max: 5 },
+      { name: 't', required: false, kind: 'text', max: 3 },
+      { name: 'u', required: false, kind: 'url' },
+    ] }] };
+    const bad = (params: Record<string, unknown>) => validateButtonAction({ type: 'run', name: 'act', params }, ['a'], man).map((i) => i.path.join('.'));
+    expect(bad({ ref: ID, n: 1, t: 'abc', u: '/cart' })).toEqual([]);
+    expect(bad({ ref: ID.toUpperCase(), n: 5, u: 'https://example.com/x' })).toEqual([]);
+    expect(bad({ ref: 'abc' })).toEqual(['a.params.ref']);
+    expect(bad({ n: 0 })).toEqual(['a.params.n']);
+    expect(bad({ n: 6 })).toEqual(['a.params.n']);
+    expect(bad({ t: 'abcd' })).toEqual(['a.params.t']);
+    for (const u of ['//evil.com', '/a\\b', 'http://example.com', 'javascript:alert(1)', '/a\nb', 'cart']) expect(bad({ u }), u).toEqual(['a.params.u']);
+    // An empty string is absent (as on the server).
+    expect(bad({ t: '' })).toEqual([]);
+  });
+  it('accepts the current-entry binding for an entryRef param only', () => {
+    expect(CURRENT_ENTRY).toBe('@entry');
+    expect(m({ type: 'run', name: 'place-order', params: { productId: CURRENT_ENTRY } })).toEqual([]);
+    expect(m({ type: 'run', name: 'place-order', params: { productId: ID, note: CURRENT_ENTRY } })).toEqual([]);
+    expect(m({ type: 'run', name: 'place-order', params: { productId: ID, size: CURRENT_ENTRY } }).map((x) => x.split('|')[0])).toEqual(['a.params.size']);
+  });
+});
+
+describe('resolveActionEntry', () => {
+  const ID = '0b6f4c1e-8a7d-4f43-9a52-1f0c2d3e4f50';
+  it('replaces the current-entry binding by the entry id; drops it without an entry', () => {
+    const a = { type: 'run' as const, name: 'place-order', params: { productId: CURRENT_ENTRY, qty: 2 } };
+    expect(resolveActionEntry(a, ID)).toEqual({ type: 'run', name: 'place-order', params: { productId: ID, qty: 2 } });
+    expect(resolveActionEntry(a, null)).toEqual({ type: 'run', name: 'place-order', params: { qty: 2 } });
+    expect(a.params.productId).toBe(CURRENT_ENTRY);
+  });
+  it('returns other actions as they are', () => {
+    const o = { type: 'overlay' as const, op: 'open' as const, target: 'x' };
+    expect(resolveActionEntry(o, ID)).toBe(o);
+    const r = { type: 'run' as const, name: 'x-y', params: { a: 1 } };
+    expect(resolveActionEntry(r, ID)).toBe(r);
+    expect(resolveActionEntry(undefined, ID)).toBeUndefined();
+  });
+});
+
+describe('composed spec with the action manifest', () => {
+  const spec = (action: unknown) => ({
+    id: 'blk_abc123', name: 'Buy', label: { 'en-US': 'Buy' }, category: 'basic', version: 1, fields: {},
+    tree: { el: 'Box', children: [{ el: 'Button', props: { action }, bind: { label: { from: 'const', value: 'Buy' } } }] },
+  });
+  const man: ActionManifest = { actions: [{ name: 'place-order', params: [{ name: 'qty', required: true, kind: 'number' }] }] };
+  it('checks run actions against the manifest when given (unknown name, params); built-ins pass', () => {
+    expect(validateComposedSpec(spec({ type: 'run', name: 'nope' }))).toEqual([]);
+    expect(validateComposedSpec(spec({ type: 'run', name: 'nope' }), { actions: man }).map((i) => i.message)).toEqual(['unknown_action']);
+    expect(validateComposedSpec(spec({ type: 'run', name: 'place-order' }), { actions: man }).map((i) => i.path.join('.'))).toEqual(['tree.children.0.props.action.params.qty']);
+    expect(validateComposedSpec(spec({ type: 'run', name: 'place-order', params: { qty: 1 } }), { actions: man })).toEqual([]);
+    expect(validateComposedSpec(spec({ type: 'run', name: 'sign-out' }), { actions: man })).toEqual([]);
   });
 });

@@ -8,6 +8,7 @@ import { isColorValue, type ThemeDefinition } from '@opencloudcms/schema';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { t } from '../../i18n';
 import { api } from '../../lib/api';
+import { EditorActionScope } from '../EditorActionScope';
 
 export interface ThemeModel {
   /** The project theme; null when the project has none (or it could not be loaded). */
@@ -44,10 +45,11 @@ export function CanvasTheme() {
 
 /** Puck `overrides.iframe`: the canvas document with the theme's colour variables. */
 export function CanvasFrame({ children }: { children?: ReactNode }) {
+  // Action triggers on the canvas (page blocks, the base page frame, builder elements) never run: "Runs <label>".
   return (
     <>
       <CanvasTheme />
-      {children}
+      <EditorActionScope>{children}</EditorActionScope>
     </>
   );
 }

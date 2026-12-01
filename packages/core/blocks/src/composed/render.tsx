@@ -2,7 +2,7 @@
 // primitives. Isomorphic (server components, editor canvas, CJS): no hooks, no browser or Node globals.
 import { Fragment, type ReactNode } from 'react';
 import type { ButtonVariant } from '../ui/tokens';
-import { localizedText, type BindSource, type CollectionListProps, type Locale, type ComposedBlockSpec, type ComposedNode, type Responsive, type Track } from '@opencloudcms/schema';
+import { localizedText, resolveActionEntry, type BindSource, type CollectionListProps, type Locale, type ComposedBlockSpec, type ComposedNode, type Responsive, type Track } from '@opencloudcms/schema';
 import type { ColorToken, SpacingToken } from '../types';
 import { Badge, Button, DateText, Divider, Heading, Image, Price, Spacer, Text, validAction } from '../ui/content';
 import { Box, Card, Columns, Grid, Stack } from '../ui/layout';
@@ -72,6 +72,17 @@ function visible(ctx: Ctx, n: ComposedNode): boolean {
   return h.present(v) === (c.is === 'present');
 }
 
+/**
+ * The node's valid action with `entryRef` params bound to the current entry (`CURRENT_ENTRY`) set to the `documentId`
+ * of the entry where it sits (block binding or CollectionList item). Without an entry they stay bound: the trigger
+ * then sends the page's entry (a detail template's `ActionScope` entry) or drops them.
+ */
+const actionOf = (ctx: Ctx, n: ComposedNode) => {
+  const id = ctx.entry?.documentId;
+  const action = validAction(n.props?.action);
+  return typeof id === 'string' ? resolveActionEntry(action, id) : action;
+};
+
 /** Bound value if `bind[k]` is set, else the fixed `props[k]`. */
 const val = (ctx: Ctx, n: ComposedNode, k: string): unknown => (n.bind && has(n.bind, k) ? source(ctx, n.bind[k]) : n.props?.[k]);
 const tok = <T,>(v: unknown) => v as T;
@@ -138,7 +149,7 @@ function renderNode(ctx: Ctx, n: ComposedNode, key?: number): ReactNode {
           background={tok<ColorToken>(p.background)}
           style={st}
           href={boundHref(ctx, n)}
-          action={validAction(p.action)}
+          action={actionOf(ctx, n)}
           ariaLabel={str(p.ariaLabel)}
           describedBy={describedBy(ctx, n)}
         >
@@ -188,7 +199,7 @@ function renderNode(ctx: Ctx, n: ComposedNode, key?: number): ReactNode {
           bordered={p.bordered !== false}
           style={st}
           href={boundHref(ctx, n)}
-          action={validAction(p.action)}
+          action={actionOf(ctx, n)}
           ariaLabel={str(p.ariaLabel)}
           describedBy={describedBy(ctx, n)}
         >
@@ -232,7 +243,7 @@ function renderNode(ctx: Ctx, n: ComposedNode, key?: number): ReactNode {
       const img = h.image(val(ctx, n, 'src'), val(ctx, n, 'alt'));
       if (!img) return null;
       const href = boundHref(ctx, n);
-      const action = validAction(p.action);
+      const action = actionOf(ctx, n);
       // A clickable image is its link's name: a missing alt falls back to the block label.
       const alt = (href || action) && !img.alt.trim() ? ctx.blockLabel : img.alt;
       return (
@@ -262,7 +273,7 @@ function renderNode(ctx: Ctx, n: ComposedNode, key?: number): ReactNode {
           variant={tok<'default'>(p.variant)}
           size={tok<'default'>(p.size)}
           style={st}
-          action={validAction(p.action)}
+          action={actionOf(ctx, n)}
           icon={str(p.icon)}
           iconPosition={p.iconPosition === 'end' ? 'end' : undefined}
           iconOnly={p.iconOnly === true}
@@ -276,7 +287,7 @@ function renderNode(ctx: Ctx, n: ComposedNode, key?: number): ReactNode {
         <Form
           key={key}
           id={id}
-          action={validAction(p.action)}
+          action={actionOf(ctx, n)}
           resetOnSuccess={p.resetOnSuccess !== false}
           locale={ctx.locale}
           className={sp.className || undefined}

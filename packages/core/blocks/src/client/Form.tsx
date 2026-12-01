@@ -1,9 +1,9 @@
 'use client';
 // The `Form` element (page-actions goal 6): a container whose descendants' controls are collected by `name` and
 // submitted through the SDK's action runner (same lifecycle as buttons: pending, field errors, reset, toasts).
-import type { ButtonAction } from '@opencloudcms/schema';
+import { resolveActionEntry, type ButtonAction } from '@opencloudcms/schema';
 import type { CSSProperties, FormEvent, ReactNode } from 'react';
-import { inEditor, useActionTrigger, warnNoProvider } from './action-scope';
+import { inEditor, runsTitle, useActionTrigger, warnNoProvider } from './action-scope';
 
 const NOSCRIPT: Record<string, string> = {
   'en-US': 'This form needs JavaScript to be sent.',
@@ -45,7 +45,7 @@ export function Form({ action, resetOnSuccess = true, id, className, style, loca
     }
     void runner.run(form, {
       name: run.name,
-      params: run.params ?? {},
+      params: resolveActionEntry(run, scope?.entry).params ?? {},
       input: collectFormInput(form),
       form,
       page: scope?.page,
@@ -61,7 +61,7 @@ export function Form({ action, resetOnSuccess = true, id, className, style, loca
       method="post"
       data-reset-on-success={resetOnSuccess ? 'true' : 'false'}
       data-ocms-action={run?.name}
-      title={editor && run ? `Runs ${scope?.labels?.[run.name] || run.name}` : undefined}
+      title={editor && run ? runsTitle(scope, run.name) : undefined}
       data-ocms-editor={editor ? '' : undefined}
       onSubmit={onSubmit}
     >

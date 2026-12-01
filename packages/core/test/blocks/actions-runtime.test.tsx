@@ -391,3 +391,61 @@ describe('overlay store is the runner UI', () => {
     expect(document.querySelector('dialog')!.hasAttribute('open')).toBe(true);
   });
 });
+
+describe('current-entry params (entryRef bound to the current entry)', () => {
+  const E1 = '22222222-2222-4222-8222-222222222222';
+  const E2 = '33333333-3333-4333-8333-333333333333';
+  const BOUND: ButtonAction = { type: 'run', name: 'add-to-cart', params: { productId: '@entry', qty: 1 } };
+  const block = (mode: 'single' | 'collection') =>
+    defineComposedBlock({
+      id: 'blk_buy001', name: 'Buy', label: { 'en-US': 'Buy' }, category: 'shop', version: 1, fields: {},
+      binding: { apiId: 'product', mode },
+      tree: { el: 'Card', children: [{ el: 'Button', props: { action: BOUND }, bind: { label: { from: 'entry', path: 'title' } } }] },
+    });
+
+  it("a composed block's button sends its bound entry's documentId", async () => {
+    await mount(block('single').render({ _locale: 'en-US', entry: { documentId: E1, title: 'Shirt' } } as never) as ReactNode);
+    await click(container.querySelector('button'));
+    expect(posts[0].body.params).toEqual({ productId: E1, qty: 1 });
+  });
+
+  it('each item of a collection sends its own entry', async () => {
+    const entries = [{ documentId: E1, title: 'A' }, { documentId: E2, title: 'B' }];
+    await mount(block('collection').render({ _locale: 'en-US', entries } as never) as ReactNode);
+    const btn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'B')!;
+    await click(btn);
+    expect(posts[0].body.params).toEqual({ productId: E2, qty: 1 });
+  });
+
+  it('a code block button on a detail template sends the page entry (ActionScope entry); none → the param is dropped', async () => {
+    const client = makeClient();
+    await act(async () =>
+      root.render(
+        <OpenCloudCmsProvider client={client} initialCustomer={null}>
+          <ActionScope mode="live" page={PAGE} entry={E2}>
+            <Button label="Add" href={null} action={BOUND} />
+          </ActionScope>
+          <ActionScope mode="live" page={PAGE}>
+            <Button label="Other" href={null} action={BOUND} />
+          </ActionScope>
+        </OpenCloudCmsProvider>,
+      ),
+    );
+    const [withEntry, without] = Array.from(container.querySelectorAll('button'));
+    await click(withEntry);
+    expect(posts[0].body.params).toEqual({ productId: E2, qty: 1 });
+    await click(without);
+    expect(posts[1].body.params).toEqual({ qty: 1 });
+  });
+
+  it('the editor tooltip text comes from the scope (admin locale)', async () => {
+    await act(async () =>
+      root.render(
+        <ActionScope mode="editor" labels={{ 'add-to-cart': 'Thêm vào giỏ' }} runsText="Chạy {label}">
+          <Button label="Add" href={null} action={RUN} />
+        </ActionScope>,
+      ),
+    );
+    expect(container.querySelector('button')!.getAttribute('title')).toBe('Chạy Thêm vào giỏ');
+  });
+});

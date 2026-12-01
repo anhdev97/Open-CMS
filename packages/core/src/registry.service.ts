@@ -1,6 +1,7 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { ContentGroupDefinition, ContentTypeDefinition } from '@opencloudcms/schema';
 import { buildEntryValidator, PAGE_API_ID } from '@opencloudcms/schema';
+import { buildActionManifest } from './actions/manifest';
 import { PageBlocksManifest } from './block-builder/page-blocks-manifest';
 import { createPageHooks } from './pages/page.hooks';
 import { pageType } from './pages/page.type';
@@ -23,7 +24,11 @@ export class ContentRegistry {
     this.registerCore(pageType, { hidden: true, editable: false });
     this.reload(options.contentTypes);
     this.reloadGroups(options.contentGroups ?? []);
-    this.hooks.set(PAGE_API_ID, [createPageHooks(() => blocks.current(), () => this.all())]);
+    // Publishing checks `run` actions against the same manifest `GET /api/actions/manifest` serves (built on first
+    // use: ActionsRegistry reports malformed definitions at boot).
+    let actions: ReturnType<typeof buildActionManifest> | undefined;
+    const actionManifest = () => (actions ??= buildActionManifest(options.actions ?? []));
+    this.hooks.set(PAGE_API_ID, [createPageHooks(() => blocks.current(), () => this.all(), actionManifest)]);
     for (const h of options.hooks) this.hooks.set(h.apiId, [...(this.hooks.get(h.apiId) ?? []), h.hooks]);
   }
 

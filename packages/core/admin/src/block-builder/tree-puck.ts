@@ -6,7 +6,7 @@ import type { BindSource, ComposedBlockSpec, ComposedElement, ComposedNode, Node
 /** Elements that hold other elements (their Puck `children` slot). */
 export const CONTAINER_ELEMENTS: readonly ComposedElement[] = [
   'Box', 'Stack', 'Columns', 'Grid', 'Card', 'Overlay', 'Dropdown', 'Tooltip', 'Accordion', 'AccordionItem', 'Tabs', 'TabPanel', 'Carousel',
-  'CollectionList',
+  'CollectionList', 'Form',
 ];
 /** Layout containers: an empty one as the root is "nothing designed yet". */
 const LAYOUT_CONTAINERS: readonly string[] = ['Box', 'Stack', 'Columns', 'Grid', 'Card'];

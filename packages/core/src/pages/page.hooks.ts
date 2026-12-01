@@ -4,8 +4,11 @@ import {
   collectBlockNames,
   PAGE_KINDS,
   validatePageLayout,
+  validateButtonAction,
   validatePagePath,
+  type ActionManifest,
   type BlockManifest,
+  type ComposedIssue,
   type ContentTypeDefinition,
   type PageKind,
   type StoredPageContent,
@@ -30,6 +33,59 @@ export function unknownBlocks(content: unknown, manifest: BlockManifest): Map<st
   const out = new Map<string, number>();
   for (const [name, n] of collectBlockNames(content as StoredPageContent | null)) if (!known.has(name)) out.set(name, n);
   return out;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Every `run` action stored in a page `content` (button actions of `b.action()` fields, anywhere in the Puck data:
+ * content, zones, root region slots, nested slots and list rows), with its path. Puck items (`{ type, props }`) are
+ * walked, never taken for an action.
+ */
+export function runActionsIn(content: unknown): { path: (string | number)[]; action: Record<string, unknown> }[] {
+  const out: { path: (string | number)[]; action: Record<string, unknown> }[] = [];
+  const walk = (v: unknown, path: (string | number)[], depth: number) => {
+    if (depth > 64) return;
+    if (Array.isArray(v)) return v.forEach((x, i) => walk(x, [...path, i], depth + 1));
+    if (!isObj(v)) return;
+    if (v.type === 'run' && !('props' in v)) {
+      out.push({ path, action: v });
+      return;
+    }
+    for (const [k, x] of Object.entries(v)) walk(x, [...path, k], depth + 1);
+  };
+  if (isObj(content)) walk(content.data, ['data'], 0);
+  return out;
+}
+
+/**
+ * Publish check of the `run` actions of every translation against the action manifest (spec goal 4): unknown names
+ * → 422 `unknown_action` (issues: name → occurrences), else bad params → 422 `invalid_action_params` (issues with
+ * `[locale, …path]`). Built-in actions always pass.
+ */
+function checkRunActions(doc: PublishedDocument, manifest: ActionManifest): void {
+  const unknown = new Map<string, number>();
+  const issues: ComposedIssue[] = [];
+  for (const [locale, t] of Object.entries(doc.translations)) {
+    for (const { path, action } of runActionsIn(t.content)) {
+      for (const i of validateButtonAction(action, [locale, ...path], manifest)) {
+        if (i.message === 'unknown_action') {
+          const name = String(action.name);
+          unknown.set(name, (unknown.get(name) ?? 0) + 1);
+        } else issues.push(i);
+      }
+    }
+  }
+  if (unknown.size) {
+    throw new UnprocessableEntityException({
+      code: 'unknown_action',
+      message: `Page uses actions that are not defined: ${[...unknown.keys()].join(', ')}`,
+      issues: [...unknown].map(([name, n]) => ({ path: [name], message: String(n) })),
+    });
+  }
+  if (issues.length) {
+    throw new UnprocessableEntityException({ code: 'invalid_action_params', message: 'Page has actions with invalid params', issues });
+  }
 }
 
 /** `b.richText` values of the saved `content` normalized (no scripts, event handlers or `javascript:` links). */
@@ -170,6 +226,7 @@ function checkKind(doc: PublishedDocument, manifest: BlockManifest | undefined):
 export function createPageHooks(
   manifest: BlockManifest | undefined | (() => BlockManifest | undefined),
   defs: () => readonly ContentTypeDefinition[] = () => [],
+  actions?: () => ActionManifest | undefined,
 ): HookRegistration['hooks'] {
   const get = typeof manifest === 'function' ? manifest : () => manifest;
   return {
@@ -217,7 +274,10 @@ export function createPageHooks(
     beforePublish: (doc, ctx) => {
       const manifest = get();
       checkKind(doc, manifest);
-      if (!manifest || ctx.force) return;
+      if (ctx.force) return;
+      const actionManifest = actions?.();
+      if (actionManifest) checkRunActions(doc, actionManifest);
+      if (!manifest) return;
       const total = new Map<string, number>();
       for (const t of Object.values(doc.translations)) {
         for (const [name, n] of unknownBlocks(t.content, manifest)) total.set(name, (total.get(name) ?? 0) + n);

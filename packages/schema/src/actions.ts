@@ -35,14 +35,61 @@ export type ActionManifest = {
 
 const OPS = ['open', 'close', 'toggle'];
 
+/**
+ * Stored value of an `entryRef` param bound to the current entry (the block's entry or the CollectionList item where
+ * the trigger sits, or a detail template's entry): replaced by that entry's `documentId` at render
+ * (`resolveActionEntry`), so the browser always sends an id.
+ */
+export const CURRENT_ENTRY = '@entry';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// eslint-disable-next-line no-control-regex
+const CONTROL_RE = /[\u0000-\u001f\u007f]/;
+
+/** `p.url` rule (same as core `isSafeUrlParam`): a same-site path (no `//`, `\`, control characters) or an `https:` URL. */
+export function isSafeUrlParam(v: string): boolean {
+  if (CONTROL_RE.test(v) || v.length > 2048) return false;
+  if (v.startsWith('/')) return !v.startsWith('//') && !v.includes('\\');
+  try {
+    const u = new URL(v);
+    return u.protocol === 'https:' && !!u.hostname && !v.includes('\\');
+  } catch {
+    return false;
+  }
+}
+
 function paramTypeIssue(p: ManifestParam, v: unknown): string | undefined {
   switch (p.kind) {
-    case 'number': return typeof v === 'number' && Number.isFinite(v) ? undefined : 'must be a number';
+    case 'number':
+      if (typeof v !== 'number' || !Number.isFinite(v)) return 'must be a number';
+      if (p.min !== undefined && v < p.min) return `must be at least ${p.min}`;
+      if (p.max !== undefined && v > p.max) return `must be at most ${p.max}`;
+      return undefined;
     case 'boolean': return typeof v === 'boolean' ? undefined : 'must be a boolean';
     case 'select': return typeof v === 'string' && p.options.includes(v) ? undefined : `must be one of ${p.options.join(', ')}`;
     case 'overlay': return typeof v === 'string' && OVERLAY_NAME_RE.test(v) ? undefined : 'must be an overlay name';
+    case 'entryRef': return v === CURRENT_ENTRY || (typeof v === 'string' && UUID_RE.test(v)) ? undefined : 'must be an entry id';
+    case 'url': return typeof v === 'string' && isSafeUrlParam(v) ? undefined : 'must be a path or an https URL';
+    case 'text':
+      if (typeof v !== 'string') return 'must be a string';
+      return p.max !== undefined && v.length > p.max ? `must be at most ${p.max} characters` : undefined;
     default: return typeof v === 'string' ? undefined : 'must be a string';
   }
+}
+
+/**
+ * `action` with its `CURRENT_ENTRY` params replaced by `entryId` (dropped when there is none, so the server reports a
+ * required one). Other actions, and run actions without the binding, are returned as they are.
+ */
+export function resolveActionEntry<A extends ButtonAction | undefined | null>(action: A, entryId: string | null | undefined): A {
+  if (!action || action.type !== 'run' || !action.params) return action;
+  if (!Object.values(action.params).includes(CURRENT_ENTRY)) return action;
+  const params: Record<string, string | number | boolean | null> = {};
+  for (const [k, v] of Object.entries(action.params)) {
+    if (v !== CURRENT_ENTRY) params[k] = v;
+    else if (entryId) params[k] = entryId;
+  }
+  return { ...action, params } as A;
 }
 
 export function validateButtonAction(v: unknown, path: (string | number)[], manifest?: ActionManifest): ComposedIssue[] {
@@ -84,7 +131,7 @@ export function validateButtonAction(v: unknown, path: (string | number)[], mani
       if (def) {
         for (const p of def.params) {
           const pv = given[p.name];
-          if (pv === undefined || pv === null) {
+          if (pv === undefined || pv === null || pv === '') {
             if (p.required) add([...path, 'params', p.name], `${p.name} is required`);
           } else {
             const m = paramTypeIssue(p, pv);

@@ -3,7 +3,7 @@
 // `@opencloudcms/core/blocks` so they render exactly like the composed block they came from.
 // Isomorphic: no hooks, no browser or Node globals.
 import { Fragment, type ReactNode } from 'react';
-import { localizedText, OVERLAY_NAME_RE, parseDetailPath, SLUG_RE, type Locale, type LocalizedText, type NodeStyle } from '@opencloudcms/schema';
+import { localizedText, OVERLAY_NAME_RE, parseDetailPath, resolveActionEntry, SLUG_RE, type ButtonAction, type Locale, type LocalizedText, type NodeStyle } from '@opencloudcms/schema';
 import { Grid, Stack } from '../ui/layout';
 import { Text } from '../ui/content';
 import { Carousel } from '../client/Carousel';
@@ -241,4 +241,12 @@ export const composedHelpers = {
   collection,
   list,
   overlayName,
+  /**
+   * `action` with its current-entry params (`CURRENT_ENTRY`) set to `entry`'s documentId; without an entry they stay
+   * bound (the trigger sends the page's entry or drops them), as in the renderer.
+   */
+  action: (a: ButtonAction, entry: object | null | undefined): ButtonAction => {
+    const id = isObj(entry) ? entry.documentId : undefined;
+    return typeof id === 'string' ? resolveActionEntry(a, id) : a;
+  },
 };

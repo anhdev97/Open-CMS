@@ -1,6 +1,6 @@
 // Detail templates on the website (spec §3, §4, decisions 1, 6): the route entry fills empty single-entry blocks,
 // automatic entry links from the type's detail path, and `createCmsPage` rendering detail responses (404, SEO, cache).
-import type { ReactNode } from 'react';
+import { createElement, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { prerender } from 'react-dom/static';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -40,6 +40,7 @@ import {
   type Entry,
 } from '../../blocks/src';
 import { createCmsPage } from '../../blocks/src/next/page';
+import { useActionScope } from '../../blocks/src/client/action-scope';
 
 const html = (node: unknown) => renderToString(node as never);
 const P1 = '11111111-1111-4111-8111-111111111111';
@@ -230,6 +231,17 @@ describe('createCmsPage: detail responses', () => {
     expect(calls().every((c) => !c.url.pathname.startsWith('/api/admin'))).toBe(true);
     // Same cache rules as pages: the public fetches are not no-store.
     expect(calls().every((c) => c.init.cache !== 'no-store')).toBe(true);
+  });
+
+  it("the page's action scope carries the route entry id (entryRef params bound to the current entry)", async () => {
+    function Probe() {
+      return createElement('i', { 'data-scope-entry': useActionScope()?.entry ?? 'none' });
+    }
+    const probe = defineBlock({ name: 'ScopeProbe', label: 'Probe', category: 'data', fields: {}, render: () => createElement(Probe) });
+    const probeCms = createCmsPage({ blocks: defineBlocks([...coreBlocks, hero, probe]), baseUrl: BASE });
+    const tpl = template({ content: content(item('ScopeProbe', {})) });
+    routes(byPath('/api/content', { '/products/route-shirt': { data: tpl, routeEntry, detail: { apiId: 'product' } } }), detailPathsRoute);
+    expect(await page(await probeCms.Page(params('products', 'route-shirt')))).toContain(`data-scope-entry="${P1}"`);
   });
 
   it('a missing entry (404) is notFound()', async () => {

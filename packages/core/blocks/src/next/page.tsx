@@ -395,9 +395,11 @@ export function createCmsPage(o: CreateCmsPageOptions): {
       });
       warnUnknownBlocks(data, o.blocks);
       // Page actions (goals 5, 11): triggers send this page's id and locale; in draft preview (any preview bar,
-      // also an expired session) only `previewSafe` actions run.
+      // also an expired session) only `previewSafe` actions run. On a detail template, `entryRef` params bound to the
+      // current entry send the route entry's id.
+      const routeEntryId = typeof r.route?.entry.documentId === 'string' ? r.route.entry.documentId : undefined;
       body = (
-        <ActionScope mode={r.bar ? 'preview' : 'live'} page={{ documentId: r.entry.documentId, locale: r.locale }}>
+        <ActionScope mode={r.bar ? 'preview' : 'live'} page={{ documentId: r.entry.documentId, locale: r.locale }} entry={routeEntryId}>
           <Render config={configFor(r.locale)} data={data} fieldTransforms={richTextFieldTransforms} />
           {containsInteractive(data, o.blocks) ? <OverlayRouteWatcher /> : null}
         </ActionScope>

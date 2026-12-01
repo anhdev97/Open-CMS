@@ -30,6 +30,7 @@ import {
   type ComposedIssue,
   type LocalizedText,
 } from '@opencloudcms/schema';
+import { buildActionManifest } from '../actions/manifest';
 import { OPENCLOUDCMS_OPTIONS, type ResolvedOpenCloudCmsOptions } from '../options';
 import { detailPaths } from '../pages/detail';
 import { PagesService } from '../pages/pages.service';
@@ -192,7 +193,8 @@ export class BlocksService {
     this.builder.assertEditable();
     // `entryUrl` without a urlPattern needs a content type with a usable detail page (spec §4).
     const detailTypes = new Set(Object.keys(detailPaths(this.registry.all())));
-    const issues = validateComposedSpec(body?.spec, { detailTypes });
+    // `run` actions must name a project action (or a built-in) with valid params (page-actions goal 4).
+    const issues = validateComposedSpec(body?.spec, { detailTypes, actions: buildActionManifest(this.options.actions ?? []) });
     if (issues.length) throw invalid(issues);
     const spec = body!.spec as ComposedBlockSpec;
     const config = this.options.config;

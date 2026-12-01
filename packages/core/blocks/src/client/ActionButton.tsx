@@ -1,8 +1,8 @@
 'use client';
-import type { ButtonAction } from '@opencloudcms/schema';
+import { resolveActionEntry, type ButtonAction } from '@opencloudcms/schema';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { closeOverlay, openOverlay, toggleOverlay } from './overlay-store';
-import { inEditor, useActionTrigger, warnNoProvider } from './action-scope';
+import { inEditor, runsTitle, useActionTrigger, warnNoProvider } from './action-scope';
 
 type ActionButtonProps = {
   action: ButtonAction;
@@ -63,7 +63,6 @@ function RunButton({
 }: Omit<ActionButtonProps, 'action'> & { action: Extract<ButtonAction, { type: 'run' }> }) {
   const { runner, scope } = useActionTrigger();
   const editor = scope?.mode === 'editor';
-  const label = scope?.labels?.[action.name] || action.name;
   const onClick = (e: MouseEvent<HTMLButtonElement>) => {
     const el = e.currentTarget;
     if (inEditor(scope, el)) {
@@ -74,7 +73,8 @@ function RunButton({
       warnNoProvider(action.name);
       return;
     }
-    void runner.run(el, { name: action.name, params: action.params ?? {}, page: scope?.page, preview: scope?.mode === 'preview' });
+    const params = resolveActionEntry(action, scope?.entry).params ?? {};
+    void runner.run(el, { name: action.name, params, page: scope?.page, preview: scope?.mode === 'preview' });
   };
   return (
     <button
@@ -84,7 +84,7 @@ function RunButton({
       style={style}
       aria-label={ariaLabel}
       aria-describedby={describedBy}
-      title={editor ? `Runs ${label}` : undefined}
+      title={editor ? runsTitle(scope, action.name) : undefined}
       data-ocms-editor={editor ? '' : undefined}
       onClick={onClick}
     >

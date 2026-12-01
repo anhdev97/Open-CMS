@@ -14,6 +14,7 @@ import {
   collectionListsOf,
   composedDetailLinks,
   composedKind,
+  CURRENT_ENTRY,
   LIST_LAYOUT_SUFFIX,
   overlayDefaultName,
   validateNodeStyle,
@@ -303,11 +304,20 @@ const describedAttr = (g: Gen, n: ComposedNode): string[] => {
   return d ? [attrExpr('describedBy', d)] : [];
 };
 
+/**
+ * The `action` attribute: the literal, or `h.action(<literal>, entry)` when an `entryRef` param is bound to the current
+ * entry (as the renderer's `actionOf`).
+ */
+function actionAttr(g: Gen, action: Record<string, unknown>): string {
+  const params = action.type === 'run' && isObj(action.params) ? Object.values(action.params) : [];
+  return params.includes(CURRENT_ENTRY) ? attrExpr('action', `h.action(${lit(action)}, ${g.bound ? 'entry' : 'null'})`) : attrLit('action', action);
+}
+
 /** Attributes that make an Image/Box/Card clickable: bound `href`, `action`, `ariaLabel` (Box/Card) and the tooltip link. */
 function clickAttrs(g: Gen, n: ComposedNode, aria: boolean): string[] {
   const p = n.props ?? {};
   const href = boundHref(g, n);
-  return [...(href ? [attrExpr('href', href)] : []), ...(isObj(p.action) ? [attrLit('action', p.action)] : []), ...(aria ? strings(p, ['ariaLabel']) : []), ...describedAttr(g, n)];
+  return [...(href ? [attrExpr('href', href)] : []), ...(isObj(p.action) ? [actionAttr(g, p.action)] : []), ...(aria ? strings(p, ['ariaLabel']) : []), ...describedAttr(g, n)];
 }
 
 function element(tag: string, attrs: string[], children: Out[] | null, indent: string): string {
@@ -470,7 +480,7 @@ function body(g: Gen, n: ComposedNode, indent: string): Out {
       return { jsx: false, code: `h.when(h.image(${args.join(', ')}), (img) => ${img})` };
     }
     case 'Button': {
-      const action = isObj(p.action) ? [attrLit('action', p.action)] : [];
+      const action = isObj(p.action) ? [actionAttr(g, p.action)] : [];
       const icon = [...strings(p, ['icon']), ...(p.iconPosition === 'end' ? ['iconPosition="end"'] : []), ...(p.iconOnly === true ? ['iconOnly'] : [])];
       return jsx(element('ui.Button', [textAttr('label', val(g, n, 'label')), attrExpr('href', `h.href(${code(val(g, n, 'href'))})`), ...tokens(p, ['variant', 'size']), ...action, ...st, ...icon, ...describedAttr(g, n)], null, indent));
     }

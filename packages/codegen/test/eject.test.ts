@@ -197,6 +197,26 @@ describe('printEjectedBlockTsx', () => {
     expect(coll).toMatchObject({ baseFilter: { active: 'true', stock: '3' }, defaultSort: 'createdAt:desc', lockLimit: true, limit: 8, sortable: true });
   });
 
+  it('an entryRef param bound to the current entry ejects as h.action(…, entry) (resolved like the renderer)', () => {
+    const run = { type: 'run', name: 'add-to-cart', params: { product: '@entry', qty: 1 } };
+    const spec: ComposedBlockSpec = {
+      ...singleSpec,
+      fields: {},
+      tree: {
+        el: 'Stack',
+        children: [
+          { el: 'Card', props: { action: run }, children: [{ el: 'Heading', bind: { text: { from: 'entry', path: 'name' } } }] },
+          { el: 'Button', props: { label: 'Buy', action: run } },
+        ],
+      },
+    };
+    const { source } = same(spec, [{ entry: { documentId: 'd1', name: 'A' }, _locale: 'en-US' }]);
+    expect(source).toContain("action={h.action({ type: 'run', name: 'add-to-cart', params: { product: '@entry', qty: 1 } }, entry)}");
+    expect(blocks.composedHelpers.action(run as never, { documentId: 'd1' })).toEqual({ ...run, params: { product: 'd1', qty: 1 } });
+    // Without the binding the literal is kept as before.
+    expect(printEjectedBlockTsx({ ...spec, tree: { el: 'Button', props: { label: 'Go', action: { type: 'run', name: 'sign-in' } } } })).toContain("action={{ type: 'run', name: 'sign-in' }}");
+  });
+
   it('single: renders identically (entry, missing entry, editor placeholder, locales)', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { source } = same(singleSpec, [

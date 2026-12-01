@@ -8,6 +8,12 @@ import { ActionEditor, overlayNamesInData, treeAnchorIds } from '../../admin/src
 import { PAGE_CUSTOM_FIELDS } from '../../admin/src/page-editor/custom-fields';
 import { BuilderContext, type BuilderModel } from '../../admin/src/block-builder/context';
 import { PatternField, RegionLabelField } from '../../admin/src/block-builder/ElementPanel';
+import { ELEMENT_PROPS, buildBuilderConfig, paletteCategories, slotRules } from '../../admin/src/block-builder/element-config';
+import { CONTAINER_ELEMENTS, treeToPuck } from '../../admin/src/block-builder/tree-puck';
+import { actionChoices, actionLabels, getActionManifest, paramFields, resetActionManifest } from '../../admin/src/lib/actions';
+import type { ActionManifest } from '@opencloudcms/schema';
+import { ui } from '@opencloudcms/core/blocks';
+import { CanvasFrame } from '../../admin/src/block-builder/style/theme-context';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -51,7 +57,7 @@ describe('ActionEditor', () => {
     expect(q('input[data-action-target]')).toBeNull();
     act(() => q<HTMLButtonElement>('[role="combobox"]')!.click());
     const labels = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.trim());
-    expect(labels).toEqual(['Link', 'Open overlay', 'Close overlay', 'Toggle overlay', 'Scroll to']);
+    expect(labels).toEqual(['Link', 'Open overlay', 'Close overlay', 'Toggle overlay', 'Scroll to', 'Run an action']);
   });
 
   it('writes {type:overlay, op:open, target:lien-he}', () => {
@@ -233,5 +239,247 @@ describe('RegionLabelField', () => {
     expect(input.readOnly).toBe(true);
     expect(container.textContent).not.toContain('[object Object]');
     expect(container.textContent).toMatch(/code/i);
+  });
+});
+
+// ---- page actions (run): manifest, param fields, the run editor, the Form element ----
+
+const UUID = '0b6f4c1e-8a7d-4f43-9a52-1f0c2d3e4f50';
+const MANIFEST: ActionManifest = {
+  actions: [
+    {
+      name: 'place-order',
+      label: { 'en-US': 'Place order', 'vi-VN': 'Đặt hàng' },
+      hasInput: false,
+      requireCustomer: true,
+      previewSafe: false,
+      params: [
+        { name: 'productId', required: true, kind: 'entryRef', apiId: 'product', label: { 'en-US': 'Product', 'vi-VN': 'Sản phẩm' } },
+        { name: 'qty', required: false, kind: 'number', min: 1, max: 9, default: 1 },
+        { name: 'gift', required: false, kind: 'boolean', default: false },
+        { name: 'size', required: false, kind: 'select', options: ['s', 'm'] },
+        { name: 'note', required: false, kind: 'text', max: 20 },
+        { name: 'then', required: false, kind: 'overlay' },
+        { name: 'next', required: false, kind: 'url' },
+      ],
+    },
+    { name: 'contact-submit', label: { 'en-US': 'Send contact message' }, hasInput: true, requireCustomer: false, previewSafe: false, params: [] },
+  ],
+};
+
+describe('action manifest (admin api client)', () => {
+  afterEach(() => {
+    resetActionManifest();
+    vi.unstubAllGlobals();
+  });
+
+  it('GET /api/actions/manifest once (cached); a failure is retried on the next call', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(MANIFEST), { status: 200, headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await getActionManifest()).toEqual(MANIFEST);
+    expect(await getActionManifest()).toEqual(MANIFEST);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toBe('/api/actions/manifest');
+    resetActionManifest();
+    fetchMock.mockImplementationOnce(async () => new Response('{}', { status: 500 }));
+    await expect(getActionManifest()).rejects.toThrow();
+    expect(await getActionManifest()).toEqual(MANIFEST);
+  });
+
+  it('choices: the project actions (labels in the locale) then the built-ins; labels by name', () => {
+    expect(actionChoices(MANIFEST, 'vi-VN').map((c) => [c.name, c.builtin])).toEqual([
+      ['place-order', false], ['contact-submit', false], ['sign-in', true], ['sign-out', true], ['navigate-back', true],
+    ]);
+    const labels = actionLabels(MANIFEST, 'vi-VN');
+    expect(labels['place-order']).toBe('Đặt hàng');
+    expect(labels['contact-submit']).toBe('Send contact message');
+    expect(labels['sign-in']).toBe('Sign in');
+    expect(labels['navigate-back']).toBe('Go back');
+  });
+
+  it('maps each param kind to a field (label, required, limits, options, entry picker, current entry)', () => {
+    const def = MANIFEST.actions[0];
+    expect(paramFields(def, { locale: 'en-US', entryApiId: 'product' })).toEqual([
+      { name: 'productId', label: 'Product', required: true, input: 'entry', apiId: 'product', currentEntry: true },
+      { name: 'qty', label: 'qty', required: false, input: 'number', min: 1, max: 9, default: 1 },
+      { name: 'gift', label: 'gift', required: false, input: 'boolean', default: false },
+      { name: 'size', label: 'size', required: false, input: 'select', options: ['s', 'm'] },
+      { name: 'note', label: 'note', required: false, input: 'text', maxLength: 20 },
+      { name: 'then', label: 'then', required: false, input: 'overlay' },
+      { name: 'next', label: 'next', required: false, input: 'url' },
+    ]);
+    // "Current entry" only where the trigger sits in an entry of that type (block binding, list item, detail template).
+    expect(paramFields(def, { locale: 'vi-VN', entryApiId: 'event' })[0]).toMatchObject({ label: 'Sản phẩm', currentEntry: false });
+    expect(paramFields(def, { locale: 'en-US' })[0]).toMatchObject({ currentEntry: false });
+  });
+});
+
+describe('ActionEditor: run an action', () => {
+  // The entry picker of entryRef params reads content types and entries: answer 404 (no network).
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { code: 'not_found', message: 'x' } }), { status: 404 })));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const ok = { status: 'ok' as const, manifest: MANIFEST };
+  const trigger = (sel: string) => q<HTMLButtonElement>(sel)!;
+  function choose(sel: string, label: string) {
+    act(() => trigger(sel).click());
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === label);
+    expect(option, `option ${label}`).toBeTruthy();
+    act(() => option!.click());
+  }
+  const param = (name: string) => q<HTMLInputElement>(`[data-param="${name}"] input`)!;
+  const paramError = (name: string) => q(`[data-param="${name}"] [data-param-error]`)?.textContent ?? null;
+
+  it('pick "Run an action", then the action: writes {type:run,name}; required params are flagged', () => {
+    const onChange = vi.fn();
+    draw({ onChange, manifest: ok });
+    pick('Run an action');
+    expect(onChange).not.toHaveBeenCalled();
+    choose('[data-action-name]', 'Place order');
+    expect(onChange).toHaveBeenLastCalledWith({ type: 'run', name: 'place-order' });
+    expect(paramError('productId')).toBe('Required');
+    expect(q('[data-param="then"]')).not.toBeNull();
+  });
+
+  it('typed params: a number in range is written; out of range is shown and not written', () => {
+    const onChange = vi.fn();
+    draw({ onChange, manifest: ok, value: { type: 'run', name: 'place-order', params: { productId: UUID } } });
+    type(param('qty'), '3');
+    expect(onChange).toHaveBeenLastCalledWith({ type: 'run', name: 'place-order', params: { productId: UUID, qty: 3 } });
+    type(param('qty'), '12');
+    expect(paramError('qty')).toMatch(/invalid/i);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    type(param('next'), '//evil.com');
+    expect(paramError('next')).toMatch(/invalid/i);
+    type(param('next'), '/thanks');
+    expect(onChange).toHaveBeenLastCalledWith({ type: 'run', name: 'place-order', params: { productId: UUID, qty: 3, next: '/thanks' } });
+  });
+
+  it('select and boolean params', () => {
+    const onChange = vi.fn();
+    draw({ onChange, manifest: ok, value: { type: 'run', name: 'place-order', params: { productId: UUID } } });
+    choose('[data-param="size"] [role="combobox"]', 'm');
+    expect(onChange).toHaveBeenLastCalledWith({ type: 'run', name: 'place-order', params: { productId: UUID, size: 'm' } });
+    choose('[data-param="gift"] [role="combobox"]', 'Yes');
+    expect(onChange).toHaveBeenLastCalledWith({ type: 'run', name: 'place-order', params: { productId: UUID, size: 'm', gift: true } });
+  });
+
+  it('entryRef: "Current entry" where the trigger sits in an entry of that type', () => {
+    const onChange = vi.fn();
+    draw({ onChange, manifest: ok, entryApiId: 'product', value: { type: 'run', name: 'place-order' } });
+    choose('[data-param="productId"] [data-entry-mode]', 'Current entry');
+    expect(onChange).toHaveBeenLastCalledWith({ type: 'run', name: 'place-order', params: { productId: '@entry' } });
+    expect(paramError('productId')).toBeNull();
+  });
+
+  it('entryRef without that context: no "Current entry" choice (the entry picker only)', () => {
+    draw({ onChange: vi.fn(), manifest: ok, entryApiId: 'event', value: { type: 'run', name: 'place-order' } });
+    expect(q('[data-param="productId"] [data-entry-mode]')).toBeNull();
+  });
+
+  it('a built-in action takes no params', () => {
+    const onChange = vi.fn();
+    draw({ onChange, manifest: ok });
+    pick('Run an action');
+    choose('[data-action-name]', 'Sign out');
+    expect(onChange).toHaveBeenLastCalledWith({ type: 'run', name: 'sign-out' });
+    expect(q('[data-param]')).toBeNull();
+  });
+
+  it('a stored run action is never turned into a link: unknown name warns; loading or failed manifest keeps it', () => {
+    const onChange = vi.fn();
+    const stored = { type: 'run' as const, name: 'old-action', params: { a: 1 } };
+    draw({ onChange, manifest: ok, value: stored });
+    expect(q('[role="combobox"]')!.textContent).toContain('Run an action');
+    expect(q('[data-action-name]')!.textContent).toContain('old-action');
+    expect(q('[data-action-warning]')!.textContent).toContain('old-action');
+    draw({ onChange, manifest: { status: 'loading' }, value: stored });
+    expect(q('[data-action-name]')!.textContent).toContain('old-action');
+    draw({ onChange, manifest: { status: 'error' }, value: stored });
+    expect(q('[data-action-warning]')!.textContent).toMatch(/could not be loaded/i);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('runOnly (a Form): only "Run an action" is offered', () => {
+    draw({ onChange: vi.fn(), manifest: ok, runOnly: true });
+    act(() => q<HTMLButtonElement>('[role="combobox"]')!.click());
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.trim())).toEqual(['Run an action']);
+  });
+});
+
+describe('Form element in the block builder', () => {
+  const stub = (() => null) as never;
+  const config = buildBuilderConfig({
+    collection: false, token: stub, sources: stub, showIf: stub, allow: stub, tracks: stub, style: stub, responsiveSelect: stub, length: stub,
+    action: stub, pattern: stub, regionLabel: stub, options: stub, icon: stub, childItems: stub, render: () => stub, root: stub,
+  });
+  type Comp = {
+    fields: Record<string, { metadata?: Record<string, unknown> }>;
+    defaultProps: Record<string, unknown>;
+    resolveFields: (d: { props: Record<string, unknown> }, p: { fields: Record<string, unknown>; appState?: { data: unknown } }) => Record<string, unknown>;
+    resolveData: (d: { props: Record<string, unknown> }, p: { lastData: null; trigger: string }) => { props: Record<string, unknown> };
+  };
+  const comp = (el: string) => config.components[el] as unknown as Comp;
+
+  it('is offered in the Form palette, holds elements, never another Form', () => {
+    expect(paletteCategories({ collection: false, overlayRoot: false, emptyRoot: false }).form.components[0]).toBe('Form');
+    expect(CONTAINER_ELEMENTS).toContain('Form');
+    expect(slotRules('Form', false).disallow).toContain('Form');
+    expect(comp('Form').fields).toHaveProperty('children');
+  });
+
+  it('props: a run-only action and resetOnSuccess (default on)', () => {
+    expect(ELEMENT_PROPS.Form.map((p) => p.name)).toEqual(['action', 'resetOnSuccess']);
+    expect(comp('Form').fields.action.metadata).toMatchObject({ runOnly: true });
+    expect(comp('Form').defaultProps.resetOnSuccess).toBe(true);
+  });
+
+  it('Button "submit" is offered only inside a Form; a submit Button drops its action', () => {
+    const tree = {
+      el: 'Stack' as const,
+      children: [
+        { el: 'Button' as const, props: { label: 'Out' } },
+        { el: 'Form' as const, props: { action: { type: 'run', name: 'contact-submit' } }, children: [{ el: 'Box' as const, children: [{ el: 'Button' as const, props: { label: 'In' } }] }] },
+      ],
+    };
+    const { data } = treeToPuck({ tree });
+    const find = (label: string): Record<string, unknown> => {
+      let hit: Record<string, unknown> | undefined;
+      const walk = (v: unknown) => {
+        if (Array.isArray(v)) return v.forEach(walk);
+        if (!v || typeof v !== 'object') return;
+        const o = v as Record<string, unknown>;
+        if (o.props && (o.props as Record<string, unknown>).label === label) hit = o.props as Record<string, unknown>;
+        Object.values(o).forEach(walk);
+      };
+      walk(data);
+      return hit!;
+    };
+    const b = comp('Button');
+    expect(b.resolveFields({ props: find('Out') }, { fields: b.fields, appState: { data } })).not.toHaveProperty('submit');
+    expect(b.resolveFields({ props: find('In') }, { fields: b.fields, appState: { data } })).toHaveProperty('submit');
+    const r = b.resolveData({ props: { id: 'x', submit: true, action: { type: 'run', name: 'sign-in' } } }, { lastData: null, trigger: 'replace' });
+    expect(r.props.action).toBeUndefined();
+  });
+});
+
+describe('editor canvas: action triggers never run there', () => {
+  afterEach(() => {
+    resetActionManifest();
+    vi.unstubAllGlobals();
+  });
+
+  it('CanvasFrame (page editor, base frame, block builder) is an editor action scope with manifest labels', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(MANIFEST), { status: 200, headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const button = createElement(ui.Button, { label: 'Buy', href: null, action: { type: 'run', name: 'place-order', params: { productId: UUID } } });
+    await act(async () => root.render(createElement(CanvasFrame, null, button)));
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    const el = q<HTMLButtonElement>('button')!;
+    expect(el.getAttribute('title')).toBe('Runs Place order');
+    expect(el.hasAttribute('data-ocms-editor')).toBe(true);
+    act(() => el.click());
+    expect(fetchMock.mock.calls.map((c) => String((c as unknown[])[0]))).toEqual(['/api/actions/manifest']);
   });
 });

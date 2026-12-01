@@ -16,12 +16,19 @@ export interface ActionScopeValue {
   page?: ActionPage;
   /** Action labels by name (from the action manifest) for the editor tooltip "Runs <label>". */
   labels?: Record<string, string>;
+  /** Editor tooltip text with `{label}` (the admin's locale). Default `Runs {label}`. */
+  runsText?: string;
+  /**
+   * `documentId` of the page's entry (a detail template's route entry): what `entryRef` params bound to the current
+   * entry (`CURRENT_ENTRY`) send from code blocks. Composed blocks resolve them to their own entry at render.
+   */
+  entry?: string;
 }
 
 const ScopeContext = createContext<ActionScopeValue | null>(null);
 
-/** Nested scopes inherit `page` and `labels`; an `editor` scope stays `editor` all the way down. */
-export function ActionScope({ mode, page, labels, children }: ActionScopeValue & { children?: ReactNode }) {
+/** Nested scopes inherit `page`, `labels`, `runsText` and `entry`; an `editor` scope stays `editor` all the way down. */
+export function ActionScope({ mode, page, labels, runsText, entry, children }: ActionScopeValue & { children?: ReactNode }) {
   const parent = useContext(ScopeContext);
   const documentId = page?.documentId;
   const locale = page?.locale;
@@ -30,8 +37,10 @@ export function ActionScope({ mode, page, labels, children }: ActionScopeValue &
       mode: parent?.mode === 'editor' ? 'editor' : mode,
       page: documentId && locale ? { documentId, locale } : parent?.page,
       labels: labels ?? parent?.labels,
+      runsText: runsText ?? parent?.runsText,
+      entry: entry ?? parent?.entry,
     }),
-    [parent, mode, documentId, locale, labels],
+    [parent, mode, documentId, locale, labels, runsText, entry],
   );
   return <ScopeContext.Provider value={value}>{children}</ScopeContext.Provider>;
 }
@@ -86,4 +95,10 @@ export function warnNoProvider(name: string): void {
   if (warned.has(name)) return;
   warned.add(name);
   console.warn(`[opencloudcms] action "${name}": no <OpenCloudCmsProvider> on this page, so the trigger does nothing.`);
+}
+
+/** The editor tooltip of a trigger running `name`: "Runs <label>" (label from the manifest, else the name). */
+export function runsTitle(scope: ActionScopeValue | null, name: string): string {
+  const label = scope?.labels?.[name] || name;
+  return (scope?.runsText || 'Runs {label}').replace('{label}', label);
 }
