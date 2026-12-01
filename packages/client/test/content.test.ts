@@ -125,3 +125,12 @@ describe('request with absolute URLs', () => {
     expect(m.urls[1]).toBe('//cdn.example.com/y');
   });
 });
+
+describe('createContentApi proxy', () => {
+  it('returns undefined for then so it can be returned from an async function', async () => {
+    const api = createContentApi<{ product: { slug: string } }>();
+    expect((api as unknown as { then?: unknown }).then).toBeUndefined();
+    const out = await (async () => api)();
+    expect(typeof out.product.list).toBe('function');
+  });
+});

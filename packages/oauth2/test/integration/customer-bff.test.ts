@@ -109,7 +109,7 @@ describe('customer BFF (site in the same app)', () => {
     const body = (await res.json()) as Record<string, any>;
     expect(Object.keys(body).sort()).toEqual(['id', 'identifiers', 'name']);
     expect(body.name).toBe('Me');
-    expect(body.identifiers).toEqual([expect.objectContaining({ kind: 'email', value: 'me@x.com', verified: true })]);
+    expect(body.identifiers).toEqual([expect.objectContaining({ id: expect.stringMatching(/^[0-9a-f-]{36}$/), kind: 'email', value: 'me@x.com', verified: true })]);
   });
 
   it('GET /me without or with an unknown oc_customer → 401 unauthenticated', async () => {

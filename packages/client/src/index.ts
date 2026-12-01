@@ -8,3 +8,7 @@ export type {
 } from './core/types.js';
 export type { ContentApi, TypedContent, TypedListOptions } from './core/typed.js';
 export type { AssetRef, AssetsClient, ContentClient, FilterValue, ListOptions, ListResult, ReadOptions } from './core/types.js';
+export { utils } from './core/utils.js';
+export type { Money, IdentifierKind } from './core/utils.js';
+export type { AuthClient, Customer, SignInMethods } from './core/auth.js';
+export type { AccountClient } from './core/account.js';

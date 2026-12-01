@@ -44,7 +44,7 @@ export function toRequestCustomer(c: Customer, via: RequestCustomer['via'], clie
   return {
     id: c.id,
     name: c.name,
-    identifiers: c.identifiers.map((i) => ({ kind: i.kind, value: i.value, verified: i.verified })),
+    identifiers: c.identifiers.map((i) => ({ id: i.id, kind: i.kind, value: i.value, verified: i.verified })),
     via,
     clientId,
   };

@@ -1,5 +1,7 @@
 import { ApiError } from './errors.js';
 import { createAssets, createContent } from './content.js';
+import { createAuth } from './auth.js';
+import { createAccount } from './account.js';
 import type { ApiIssue, Client, ClientOptions, HttpMethod, RequestOptions, ResolvedClientOptions } from './types.js';
 
 function credentialsFor(baseUrl: string): RequestCredentials {
@@ -71,13 +73,27 @@ export function createClient(o: ClientOptions = {}): Client {
   const doFetch: typeof fetch = o.fetch ?? ((input, init) => globalThis.fetch(input, init));
   const credentials = options.auth === 'cookie' ? credentialsFor(options.baseUrl) : undefined;
 
+  /** Credentials and bearer tokens go only to the client's own origin (a relative URL is always that). */
+  function toBaseOrigin(path: string, url: string): boolean {
+    if (!isAbsolute(path)) return true;
+    const here = typeof location !== 'undefined' && location ? location.href : undefined;
+    try {
+      const base = new URL(options.baseUrl || '/', here ?? (/^[a-z][a-z0-9+.-]*:/i.test(options.baseUrl) ? undefined : 'http://invalid.invalid'));
+      if (!options.baseUrl && !here) return false;
+      return new URL(url, base).origin === base.origin;
+    } catch {
+      return false;
+    }
+  }
+
   async function request<T>(method: HttpMethod, path: string, r: RequestOptions = {}): Promise<T> {
     const abs = isAbsolute(path);
     const url = `${abs ? '' : options.baseUrl}${buildPath(path, r.query, method === 'GET' && !abs ? options.locale : undefined)}`;
     const headers: Record<string, string> = { accept: 'application/json' };
     if (options.locale) headers['accept-language'] = options.locale;
     Object.assign(headers, lower(options.headers));
-    if (options.auth === 'bearer' && options.getAccessToken) {
+    const own = toBaseOrigin(path, url);
+    if (own && options.auth === 'bearer' && options.getAccessToken) {
       const token = await options.getAccessToken();
       if (token) headers.authorization = `Bearer ${token}`;
     }
@@ -89,7 +105,7 @@ export function createClient(o: ClientOptions = {}): Client {
     }
     const init: RequestInit & { next?: RequestOptions['next'] } = { method, headers };
     if (body !== undefined) init.body = body;
-    if (credentials) init.credentials = credentials;
+    if (credentials && own) init.credentials = credentials;
     if (r.signal) init.signal = r.signal;
     if (r.cache) init.cache = r.cache;
     if (r.next) init.next = r.next;
@@ -110,6 +126,8 @@ export function createClient(o: ClientOptions = {}): Client {
   const client = { options, request } as Client;
   (client as { content: Client['content'] }).content = createContent(client);
   (client as { assets: Client['assets'] }).assets = createAssets(client);
+  (client as { auth: Client['auth'] }).auth = createAuth(client);
+  (client as { account: Client['account'] }).account = createAccount(client);
   return client;
 }
 

@@ -5,7 +5,7 @@ import type { IdentifierKind } from '../customers/identifier';
 export interface RequestCustomer {
   id: string;
   name: string | null;
-  identifiers: { kind: IdentifierKind; value: string; verified: boolean }[];
+  identifiers: { id: string; kind: IdentifierKind; value: string; verified: boolean }[];
   /** How the request was authenticated: the site's `oc_customer` BFF cookie or an `Authorization: Bearer` token. */
   via: 'cookie' | 'bearer';
   /** The OAuth client the credential was issued to (`opencloudcms-storefront` for the cookie). */

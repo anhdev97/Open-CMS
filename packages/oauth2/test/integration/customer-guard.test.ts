@@ -159,7 +159,7 @@ describe('customer guard (cookie and bearer)', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, any>;
     expect(body).toMatchObject({ name: 'Cookie', via: 'cookie', clientId: STOREFRONT_CLIENT_ID, hasUser: false });
-    expect(body.identifiers).toEqual([{ kind: 'email', value: 'cookie@x.com', verified: true }]);
+    expect(body.identifiers).toEqual([{ id: expect.any(String), kind: 'email', value: 'cookie@x.com', verified: true }]);
     expect((await get('/api/mixed-probe/customer', cookie(r.sessionCookie!))).status).toBe(200);
     expect((await get('/shop-probe/me', cookie(r.sessionCookie!))).status).toBe(200);
   });
@@ -353,7 +353,7 @@ describe('customer guard (cookie and bearer)', () => {
     const tokens = await mobileTokens(id);
     const res = await get('/api/customer/auth/me', bearer(tokens.access_token));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ id, name: 'Mobile', identifiers: [{ kind: 'email', value: 'bearer-me@x.com', verified: true }] });
+    expect(await res.json()).toEqual({ id, name: 'Mobile', identifiers: [{ id: expect.any(String), kind: 'email', value: 'bearer-me@x.com', verified: true }] });
   });
 
   it('a new BFF sign-in deletes the session row behind the incoming oc_customer cookie', async () => {

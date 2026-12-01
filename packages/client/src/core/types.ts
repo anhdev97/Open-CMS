@@ -1,3 +1,5 @@
+import type { AccountClient } from './account.js';
+import type { AuthClient } from './auth.js';
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 export type MessageLocale = 'en-US' | 'vi-VN';
@@ -38,6 +40,8 @@ export interface Client {
   request<T = unknown>(method: HttpMethod, path: string, o?: RequestOptions): Promise<T>;
   readonly content: ContentClient;
   readonly assets: AssetsClient;
+  readonly auth: AuthClient;
+  readonly account: AccountClient;
 }
 
 export type FilterValue = string | number | boolean | { in: (string | number)[] };

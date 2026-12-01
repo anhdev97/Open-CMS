@@ -29,7 +29,7 @@ export function createContentApi<M extends Record<string, unknown>>(bound?: Clie
   const clientOf = () => bound ?? defaultClient();
   return new Proxy({} as ContentApi<M>, {
     get(_t, key) {
-      if (typeof key !== 'string') return undefined;
+      if (typeof key !== 'string' || key === 'then') return undefined;
       if (key === 'with') return (c: Client) => createContentApi<M>(c);
       return {
         list: (o?: TypedListOptions<unknown>) => clientOf().content.list(key, o as never),
