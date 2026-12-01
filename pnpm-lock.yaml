@@ -39,6 +39,9 @@ importers:
       '@opencloudcms/assets':
         specifier: workspace:*
         version: link:../../packages/assets
+      '@opencloudcms/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@opencloudcms/core':
         specifier: workspace:*
         version: link:../../packages/core

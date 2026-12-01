@@ -124,6 +124,7 @@ export async function runInit(dir: string, opts: InitOptions): Promise<InitResul
       'cross-env': '^10.1.0',
       '@opencloudcms/core': link(`${repo}/packages/core`),
       '@opencloudcms/schema': link(`${repo}/packages/schema`),
+      '@opencloudcms/client': link(`${repo}/packages/client`),
       // Share core's own copy of each, otherwise two Nest instances break DI. Not a checkout: plain ranges.
       ...Object.fromEntries(
         SHARED_WITH_CORE.map((n) => {
@@ -136,7 +137,7 @@ export async function runInit(dir: string, opts: InitOptions): Promise<InitResul
     linkRoot = commonAncestor(target, repo);
   } else {
     const v = `^${opts.cliVersion}`;
-    deps = { '@opencloudcms/core': v, '@opencloudcms/schema': v, ...RANGES, 'cross-env': '^10.1.0' };
+    deps = { '@opencloudcms/client': v, '@opencloudcms/core': v, '@opencloudcms/schema': v, ...RANGES, 'cross-env': '^10.1.0' };
     devDeps = { '@opencloudcms/cli': v, ...DEV_RANGES };
   }
 

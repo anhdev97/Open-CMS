@@ -78,6 +78,7 @@ describe('runInit', () => {
       'src/content-groups.ts',
       'src/content-types/.gitkeep',
       'src/extensions/index.ts',
+      'src/generated/client.ts',
       'src/generated/index.ts',
       'src/generated/registry.ts',
       'src/generated/tables.ts',
@@ -132,6 +133,7 @@ describe('runInit', () => {
     await runInit(dir, { ...base, cliVersion: '1.2.3' });
     const pkg = JSON.parse(read(dir, 'package.json'));
     expect(pkg.dependencies['@opencloudcms/core']).toBe('^1.2.3');
+    expect(pkg.dependencies['@opencloudcms/client']).toBe('^1.2.3');
     expect(pkg.dependencies['@nestjs/core']).toBe('^11.0.0');
     expect(pkg.devDependencies['@opencloudcms/cli']).toBe('^1.2.3');
     expect(pkg.devDependencies['@types/node']).toBe('^22.0.0');
@@ -324,6 +326,7 @@ describe('runInit', () => {
     const pkg = JSON.parse(read(dir, 'package.json'));
     expect(pkg.dependencies['@opencloudcms/core']).toBe(`link:${repo}/packages/core`);
     expect(pkg.dependencies['@opencloudcms/schema']).toBe(`link:${repo}/packages/schema`);
+    expect(pkg.dependencies['@opencloudcms/client']).toBe(`link:${repo}/packages/client`);
     expect(pkg.devDependencies['@opencloudcms/cli']).toBe(`link:${repo}/packages/cli`);
     expect(pkg.devDependencies['@types/node']).toBe('^22.0.0');
     expect(pkg.dependencies['@nestjs/core']).toBe(`link:${fs.realpathSync(path.join(store, '@nestjs/core'))}`);
