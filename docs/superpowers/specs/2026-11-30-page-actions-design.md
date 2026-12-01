@@ -28,7 +28,7 @@ Test target in `examples/my-store`: on a product detail page a "Mua ngay" button
 bound from the entry; signed out, it sends the shopper to `/account/login?returnTo=<this page>`; signed in, its client hook asks
 for confirmation, creates the order and navigates to `/account/orders/<code>`. A contact form (Form element with
 name/email/message) runs `contact-submit`, shows field errors from the server next to the fields, resets and toasts
-on success. Header buttons "Đăng nhập" / "Đăng xuất" use the built-in actions. `/account` is set to "Requires sign-in".
+on success. The header's sign-in / account / sign-out entry is the SDK-based `HeaderAccount` block (storefront SDK plan, Task 8); the built-in `sign-in` / `sign-out` actions remain available for buttons placed elsewhere. `/account` is set to "Requires sign-in".
 The mobile app can call the same actions with a bearer token.
 
 ## Goals
@@ -131,7 +131,7 @@ The mobile app can call the same actions with a bearer token.
     "Actions are disabled in preview". The builder shows the action's param fields from the manifest and validates
     them (required params, `entryRef` type).
 12. **my-store example.** `place-order` (server + client halves), `contact-submit` (server only, stores a private
-    `contact-message` entry, default behaviour only), header sign-in / sign-out buttons, `/account` (a CMS page) with Access
+    `contact-message` entry, default behaviour only), `/account` (a CMS page) with Access
     `customer`, and a `pageHooks` example: the product detail template answers 404 for a product whose `active` is
     false. Order pages (`/account/orders/[code]`) are hand-written Next routes in the example (orders are private and
     per customer, so no CMS page serves them); they read the order through a `GET /api/store/orders/:code` route.

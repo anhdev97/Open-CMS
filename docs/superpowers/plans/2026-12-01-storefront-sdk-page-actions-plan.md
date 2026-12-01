@@ -160,10 +160,19 @@ examples/my-store/…                                  migration to SDK (Task 8)
 ### Task 8: my-store and `init` templates on the SDK (imports cleanup)
 
 **Files:** Modify `examples/my-store/{tsconfig.json,tsconfig.server.json,package.json}`, `app/(site)/layout.tsx`, `app/(site)/account/**`, `app/(site)/[[...path]]/page.tsx`, `app/(admin)/**` deep imports; create `examples/my-store/app/providers.tsx` (`'use client'`, renders `<OpenCloudCmsProvider signInPath="/account/login">`); delete `examples/my-store/app/(site)/account/client.ts` · Modify `packages/cli/src/init/templates.ts` (tsconfig `paths: { "@/*": ["./src/*"] }`, `providers.tsx`, layout uses it, `tsconfig.server.json` excludes `src/actions/*.client.ts` and `src/actions/client.ts`) · Docs: `packages/client/README.md` (all APIs above, server/client usage table, bearer mode), root README "Storefront code" section, CHANGELOG
+- **Header sign-in entry (user request):** a code block `src/blocks/header-account/header-account.block.tsx`
+  (`defineBlock`, label `Header account` / `Tài khoản (đầu trang)`) rendering a `'use client'` `AccountMenu`:
+  signed out → button "Đăng nhập" calling `useSignIn()(location.pathname + location.search)` (so the shopper comes
+  back to the page they were on); signed in → the customer's name (or phone/email) linking to `/account` + button
+  "Đăng xuất" (`useSignOut()`); while `useCustomer().loading` → a same-size placeholder (no layout shift). Placed at
+  the right of the store header on every page, desktop and mobile: add a `Slot` named `account` to the `StoreHeader`
+  composed tree and put `HeaderAccount` into it in the example's seed/page data (follow how existing seeds place
+  blocks). `/account/login` opened **without** `uid` redirects to `/api/customer/auth/login?returnTo=` +
+  `utils.safeReturnTo(searchParams.returnTo ?? '/')` instead of showing an error.
 - [ ] **Step 1: Failing test** — `packages/cli/test/init-templates.test.ts` (extend existing): generated tsconfig has the `@/*` path, `app/providers.tsx` is emitted with `'use client'` and `OpenCloudCmsProvider`, `tsconfig.server.json` excludes the client action files.
-- [ ] **Step 2: Run** — FAIL. **Step 3: Implement**; my-store pages use `useCustomer`, `useClient().auth/account`, `errorMessage`, `utils.formatMoney`, `cms` where content is read; no file under `examples/my-store/app` imports with `../../` into `src/` (grep check in the report).
-- [ ] **Step 4: Run** `pnpm test` and `pnpm typecheck` (incl. my-store) — PASS.
-- [ ] **Step 5: Commit** `refactor(my-store): storefront code on @opencloudcms/client; init templates with aliases`
+- [ ] **Step 2: Run** — FAIL. **Step 3: Implement**; my-store pages and the `HeaderAccount` block use `useCustomer`, `useSignIn`, `useSignOut`, `useClient().auth/account`, `errorMessage`, `utils.formatMoney`, `cms` where content is read; no file under `examples/my-store/app` imports with `../../` into `src/` (grep check in the report).
+- [ ] **Step 4: Run** `pnpm test` and `pnpm typecheck` (incl. my-store) — PASS. Add `packages/client/test/account-menu.test.tsx`-style test in my-store is not possible (Next tsconfig); instead put `AccountMenu`'s logic in a tested hook-free helper if any branching beyond the three states exists. Manual (human): header shows "Đăng nhập" on `/shop/ao`; signing in returns to `/shop/ao` and the header shows the name; "Đăng xuất" returns to `/` signed out.
+- [ ] **Step 5: Commit** `refactor(my-store): storefront code on @opencloudcms/client; header sign-in; init templates with aliases`
 
 ## Part B — Page actions
 
@@ -234,8 +243,8 @@ examples/my-store/…                                  migration to SDK (Task 8)
 
 ### Task 15: my-store actions demo, e2e and docs
 
-**Files:** Create `examples/my-store/src/actions/{index.ts,place-order.action.ts,contact-submit.action.ts,place-order.client.ts,client.ts}`, content type `contact-message` (private) + migration, header sign-in/sign-out buttons (composed blocks using built-in actions), product detail "Mua ngay" button (`place-order`, `productId` bound to current entry), contact Form block, `/account` page Access `customer` (seed/page JSON as the example does), `pageHooks` (404 for `active: false` products) wired in `app/(site)/[[...path]]/page.tsx`, `app/providers.tsx` passes `clientActions` · Docs: core README (actions, params, ActionError, Form, Access, page hooks), client README (runner, `defineActionClient`, `useAction`, events), CHANGELOG · Test `packages/core/test/integration/actions-e2e.test.ts` (test-only actions mirroring the example, no my-store import)
+**Files:** Create `examples/my-store/src/actions/{index.ts,place-order.action.ts,contact-submit.action.ts,place-order.client.ts,client.ts}`, content type `contact-message` (private) + migration, product detail "Mua ngay" button (`place-order`, `productId` bound to current entry), contact Form block, `/account` page Access `customer` (seed/page JSON as the example does), `pageHooks` (404 for `active: false` products) wired in `app/(site)/[[...path]]/page.tsx`, `app/providers.tsx` passes `clientActions` · Docs: core README (actions, params, ActionError, Form, Access, page hooks), client README (runner, `defineActionClient`, `useAction`, events), CHANGELOG · Test `packages/core/test/integration/actions-e2e.test.ts` (test-only actions mirroring the example, no my-store import)
 - [ ] **Step 1: Failing e2e** — `same req.id twice creates one order` (action stores `ctx.requestId` and returns the existing order on repeat); `price in params is ignored` (unknown param → 422; total from published product); signed-out run → 401 with `signIn`; signed-in run creates a private order owned by the customer; contact action with bad email → 422 issue on `['input','email']`.
 - [ ] **Step 2: Run** — FAIL. **Step 3: Implement** example + docs.
-- [ ] **Step 4: Run** `pnpm test` and `pnpm typecheck` — PASS. Manual (human): `pnpm dev`, product page → Mua ngay (signed out → login → back → confirm → order page), contact form errors/success, header sign-out.
+- [ ] **Step 4: Run** `pnpm test` and `pnpm typecheck` — PASS. Manual (human): `pnpm dev`, product page → Mua ngay (signed out → login → back → confirm → order page), contact form errors/success.
 - [ ] **Step 5: Commit** `feat(my-store): page actions demo; docs`
