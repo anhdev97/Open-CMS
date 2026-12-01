@@ -15,3 +15,10 @@ export * from './theme';
 export * from './i18n';
 export * from './workflow';
 export * from './workflow.service';
+export {
+  defineAuthHooks, AuthHookError, RandomOtpGenerator, FixedOtpGenerator, ConsoleOtpSender,
+  CustomerAuth, CurrentCustomer, CustomerAuthenticator, CorsOriginsService,
+} from '@opencloudcms/oauth2';
+export type {
+  AuthHooks, AuthHookContext, SignUpInput, OtpOptions, OtpSender, OtpGenerator, OtpMessage, OtpChannel, RequestCustomer, Customer, IdentifierKind,
+} from '@opencloudcms/oauth2';

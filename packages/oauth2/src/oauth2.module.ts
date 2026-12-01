@@ -38,6 +38,7 @@ import { InteractionController } from './interaction/interaction.controller';
 import { InteractionService } from './interaction/interaction.service';
 import { ProviderService } from './provider/provider.service';
 import { OtpService } from './otp/otp.service';
+import { StorefrontBootCheck } from './otp/storefront-boot-check';
 import { OTP_OPTIONS, ConsoleOtpSender, RandomOtpGenerator, type OtpOptions } from './otp/otp.types';
 import { PasswordService } from './security/password';
 import { InMemoryRateLimiter } from './security/rate-limiter';
@@ -137,6 +138,7 @@ export class OAuth2Module implements NestModule {
           },
         },
         OtpService,
+        StorefrontBootCheck,
         UserService,
         GroupsService,
         { provide: GRANT_REVOKER, useExisting: ProviderService },

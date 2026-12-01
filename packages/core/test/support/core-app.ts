@@ -30,6 +30,9 @@ export interface CoreTestAppOptions {
   /** Default `{ enabled: false }`: most tests have no Next app. */
   web?: OpenCloudCmsModuleOptions['web'];
   cors?: OpenCloudCmsModuleOptions['cors'];
+  auth?: OpenCloudCmsModuleOptions['auth'];
+  authHooks?: OpenCloudCmsModuleOptions['authHooks'];
+  otp?: OpenCloudCmsModuleOptions['otp'];
   pages?: OpenCloudCmsModuleOptions['pages'];
   hooks?: OpenCloudCmsModuleOptions['hooks'];
   /** false: leave the database empty and without autoMigrate, so startup must refuse. Default true. */
@@ -90,6 +93,9 @@ export async function createCoreTestApp(opts: CoreTestAppOptions = {}): Promise<
           env,
           web: opts.web ?? { enabled: false },
           cors: opts.cors,
+          auth: opts.auth,
+          authHooks: opts.authHooks,
+          otp: opts.otp,
           pages: opts.pages,
           hooks: opts.hooks,
           contentGroups: opts.contentGroups,

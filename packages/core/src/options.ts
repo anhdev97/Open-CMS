@@ -1,6 +1,6 @@
 import type { Kysely } from 'kysely';
 import type { AssetsModuleOptions } from '@opencloudcms/assets';
-import type { AuthFileConfig } from '@opencloudcms/oauth2';
+import type { AuthFileConfig, AuthHooks, OtpOptions } from '@opencloudcms/oauth2';
 import type { BlockManifest, ContentGroupDefinition, ContentTypeDefinition, OpenCloudCmsConfig, ResolvedConfig } from '@opencloudcms/schema';
 import type { LoadNext } from './web';
 
@@ -96,6 +96,10 @@ export interface OpenCloudCmsModuleOptions {
   autoMigrate?: boolean;
   /** Non-secret `auth` section (see @opencloudcms/oauth2). Secrets come from the environment. */
   auth?: Partial<AuthFileConfig>;
+  /** Customer sign-in hooks (`defineAuthHooks`): before/after sign-up, sign-in and the like. See @opencloudcms/oauth2. */
+  authHooks?: AuthHooks[];
+  /** One-time-code generator and senders (sms / email) for customer OTP sign-in. Default: random codes, console senders outside production. */
+  otp?: OtpOptions;
   web?: {
     /** Serve the project's Next app (the admin UI under /admin, the site elsewhere). Default true. */
     enabled?: boolean;

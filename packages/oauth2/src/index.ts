@@ -49,6 +49,7 @@ export type { IdentifierKind } from './customers/identifier';
 export * from './otp/otp.types';
 export { OtpService } from './otp/otp.service';
 export { assertOtpProductionReady } from './otp/otp-guard';
+export { StorefrontBootCheck } from './otp/storefront-boot-check';
 export {
   CorsOriginsService, normalizeOrigin, CORS_CACHE_MS,
   type CorsOrigin, type CorsOriginInput, type CorsOriginPatch, type CorsScope,

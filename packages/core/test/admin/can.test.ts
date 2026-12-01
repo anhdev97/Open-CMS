@@ -33,16 +33,18 @@ describe('routePermission', () => {
 });
 
 describe('visibleSettingsItems', () => {
-  it('orders Users, Groups, Content types, Languages', () => {
+  it('orders Users, Groups, Content types, Languages, Customer sign-in, CORS', () => {
     expect(settingsItems.map((i) => i.to)).toEqual([
       '/settings/users',
       '/settings/groups',
       '/settings/content-types',
       '/settings/languages',
+      '/settings/customer-sign-in',
+      '/settings/cors',
     ]);
   });
   it('shows all items for all permissions', () => {
-    expect(visibleSettingsItems(settingsItems, PERMISSIONS)).toHaveLength(4);
+    expect(visibleSettingsItems(settingsItems, PERMISSIONS)).toHaveLength(6);
   });
   it('hides items without the permission', () => {
     const items = visibleSettingsItems(settingsItems, ['settings.groups', 'content.read']);

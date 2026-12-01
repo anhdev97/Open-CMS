@@ -33,6 +33,8 @@ export const pages: Record<RouteId, ComponentType> = {
   settingsUsers: page(() => import('../pages/Users').then((m) => m.Users)),
   settingsGroups: page(() => import('../pages/Groups').then((m) => m.Groups)),
   settingsLanguages: page(() => import('../pages/Languages').then((m) => m.Languages)),
+  settingsCustomerSignIn: page(() => import('../pages/CustomerSignIn').then((m) => m.CustomerSignIn)),
+  settingsCors: page(() => import('../pages/CorsSettings').then((m) => m.CorsSettings)),
   settingsBlocks: page(() => import('../pages/Blocks').then((m) => m.Blocks)),
   settingsTheme: page(() => import('../pages/ThemeSettings').then((m) => m.ThemeSettings)),
   blockEditor: page(() => import('../pages/BlockEditor').then((m) => m.BlockEditor)),
