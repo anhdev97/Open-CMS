@@ -84,8 +84,7 @@ Test target: my-store's site and account pages, the block runtime and the genera
    `useSignOut()` → `() => Promise<void>`, `useAction(name)` → `{ run(req?), pending, error, result }` (goes through
    `ActionRunner`, so client hooks of that action apply).
 8. **Next server helpers** (both builds; for server components and route handlers):
-   - `serverClient(opts?)` — a client whose `baseUrl` is the loopback API (`OPENCLOUDCMS_INTERNAL_URL` or
-     `http://127.0.0.1:${PORT}`, same rule as `core/blocks` uses today) and which forwards the incoming request's
+   - `serverClient(opts?)` — a client whose `baseUrl` is the loopback API (`http://127.0.0.1:${PORT ?? 4000}`, the rule `core/blocks` uses today) and which forwards the incoming request's
      `cookie` header. It reads `cookies()`/`headers()` from `next/headers` **lazily inside the function** (dynamic
      import), so the module never imports `next/headers` at load time.
    - `publicClient(opts?)` *(review call)* — loopback `baseUrl`, **no** cookie forwarding, so pages using it stay

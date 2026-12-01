@@ -29,7 +29,7 @@ sections your task names.
 - `utils.safeReturnTo`: starts with `/`, no `//`, no `\`, no control characters; else `/` (same rule as oauth2 `sanitizeCustomerReturnTo`).
 - Error shape from the API: `{ error: { code, message, issues? } }`; fallback code `http_<status>`; network failure code `network_error`.
 - Built-in error messages in `en-US` and `vi-VN` for: `invalid_identifier`, `identifier_kind_disabled`, `method_disabled`, `invalid_code`, `invalid_credentials`, `account_disabled`, `rate_limited`, `weak_password`, `validation_failed`, `unauthenticated`, `login_expired`, `invalid_state`, `unknown_action`, `action_failed`, `network_error`.
-- Loopback base URL rule: `OPENCLOUDCMS_INTERNAL_URL` or `http://127.0.0.1:${PORT ?? 3000}` (same as `core/blocks/src/next/shared.ts` today — reuse/move, don't fork).
+- Loopback base URL rule: `http://127.0.0.1:${PORT ?? 4000}`, read per call (exactly `core/blocks/src/next/shared.ts`; `OPENCLOUDCMS_INTERNAL_URL` was removed and must not return).
 - Content list query encoding exactly as `parseListQuery` accepts: `filter[field]=v`, `filter[field][in]=a,b`, `sort`, `limit`, `offset`, `locale`, `fallback`; `byIds` chunks of 100.
 - Actions: `POST /api/actions/:name` body `{ id: <uuid>, params, input, page?: { documentId, locale } }` → `200 { ok: true, result }`; `GET /api/actions/manifest` (public, `Cache-Control: public, max-age=60`); errors `404 unknown_action`, `401 unauthenticated` (+ `signIn` path), `422 validation_failed` with `issues` paths `['input', <field>]` / `['params', <name>]`, `500 action_failed` (message not leaked); result ≤ 64 KB.
 - Built-in action names `sign-in`, `sign-out`, `navigate-back` are reserved.
