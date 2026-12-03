@@ -24,6 +24,13 @@ async function orderOf(ctx: ActionContext): Promise<Order | undefined> {
   return data[0] as unknown as Order | undefined;
 }
 
+/** Whether a `409 unique_violation` names `field` in its issue paths (core's `mapUniqueViolation`). */
+function conflictOn(e: ConflictException, field: string): boolean {
+  const body = e.getResponse() as { issues?: { path?: unknown }[] } | string;
+  if (typeof body !== 'object' || !Array.isArray(body.issues)) return false;
+  return body.issues.some((i) => Array.isArray(i?.path) && i.path[0] === field);
+}
+
 export default defineAction('place-order', {
   label: { 'en-US': 'Place order', 'vi-VN': 'Đặt hàng' },
   params: {
@@ -48,7 +55,7 @@ export default defineAction('place-order', {
     const priced = priceOrder([{ productId: params.productId, qty: params.qty }], data as unknown as Product[]);
     if (!priced.ok) throw new ActionError(priced.code, priced.message);
 
-    try {
+    const create = async () => {
       const { data: order } = await ctx.private.create('order', {
         code: newOrderCode(),
         orderStatus: 'pending',
@@ -58,14 +65,19 @@ export default defineAction('place-order', {
         requestId: ctx.requestId,
       });
       return resultOf(order as unknown as Order);
+    };
+    try {
+      return await create();
     } catch (e) {
+      if (!(e instanceof ConflictException)) throw e;
       // `requestId` is unique: the same request arrived twice at once and the other call made the order.
-      if (e instanceof ConflictException) {
+      if (conflictOn(e, 'requestId')) {
         const again = await orderOf(ctx);
         if (again) return resultOf(again);
         throw new ActionError('duplicate_request', 'This request was already used');
       }
-      throw e;
+      // Any other unique value (the random order `code`): not a duplicate, try once more with a new code.
+      return await create();
     }
   },
 });

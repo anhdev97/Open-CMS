@@ -84,7 +84,8 @@ export function collectFormInput(form: HTMLFormElement): Record<string, unknown>
   for (const el of Array.from(form.elements)) {
     if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) continue;
     const c: Control = el;
-    if (!c.name || c.disabled) continue;
+    // `:disabled` also covers controls inside a disabled `<fieldset>` (outside its first legend), as a native submit does.
+    if (!c.name || c.disabled || c.matches(':disabled')) continue;
     if (c instanceof HTMLInputElement && SKIPPED_INPUTS.has(c.type)) continue;
     let g = groups.get(c.name);
     if (!g) groups.set(c.name, (g = { controls: 0, multiple: false, values: [] }));

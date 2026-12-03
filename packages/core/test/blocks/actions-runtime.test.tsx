@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OpenCloudCmsProvider, createClient, useAction } from '@opencloudcms/client';
 import type { ButtonAction, ComposedBlockSpec, ComposedNode } from '@opencloudcms/schema';
-import { ActionButton, ActionScope, Form, closeAllOverlays } from '../../blocks/src/client';
+import { ActionButton, ActionScope, Form, closeAllOverlays, collectFormInput } from '../../blocks/src/client';
 import { Button, Image } from '../../blocks/src/ui/content';
 import { Box, Card } from '../../blocks/src/ui/layout';
 import { coreBlocks, defineComposedBlock } from '../../blocks/src';
@@ -269,6 +269,21 @@ describe('Form', () => {
       country: 'us',
     });
     expect(posts[0].body.page).toEqual(PAGE);
+  });
+
+  it('skips controls disabled through a disabled fieldset (:disabled), like a native submission', () => {
+    const form = document.createElement('form');
+    form.innerHTML = `
+      <input name="kept" value="yes">
+      <input name="off" value="x" disabled>
+      <fieldset disabled><input name="inFieldset" value="secret"><select name="pick"><option value="a" selected>A</option></select></fieldset>
+      <fieldset disabled><legend><input name="inLegend" value="ok"></legend></fieldset>`;
+    document.body.appendChild(form);
+    try {
+      expect(collectFormInput(form)).toEqual({ kept: 'yes', inLegend: 'ok' });
+    } finally {
+      form.remove();
+    }
   });
 
   it('native validation runs first: an invalid form posts nothing', async () => {
