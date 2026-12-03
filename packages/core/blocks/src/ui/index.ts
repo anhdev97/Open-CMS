@@ -16,3 +16,5 @@ export { CAROUSEL, CAROUSEL_GAP, CAROUSEL_SLIDE, CAROUSEL_TRACK } from './carous
 export { Combobox, type ComboboxProps } from '../client/Combobox';
 // The Form element (page actions): collects its controls and runs its action through the SDK runner.
 export { Form, type FormProps } from '../client/Form';
+// Page-action scope (editor / preview / live) of triggers; ejected blocks with actions wrap the editor canvas in it.
+export { ActionScope } from '../client/action-scope';

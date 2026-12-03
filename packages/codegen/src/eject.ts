@@ -661,6 +661,13 @@ function node(g: Gen, n: ComposedNode, indent: string): Out {
   return { jsx: false, code: `${cond} ? (\n${indent}  ${inner.code}\n${indent}) : null` };
 }
 
+/** Whether `n` or a descendant is a Form or has a `run` action (as the renderer's `runsActions`). */
+function runsActions(n: ComposedBlockSpec['tree']): boolean {
+  const a = n.props?.action;
+  if (n.el === 'Form' || (isObj(a) && a.type === 'run')) return true;
+  return (n.children ?? []).some(runsActions);
+}
+
 /** The `.block.tsx` source of a hand-written `defineBlock` equivalent to `defineComposedBlock(spec)`. */
 export function printEjectedBlockTsx(spec: ComposedBlockSpec): string {
   const binding = spec.binding;
@@ -698,12 +705,19 @@ export function printEjectedBlockTsx(spec: ComposedBlockSpec): string {
     const cfg = flat.length <= 70 && !flat.includes('\n') ? flat : `{\n${parts.map((x) => `      ${x},`).join('\n')}\n    }`;
     ret = `return h.collection(props, ${cfg}, (entry) => ${treeCode});`;
   }
+  // As the renderer: on the editor canvas, `run` buttons and Forms are inert and show "Runs <label>".
+  const editorScope = runsActions(spec.tree)
+    ? [
+        `    ${ret.replace(/^return /, 'const out = ')}`,
+        '    return h.editor(props) ? <ui.ActionScope mode="editor">{out}</ui.ActionScope> : out;',
+      ]
+    : [`    ${ret}`];
   const renderLines = [
     ...(g.usesLocale || g.usesBlockLabel ? ['    const locale = h.locale(props);'] : []),
     ...(g.usesBlockLabel ? ['    const blockLabel = h.blockLabel(label, name, locale);'] : []),
     ...(kind === 'overlay' ? [`    const overlay = h.overlayName(props.name, ${q(overlayDefaultName(spec.name))});`] : []),
     ...labelledLine,
-    `    ${ret}`,
+    ...editorScope,
   ];
 
   const assetPaths = [...imageEntryPaths(spec.tree)];

@@ -431,6 +431,13 @@ describe('printEjectedBlockTsx: my-store composed blocks', () => {
       expect((source.match(/ style=\{/g) ?? []).length).toBe(styled(spec.tree));
     });
   }
+
+  it('blocks with run actions or a Form keep the editor scope (inert triggers on the canvas); others do not', () => {
+    for (const name of ['product-tabs', 'contact-modal']) {
+      expect(printEjectedBlockTsx(loadSpec(name))).toContain('h.editor(props) ? <ui.ActionScope mode="editor">{out}</ui.ActionScope> : out;');
+    }
+    expect(printEjectedBlockTsx(loadSpec('store-hero'))).not.toContain('ActionScope');
+  });
 });
 
 const layoutSpec: ComposedBlockSpec = {
