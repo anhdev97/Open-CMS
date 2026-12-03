@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { FixedOtpGenerator } from '@opencloudcms/oauth2';
+import { AuthError, CustomerAuthenticator, FixedOtpGenerator } from '@opencloudcms/oauth2';
 import { defineContentType, f } from '@opencloudcms/schema';
 import { customerLogin } from '../../../oauth2/test/support/customer';
 import { loginAs } from '../../../oauth2/test/support/login';
@@ -392,6 +392,30 @@ describe('server actions', () => {
     expect(res.status).toBe(429);
     expect(res.body.error.code).toBe('rate_limited');
     expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+
+  it('an unexpected authenticator error → logged, 500 action_failed (message not leaked)', async () => {
+    const auth = t.app.get(CustomerAuthenticator);
+    const spy = vi.spyOn(auth, 'tryAuthenticate').mockRejectedValueOnce(new Error('db exploded: relation oauth_secret'));
+    try {
+      const res = await act('echo', { params: { text: 'hi' } });
+      expect(res.status, res.text).toBe(500);
+      expect(res.body).toEqual({ error: { code: 'action_failed', message: 'The action failed' } });
+      expect(res.text).not.toMatch(/exploded|oauth_secret/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('a foreign-origin 403 from the authenticator is still a 403', async () => {
+    const auth = t.app.get(CustomerAuthenticator);
+    const spy = vi.spyOn(auth, 'tryAuthenticate').mockRejectedValueOnce(new AuthError('origin_mismatch', 403, 'Origin not allowed'));
+    try {
+      const res = await act('echo', { params: { text: 'hi' } });
+      expect(res.status, res.text).toBe(403);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

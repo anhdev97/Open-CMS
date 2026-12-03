@@ -21,9 +21,24 @@ export function withoutGatedContent<T>(entry: T): T {
   return Object.fromEntries(Object.entries(entry as Record<string, unknown>).filter(([k]) => LISTED_KEYS.has(k))) as T;
 }
 
+/**
+ * Filter / sort keys of a page list that do not belong to {@link LISTED_KEYS} (e.g. `title`, `content`): without a
+ * customer session they would let anyone probe the hidden title of a `customer` page, so such lists are refused.
+ */
+export function unlistedQueryKeys(params: { filter?: Record<string, string>; sort?: unknown }): string[] {
+  const keys = Object.keys(params.filter ?? {}).map((k) => k.replace(/\[in\]$/, ''));
+  if (params.sort !== undefined) {
+    const sorts = Array.isArray(params.sort) ? params.sort : [params.sort];
+    for (const s of sorts) keys.push(String(s).split(':')[0]);
+  }
+  return [...new Set(keys.filter((k) => !LISTED_KEYS.has(k)))];
+}
+
+/** `Cache-Control: no-store` and `Vary` gains `Cookie, Authorization` (appended: the CORS `Origin` stays). */
 export function perVisitor(res: Response): void {
   res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('Vary', 'Cookie, Authorization');
+  res.vary('Cookie');
+  res.vary('Authorization');
 }
 
 /**

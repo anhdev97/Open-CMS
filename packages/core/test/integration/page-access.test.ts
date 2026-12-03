@@ -22,6 +22,12 @@ const productDef = defineContentType({
   detailPage: { path: '/pa-products/{slug}', slugField: 'slug' },
 } as any);
 
+/** `Vary` keeps the CORS `Origin` and adds `Cookie, Authorization` (each once). */
+function expectVary(h: Headers): void {
+  const parts = (h.get('vary') ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+  expect(parts.sort()).toEqual(['authorization', 'cookie', 'origin']);
+}
+
 /** Page access (page-actions goal 10): `customer` pages are served whole only to a valid customer session. */
 describe('page Access', () => {
   let t: CoreTestApp;
@@ -103,7 +109,7 @@ describe('page Access', () => {
     expect(r.text).not.toContain('Secret account body');
     expect(r.text).not.toContain('My account');
     expect(r.headers.get('cache-control')).toBe('no-store');
-    expect(r.headers.get('vary')).toBe('Cookie, Authorization');
+    expectVary(r.headers);
     // No credential sent: no customer lookup, so no cookie-clearing Set-Cookie either.
     expect(r.headers.get('set-cookie')).toBeNull();
   });
@@ -114,7 +120,7 @@ describe('page Access', () => {
     expect(r.body.data).toMatchObject({ documentId: accountId, title: 'My account', access: 'customer' });
     expect(JSON.stringify(r.body.data.content)).toContain('Secret account body');
     expect(r.headers.get('cache-control')).toBe('no-store');
-    expect(r.headers.get('vary')).toBe('Cookie, Authorization');
+    expectVary(r.headers);
   });
 
   it('an admin session alone never counts as a customer', async () => {
@@ -167,6 +173,36 @@ describe('page Access', () => {
     }
   });
 
+  it('anonymous page lists refuse filter/sort keys outside the listed keys (no title probing)', async () => {
+    for (const q of ['filter[title]=My%20account', 'filter[title][in]=My%20account,x', 'filter[content]=x', 'filter[seo]=x', 'sort=title', 'sort=title:desc']) {
+      const r = await get(`${PUBLIC}?${q}`);
+      expect(r.status, `${q}: ${r.text}`).toBe(422);
+      expect(r.body.error.code, q).toBe('invalid_query');
+      expect(r.text).not.toContain('My account');
+    }
+    const bad = await get(`${PUBLIC}?filter[title]=My%20account`, { cookie: 'oc_customer=nope' });
+    expect(bad.status).toBe(422);
+  });
+
+  it('page lists accept the listed keys anonymously; a customer session is not refused', async () => {
+    const ok = await get(`${PUBLIC}?filter[path]=/account&sort=updatedAt:desc`);
+    expect(ok.status, ok.text).toBe(200);
+    expect(ok.body.data.map((d: any) => d.documentId)).toEqual([accountId]);
+    const plain = await get(`${PUBLIC}?limit=5`);
+    expect(plain.status).toBe(200);
+    expect(plain.headers.get('cache-control')).not.toBe('no-store');
+    // With a session the key is not refused here (the title column is simply not indexed: the usual 400).
+    const titled = await get(`${PUBLIC}?filter[title]=About`, { cookie: customerCookie });
+    expect(titled.body?.error?.code, titled.text).not.toBe('invalid_query');
+    expectVary(titled.headers);
+    expect(titled.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('other content types are not restricted', async () => {
+    const r = await get(`/api/content/paProduct?filter[name]=Shirt&sort=name`);
+    expect(r.body?.error?.code, r.text).not.toBe('invalid_query');
+  });
+
   it('by-id of a customer page: no content without a session, whole with one', async () => {
     const anon = await get(`${PUBLIC}/${accountId}`);
     expect(anon.status).toBe(200);
@@ -176,7 +212,7 @@ describe('page Access', () => {
     expect(anon.body.data).toMatchObject({ documentId: accountId, path: '/account', access: 'customer' });
     expect(anon.text).not.toContain('My account');
     expect(anon.headers.get('cache-control')).toBe('no-store');
-    expect(anon.headers.get('vary')).toBe('Cookie, Authorization');
+    expectVary(anon.headers);
     expect(anon.headers.get('set-cookie')).toBeNull();
     const ok = await get(`${PUBLIC}/${accountId}`, { cookie: customerCookie });
     expect(JSON.stringify(ok.body.data.content)).toContain('Secret account body');

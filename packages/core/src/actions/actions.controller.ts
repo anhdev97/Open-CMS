@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Inject, Logger, NotFoundException, Param, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { Kysely } from 'kysely';
-import { CustomerAuthenticator, OAUTH2_CONFIG, Public, RATE_LIMITER, type OAuth2Config, type RateLimiter } from '@opencloudcms/oauth2';
+import { AuthError, CustomerAuthenticator, OAUTH2_CONFIG, Public, RATE_LIMITER, type OAuth2Config, type RateLimiter } from '@opencloudcms/oauth2';
 import { PAGE_API_ID } from '@opencloudcms/schema';
 import { EntriesService } from '../entries.service';
 import { OPENCLOUDCMS_DB, OPENCLOUDCMS_OPTIONS, type HookActor, type ResolvedOpenCloudCmsOptions } from '../options';
@@ -110,7 +110,15 @@ export class ActionsController {
     if (!action) return fail(404, 'unknown_action', 'Unknown action');
 
     // Undefined for no / an expired credential; a cookie POST from a foreign Origin throws 403 (rendered by the filter).
-    const found = await this.customers.tryAuthenticate(req, res);
+    // Anything else (a database error looking the session up) is logged and answered like a failed run.
+    let found: Awaited<ReturnType<CustomerAuthenticator['tryAuthenticate']>>;
+    try {
+      found = await this.customers.tryAuthenticate(req, res);
+    } catch (e) {
+      if (e instanceof AuthError && e.status === 403) throw e;
+      this.logger.error(`Action "${action.name}" could not authenticate: ${(e as Error)?.stack ?? String(e)}`);
+      return fail(500, 'action_failed', 'The action failed');
+    }
     const customer = found ? { id: found.id } : null;
     if (action.requireCustomer && !customer) {
       return fail(401, 'unauthenticated', 'Sign in to continue', { signIn: this.authConfig.storefront.loginPath });

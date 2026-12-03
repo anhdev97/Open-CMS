@@ -19,6 +19,7 @@ import {
   UploadedFile,
   UseFilters,
   UseInterceptors,
+  UnprocessableEntityException,
   type ArgumentsHost,
   type ExceptionFilter,
 } from '@nestjs/common';
@@ -29,7 +30,7 @@ import { PAGE_API_ID } from '@opencloudcms/schema';
 import { EntriesService, type ListParams } from './entries.service';
 import { ContentRegistry } from './registry.service';
 import { PrivateAssetOwnership } from './private-assets';
-import { hasCustomer, isCustomerPage, perVisitor, withoutGatedContent } from './pages/access';
+import { hasCustomer, isCustomerPage, perVisitor, unlistedQueryKeys, withoutGatedContent } from './pages/access';
 import { pageHidesDetail } from './pages/detail';
 import { SlugError } from './slugs';
 import { WorkflowService } from './workflow.service';
@@ -82,11 +83,30 @@ export class ContentController {
 
   /** Pages: `customer` pages are listed without their title or content, whoever asks (page-actions goal 10). */
   @Get(':apiId')
-  async list(@Param('apiId') apiId: string, @Query() query: Record<string, unknown>) {
+  async list(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('apiId') apiId: string,
+    @Query() query: Record<string, unknown>,
+  ) {
     this.registry.getPublic(apiId);
+    const params = parseListQuery(query);
+    if (apiId === PAGE_API_ID) {
+      // Filtering / sorting by a key a `customer` page hides (its title) would reveal it: only with a customer session.
+      const unlisted = unlistedQueryKeys(params);
+      if (unlisted.length) {
+        perVisitor(res);
+        if (!(await hasCustomer(this.customers, req, res))) {
+          throw new UnprocessableEntityException({
+            code: 'invalid_query',
+            message: `Pages can be filtered or sorted by ${unlisted.join(', ')} only with a customer session`,
+          });
+        }
+      }
+    }
     // Base pages are read publicly only through `opencloudcmsPage/base`.
     const mainWhere = apiId === PAGE_API_ID ? { kind: 'page' } : undefined;
-    const r = await this.entries.list(apiId, { ...parseListQuery(query), status: 'published', mainWhere });
+    const r = await this.entries.list(apiId, { ...params, status: 'published', mainWhere });
     return apiId === PAGE_API_ID ? { ...r, data: r.data.map(withoutGatedContent) } : r;
   }
 
