@@ -7,6 +7,7 @@ import contentGroups from "./content-groups";
 import { contentTypes } from "./generated";
 import { authHooks, hooks } from "./extensions";
 import { StoreModule } from "./store/store.module";
+import { actions } from "./actions";
 import { devStorefront } from "./dev-otp";
 import { findProjectRoot } from "./root";
 import path from "path";
@@ -36,6 +37,8 @@ const storefront = devStorefront(process.env);
       web: { dir: projectRoot },
       // Page builder: publishing a page that uses a block missing from src/blocks fails with 422 unknown_block.
       pages: { blocks: blockManifest(blocks) },
+      // Page actions (src/actions/*.action.ts): POST /api/actions/:name, attached to buttons and forms in the builder.
+      actions,
       assets: {
         provider: "local",
         local: {

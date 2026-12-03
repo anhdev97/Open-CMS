@@ -12,6 +12,41 @@
 
 ### Added
 
+- **Page actions** (spec 2026-11-30, `docs/superpowers/specs/2026-11-30-page-actions-design.md`). Developers define
+  actions in code and admins attach them to buttons and forms in the page builder. Server half: `defineAction(name, {
+  label, params, input, requireCustomer, previewSafe, rateLimit, run })` from `@opencloudcms/core`, registered with
+  `OpenCloudCmsModule.forRoot({ actions })`, run by `POST /api/actions/:name` (`{ id, params, input, page }` →
+  `{ ok: true, result }`; `404 unknown_action`, `401 unauthenticated` with `signIn`, `422 validation_failed` with
+  issues on `['params', …]` / `['input', …]`, `429 rate_limited`, `500 action_failed` without the message; result
+  ≤ 64 KB) and described by the public `GET /api/actions/manifest`. Params (`p.text`, `p.number`, `p.boolean`,
+  `p.select`, `p.entryRef`, `p.overlay`, `p.url`) are re-validated on every call and unknown keys are refused;
+  `ActionError(code, message, issues?)` answers 422; `ctx` has `customer`, `locale`, `ip`, `userAgent`, `db`,
+  `entries`, `private` (writes on behalf of the customer, reads not owner-scoped), `page` and `requestId` (the
+  runner's idempotency id). `/api/actions/**` is in the customer CORS scope, so apps call the same actions with a
+  bearer token. Builder: `ButtonAction` gains `{ type: 'run', name, params }` on Button / Image / Box / Card and
+  `b.action()` fields (params from the manifest, "Current entry" stores `'@entry'`, valid on detail templates and
+  blocks bound to that type); the new `Form` element (`action`, `resetOnSuccess`) submits the controls inside it by
+  name with a `submit` Button; publishing checks actions (`422 unknown_action`, `422 invalid_action_params`); on the
+  editor canvas triggers are inert ("Runs <label>"), in a draft preview only `previewSafe` actions run. Client half in
+  `@opencloudcms/client`: one `ActionRunner` (auth gate to `signInPath`, pending state that ignores double
+  clicks/submits, field errors, toasts, `opencloudcms:action` DOM events), `defineActionClient(name, { beforeRun,
+  onSuccess, onError })` mounted with `<OpenCloudCmsProvider actions>`, `useAction(name)` for custom components and a
+  `ui` adapter to theme confirm / toast / navigation. Built-in actions `sign-in`, `sign-out`, `navigate-back`.
+- **Page Access and page hooks.** Pages and detail templates have an Access setting (`access`: `public`, or `customer`
+  = "Requires sign-in"; `422 base_page_access` on a base page): the public by-path API answers `{ access: 'customer' }`
+  without content to visitors without a customer session (`no-store`, `Vary: Cookie, Authorization`) and the website
+  sends them to sign-in with `returnTo`. `createCmsPage({ pageHooks: definePageHooks({ beforeRender }) })` runs server
+  code before every published render (after Access and the detail entry): return `{ notFound: true }` or
+  `{ redirect }`.
+- **my-store page actions demo.** `src/actions`: `place-order` (product detail "Buy now" / "Mua ngay" button in
+  ProductTabs, product bound from the page; signed out → sign-in and back; the client half confirms, then opens
+  `/account/orders/<code>`; prices from the published product through the checkout's `priceOrder`; idempotent on the
+  request id, stored in a new unique private order field `requestId`) and `contact-submit` (the ContactModal form is
+  now a Form element; stores a private `contactMessage` entry; per-IP rate limit). The product detail page answers
+  404 for a product with `active: false` (a page hook), and `/account/welcome` is a CMS page set to "Requires
+  sign-in". Run `opencloudcms migrate:up` (migration `add_contact_message_and_order_request_id`) and `pnpm seed:pages
+  -- --force` on an existing database.
+
 - **my-store and `opencloudcms init` on the storefront SDK (`@opencloudcms/client`).** New projects get
   `tsconfig.json` `paths` `@/*` → `./src/*` (app files import `@/blocks`, `@/locales`, `@/theme`), an
   `app/providers.tsx` (`'use client'`, `<OpenCloudCmsProvider signInPath="/account/login">`) wrapping the site layout,
@@ -74,6 +109,10 @@
 - Known remaining: `zod` 3.x (GHSA-mrhx-c7xc-m3w5, memory exhaustion on oversized constrained collections) has no 3.x fix; it needs the zod 4 migration.
 
 ### Fixed
+
+- **Ejected blocks with page actions stay inert in the editor.** "Export as TSX" (block eject) now wraps the render
+  of a block that has a `run` action or a `Form` in `ui.ActionScope mode="editor"` on the editor canvas, as the
+  composed renderer does (new export `ui.ActionScope` from `@opencloudcms/core/blocks`).
 
 - **Private files on S3/GCS can use their own bucket.** `assets.s3.privateBucket` / `assets.gcs.privateBucket`
   (optional) receive every private file (`put`, `get` and `delete` with `visibility: 'private'`). Without it private

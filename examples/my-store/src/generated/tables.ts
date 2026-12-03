@@ -23,6 +23,28 @@ export interface BrandL10nTable {
   status: string;
 }
 
+export interface ContactMessageTable {
+  id: string;
+  document_id: string;
+  status: string;
+  created_at: Date;
+  updated_at: Date;
+  published_at: Date | null;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  topic: string | null;
+  message: string | null;
+  newsletter: boolean | null;
+  customer_id: string | null;
+}
+
+export interface ContactMessageL10nTable {
+  entry_id: string;
+  locale: string;
+  status: string;
+}
+
 export interface OrderTable {
   id: string;
   document_id: string;
@@ -37,6 +59,7 @@ export interface OrderTable {
   total_currency: string | null;
   invoice_id: string | null;
   customer_id: string | null;
+  request_id: string | null;
 }
 
 export interface OrderL10nTable {
@@ -106,6 +129,8 @@ export interface ContentDatabase {
   ct_product_l10n: ProductL10nTable;
   ct_order: OrderTable;
   ct_order_l10n: OrderL10nTable;
+  ct_contact_message: ContactMessageTable;
+  ct_contact_message_l10n: ContactMessageL10nTable;
   ct_brand: BrandTable;
   ct_brand_l10n: BrandL10nTable;
   ct_product__rel__images: ProductImagesRelTable;

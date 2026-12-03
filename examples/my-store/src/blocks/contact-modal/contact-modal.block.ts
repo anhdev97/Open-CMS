@@ -98,69 +98,81 @@ export default defineComposedBlock({
           { el: 'Heading', props: { level: 2 }, bind: { text: { from: 'field', name: 'heading' } } },
           { el: 'Text', bind: { text: { from: 'field', name: 'body' } } },
           {
-            el: 'Columns',
-            props: { count: 2, gap: '4', tracks: { base: ['1fr'], md: ['1fr', '1fr'] } },
+            el: 'Form',
+            props: { resetOnSuccess: true, action: { type: 'run', name: 'contact-submit' } },
             children: [
               {
-                el: 'Input',
-                props: { name: 'name', type: 'text', required: true, autocomplete: 'name' },
-                bind: { label: { from: 'field', name: 'nameLabel' } },
-              },
-              {
-                el: 'Input',
-                props: { name: 'email', type: 'email', required: true, autocomplete: 'email' },
-                bind: { label: { from: 'field', name: 'emailLabel' } },
-              },
-              {
-                el: 'Input',
-                props: { name: 'phone', type: 'tel', autocomplete: 'tel' },
-                bind: { label: { from: 'field', name: 'phoneLabel' } },
-              },
-              {
-                el: 'Select',
-                props: {
-                  name: 'topic',
-                  options: [
-                    { value: 'order', label: { 'en-US': 'An order', 'vi-VN': 'Đơn hàng' } },
-                    { value: 'size', label: { 'en-US': 'Sizes and fit', 'vi-VN': 'Kích cỡ' } },
-                    { value: 'return', label: { 'en-US': 'Returns', 'vi-VN': 'Đổi trả' } },
-                    { value: 'other', label: { 'en-US': 'Something else', 'vi-VN': 'Vấn đề khác' } },
-                  ],
-                },
-                bind: {
-                  label: { from: 'field', name: 'topicLabel' },
-                  placeholder: { from: 'field', name: 'topicPlaceholder' },
-                },
-              },
-            ],
-          },
-          {
-            el: 'Textarea',
-            props: { name: 'message', rows: 4, required: true },
-            bind: {
-              label: { from: 'field', name: 'messageLabel' },
-              placeholder: { from: 'field', name: 'messagePlaceholder' },
-            },
-          },
-          {
-            el: 'Checkbox',
-            props: { name: 'newsletter', value: 'yes' },
-            bind: { label: { from: 'field', name: 'newsletterLabel' } },
-          },
-          {
-            el: 'Stack',
-            props: { direction: 'horizontal', gap: '3', align: 'center', wrap: true },
-            children: [
-              {
-                el: 'Button',
-                props: { variant: 'default', icon: 'send', iconPosition: 'end' },
-                bind: { label: { from: 'field', name: 'sendLabel' } },
-                style: { background: 'brand:accent', color: 'brand:accent-ink' },
-              },
-              {
-                el: 'Button',
-                props: { variant: 'outline', action: { type: 'overlay', op: 'close' } },
-                bind: { label: { from: 'field', name: 'closeLabel' } },
+                el: 'Stack',
+                props: { direction: 'vertical', gap: '4', align: 'stretch' },
+                children: [
+                  {
+                    el: 'Columns',
+                    props: { count: 2, gap: '4', tracks: { base: ['1fr'], md: ['1fr', '1fr'] } },
+                    children: [
+                      {
+                        el: 'Input',
+                        props: { name: 'name', type: 'text', required: true, autocomplete: 'name' },
+                        bind: { label: { from: 'field', name: 'nameLabel' } },
+                      },
+                      {
+                        el: 'Input',
+                        props: { name: 'email', type: 'email', required: true, autocomplete: 'email' },
+                        bind: { label: { from: 'field', name: 'emailLabel' } },
+                      },
+                      {
+                        el: 'Input',
+                        props: { name: 'phone', type: 'tel', autocomplete: 'tel' },
+                        bind: { label: { from: 'field', name: 'phoneLabel' } },
+                      },
+                      {
+                        el: 'Select',
+                        props: {
+                          name: 'topic',
+                          options: [
+                            { value: 'order', label: { 'en-US': 'An order', 'vi-VN': 'Đơn hàng' } },
+                            { value: 'size', label: { 'en-US': 'Sizes and fit', 'vi-VN': 'Kích cỡ' } },
+                            { value: 'return', label: { 'en-US': 'Returns', 'vi-VN': 'Đổi trả' } },
+                            { value: 'other', label: { 'en-US': 'Something else', 'vi-VN': 'Vấn đề khác' } },
+                          ],
+                        },
+                        bind: {
+                          label: { from: 'field', name: 'topicLabel' },
+                          placeholder: { from: 'field', name: 'topicPlaceholder' },
+                        },
+                      },
+                    ],
+                  },
+                  {
+                    el: 'Textarea',
+                    props: { name: 'message', rows: 4, required: true },
+                    bind: {
+                      label: { from: 'field', name: 'messageLabel' },
+                      placeholder: { from: 'field', name: 'messagePlaceholder' },
+                    },
+                  },
+                  {
+                    el: 'Checkbox',
+                    props: { name: 'newsletter', value: 'yes' },
+                    bind: { label: { from: 'field', name: 'newsletterLabel' } },
+                  },
+                  {
+                    el: 'Stack',
+                    props: { direction: 'horizontal', gap: '3', align: 'center', wrap: true },
+                    children: [
+                      {
+                        el: 'Button',
+                        props: { variant: 'default', icon: 'send', iconPosition: 'end', submit: true },
+                        bind: { label: { from: 'field', name: 'sendLabel' } },
+                        style: { background: 'brand:accent', color: 'brand:accent-ink' },
+                      },
+                      {
+                        el: 'Button',
+                        props: { variant: 'outline', action: { type: 'overlay', op: 'close' } },
+                        bind: { label: { from: 'field', name: 'closeLabel' } },
+                      },
+                    ],
+                  },
+                ],
               },
             ],
           },

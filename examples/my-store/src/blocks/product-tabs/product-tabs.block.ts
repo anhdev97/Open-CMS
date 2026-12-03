@@ -17,6 +17,7 @@ export default defineComposedBlock({
       label: { 'en-US': 'Badge tooltip', 'vi-VN': 'Chú thích nhãn' },
       default: 'Free delivery anywhere in Vietnam on orders over 500,000 ₫.',
     },
+    buyLabel: { kind: 'text', label: { 'en-US': 'Buy button', 'vi-VN': 'Nút mua' }, default: 'Buy now' },
     descriptionTab: {
       kind: 'text',
       label: { 'en-US': 'Tab 1 label', 'vi-VN': 'Nhãn thẻ 1' },
@@ -84,6 +85,17 @@ export default defineComposedBlock({
                 ],
               },
             ],
+          },
+          {
+            el: 'Button',
+            props: {
+              variant: 'default',
+              size: 'lg',
+              icon: 'shopping-bag',
+              action: { type: 'run', name: 'place-order', params: { productId: '@entry' } },
+            },
+            bind: { label: { from: 'field', name: 'buyLabel' } },
+            style: { background: 'brand:accent', color: 'brand:accent-ink' },
           },
           {
             el: 'Tabs',

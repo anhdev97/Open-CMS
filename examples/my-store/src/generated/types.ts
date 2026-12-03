@@ -31,6 +31,34 @@ export interface BrandInput {
   logo?: string | null;
 }
 
+/** Contact message (contactMessage) */
+export interface ContactMessage extends EntryMeta {
+  /** text, required */
+  name: string | null;
+  /** text, required */
+  email: string | null;
+  /** text */
+  phone: string | null;
+  /** text */
+  topic: string | null;
+  /** longText, required */
+  message: string | null;
+  /** boolean */
+  newsletter: boolean | null;
+  /** text, indexed */
+  customerId: string | null;
+}
+
+export interface ContactMessageInput {
+  name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  topic?: string | null;
+  message?: string | null;
+  newsletter?: boolean | null;
+  customerId?: string | null;
+}
+
 /** Order (order) */
 export interface Order extends EntryMeta {
   /** text, required, unique */
@@ -45,6 +73,8 @@ export interface Order extends EntryMeta {
   invoice: string | null;
   /** text, indexed */
   customerId: string | null;
+  /** text, unique */
+  requestId: string | null;
 }
 
 export interface OrderInput {
@@ -54,6 +84,7 @@ export interface OrderInput {
   total?: Money | null;
   invoice?: string | null;
   customerId?: string | null;
+  requestId?: string | null;
 }
 
 /** Product (product) */
@@ -111,6 +142,7 @@ export interface QuestionInput {
 
 export interface ContentTypeMap {
   brand: Brand;
+  contactMessage: ContactMessage;
   order: Order;
   product: Product;
   question: Question;
@@ -118,6 +150,7 @@ export interface ContentTypeMap {
 
 export interface ContentTypeInputMap {
   brand: BrandInput;
+  contactMessage: ContactMessageInput;
   order: OrderInput;
   product: ProductInput;
   question: QuestionInput;

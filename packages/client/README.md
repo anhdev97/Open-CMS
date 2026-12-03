@@ -50,7 +50,8 @@ export default function Providers({ children }: { children: ReactNode }) {
 - `signInPath` — where signed-out customers are sent by page actions (default `/account/login`; that page redirects
   to the BFF sign-in when opened without an interaction `uid`, see `examples/my-store/app/(site)/account/login`).
 - `initialCustomer` — a server-fetched customer (`await getCustomer()`), or `null`: then no client-side `me()` call.
-- `actions` — client-side page action definitions (page actions).
+- `actions` — the browser halves of page actions (`defineActionClient`), see [Page actions](#page-actions).
+- `ui` — a `UiAdapter`: your own toast, confirm, overlay and navigation for the action runner (read on every run).
 
 ## Core client
 
@@ -183,6 +184,124 @@ export function AccountMenu() {
 
 `useClient()` gives the provider's client (`.request`, `.auth`, `.account`, `.content`). Call `refresh()` after
 changing the customer (name, identifiers).
+
+## Page actions
+
+Page actions are defined on the server with `defineAction` (`@opencloudcms/core`, see its README) and attached to
+buttons and forms in the page builder. This package holds the browser half: the **runner** that every trigger (a
+builder button or Form, `useAction` in your code) goes through, and the optional per-action client hooks.
+
+Lifecycle of one run: `trigger` → collect the request `{ id, name, params, input?, page? }` (`id`: a fresh UUID) →
+auth gate (an action with `requireCustomer` in the manifest and no session: navigate to
+`<signInPath>?returnTo=<this page>`, or open the page's `sign-in` overlay when it has one) → `beforeRun` → `pending`
+(trigger and the form's submit buttons disabled, `aria-busy`; a second click or submit is ignored) → `POST
+/api/actions/:name` → `onSuccess` / `onError` (or the default) → `settled`. A `401` from the server (the session
+expired since the page loaded) goes to sign-in the same way, without a toast or hook. Built-ins: `sign-in`
+(navigate to sign-in, back here), `sign-out` (end the session, refresh `useCustomer`, then `/`) and `navigate-back`.
+
+### Client hooks: `defineActionClient`
+
+```ts
+// src/actions/place-order.client.ts (browser-only: keep it out of tsconfig.server.json)
+import { defineActionClient } from '@opencloudcms/client';
+
+export default defineActionClient<{ code: string }>('place-order', {
+  beforeRun: async (req, ui) => ((await ui.confirm('Xác nhận đặt hàng?')) ? req : false), // false cancels
+  onSuccess: (res, ui) => ui.navigate(`/account/orders/${encodeURIComponent(res.code)}`),  // replaces the default
+  onError: (err, ui) => (err.code === 'out_of_stock' ? ui.toast('Hết hàng', 'error') : ui.defaultBehaviour()),
+});
+```
+
+```tsx
+// src/actions/client.ts
+'use client';
+import placeOrder from './place-order.client';
+export const clientActions = [placeOrder];
+
+// app/providers.tsx
+<OpenCloudCmsProvider signInPath="/account/login" actions={clientActions}>{children}</OpenCloudCmsProvider>
+```
+
+- `beforeRun(req, ui)` — return a changed request, `false` to cancel (nothing is sent), or nothing to keep it.
+  A throw ends the run (logged).
+- `onSuccess(result, ui)` / `onError(err: ApiError, ui)` — replace the default; call `ui.defaultBehaviour()` to keep
+  it. Throws are logged, never propagated.
+- Without a hook the **default**: on success a form resets (unless `resetOnSuccess` is off) and shows "Sent
+  successfully." / "Đã gửi thành công."; a button does nothing. On error the issues with `path: ['input', <name>]`
+  are shown next to the controls of that name and an error toast shows `errorMessage(err)` (pass `messages` to
+  `createClient` for your own codes, e.g. `{ out_of_stock: { 'en-US': 'Sold out', 'vi-VN': 'Hết hàng' } }`).
+- Only one definition per name counts (the last). Client halves never hold secrets or server code: the action's
+  server half is never imported in the browser.
+
+`ui` (`ActionUi`): `navigate(path)` (same-site only, anything else goes to `/`), `toast(message, tone?)`,
+`confirm(message)` → `Promise<boolean>`, `openOverlay(name)`, `closeOverlay(name?)`, `resetForm()` (the triggering
+form, field errors cleared), `refresh()`, `setFieldErrors(issues)`, `defaultBehaviour()`.
+
+### `useAction` in your own components
+
+```tsx
+'use client';
+import { useAction } from '@opencloudcms/client';
+
+export function ReorderButton({ productId }: { productId: string }) {
+  const { run, pending, error } = useAction('place-order');
+  return (
+    <button disabled={pending} onClick={() => run({ params: { productId } })}>
+      {error ? 'Try again' : 'Order again'}
+    </button>
+  );
+}
+```
+
+Same lifecycle, client hooks and events as page triggers. `run({ params?, input?, page?, id? })` resolves to `{ ok,
+result?, error? }` and never throws (`ok: false` without `error`: cancelled or ignored); a second `run()` while one
+is pending returns the same promise (one request). Pass the same `id` to retry one logical call. Without React:
+`client.actions.run(name, { params, input, id })` (throws `ApiError`) and `client.actions.manifest()` (cached 60 s).
+
+### Theming: the `ui` adapter
+
+The defaults are deliberately plain: `window.confirm`, and a DOM toast (`.ocms-toasts > .ocms-toast[data-tone="success
+| error | info"]`, `role="status"` / `"alert"`, 5 s) whose built-in CSS uses `:where()` so any rule of yours wins. To
+use your design system, pass a `UiAdapter` (every member optional):
+
+```tsx
+<OpenCloudCmsProvider
+  actions={clientActions}
+  ui={{
+    toast: (message, tone) => myToast({ title: message, variant: tone === 'error' ? 'destructive' : 'default' }),
+    confirm: (message) => myConfirmDialog({ message }), // boolean | Promise<boolean>
+    navigate: (path) => router.push(path),               // already a safe same-site target
+    refresh: () => router.refresh(),
+  }}
+>
+```
+
+`openOverlay` / `closeOverlay` default to no-ops here; `@opencloudcms/core/blocks` registers its overlay store with
+the runner, so builder overlays work without them. Field errors go into an element `[data-ocms-error-for="<name>"]`
+inside the form when there is one (style or place it yourself), else a generated `span.ocms-field-error` after the
+control; the controls get `aria-invalid="true"` and `aria-describedby`.
+
+### Events
+
+Every phase dispatches a bubbling `CustomEvent` `opencloudcms:action` (`ACTION_EVENT`) on the trigger (on `document`
+for `useAction` runs), `detail: { name, phase, ok?, code? }`, phases `trigger | pending | success | error |
+settled` (`settled` carries `ok` and the error code, or `cancelled` / `preview_disabled` when nothing was sent). For
+analytics without touching action code:
+
+```ts
+document.addEventListener('opencloudcms:action', (e) => {
+  const { name, phase, ok, code } = (e as CustomEvent<ActionEventDetail>).detail;
+  if (phase === 'settled') analytics.track('action', { name, ok, code });
+});
+```
+
+### Draft preview and the low-level runner
+
+In a draft preview (`core/blocks` puts the runner in preview with `runner.setPreview`), only actions whose manifest
+entry sets `previewSafe` (and the built-ins `sign-in`, `navigate-back`) run; others show "Actions are disabled in
+preview". `useActionRunner()` gives the provider's `ActionRunner`; outside React, `new ActionRunner({ client, actions,
+signInPath, ui, getCustomer, onAuthChange }).run(triggerElement | null, { name, params, input, page, form? })` runs the
+same lifecycle.
 
 ## Next server helpers (server components, route handlers)
 

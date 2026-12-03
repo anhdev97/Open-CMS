@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "lastMigration": "20261201000605_add_order_customer_id",
+  "lastMigration": "20261203042324_add_contact_message_and_order_request_id",
   "contentTypes": [
     {
       "id": "ct_brand0001",
@@ -48,6 +48,95 @@
         }
       ],
       "group": "shop"
+    },
+    {
+      "id": "ct_contactmsg01",
+      "apiId": "contactMessage",
+      "displayName": {
+        "en-US": "Contact message",
+        "vi-VN": "Tin nhắn liên hệ"
+      },
+      "fields": [
+        {
+          "id": "fld_contact_name",
+          "name": "name",
+          "kind": "text",
+          "required": true,
+          "localizable": false,
+          "indexed": false,
+          "unique": false,
+          "options": {},
+          "readOnly": true
+        },
+        {
+          "id": "fld_contact_email",
+          "name": "email",
+          "kind": "text",
+          "required": true,
+          "localizable": false,
+          "indexed": false,
+          "unique": false,
+          "options": {},
+          "readOnly": true
+        },
+        {
+          "id": "fld_contact_phone",
+          "name": "phone",
+          "kind": "text",
+          "required": false,
+          "localizable": false,
+          "indexed": false,
+          "unique": false,
+          "options": {},
+          "readOnly": true
+        },
+        {
+          "id": "fld_contact_topic",
+          "name": "topic",
+          "kind": "text",
+          "required": false,
+          "localizable": false,
+          "indexed": false,
+          "unique": false,
+          "options": {},
+          "readOnly": true
+        },
+        {
+          "id": "fld_contact_message",
+          "name": "message",
+          "kind": "longText",
+          "required": true,
+          "localizable": false,
+          "indexed": false,
+          "unique": false,
+          "options": {},
+          "readOnly": true
+        },
+        {
+          "id": "fld_contact_news",
+          "name": "newsletter",
+          "kind": "boolean",
+          "required": false,
+          "localizable": false,
+          "indexed": false,
+          "unique": false,
+          "options": {},
+          "readOnly": true
+        },
+        {
+          "id": "fld_contact_customer",
+          "name": "customerId",
+          "kind": "text",
+          "required": false,
+          "localizable": false,
+          "indexed": true,
+          "unique": false,
+          "options": {},
+          "readOnly": true
+        }
+      ],
+      "group": "shop",
+      "private": true
     },
     {
       "id": "ct_order01",
@@ -121,6 +210,17 @@
           "localizable": false,
           "indexed": true,
           "unique": false,
+          "options": {},
+          "readOnly": true
+        },
+        {
+          "id": "fld_order_request",
+          "name": "requestId",
+          "kind": "text",
+          "required": false,
+          "localizable": false,
+          "indexed": true,
+          "unique": true,
           "options": {},
           "readOnly": true
         }

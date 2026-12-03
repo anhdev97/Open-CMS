@@ -18,6 +18,9 @@
 // Without any product yet it first publishes three sample products (two on sale, one not), each with a photo uploaded to
 // the media library (scripts/seed-assets/*.webp, crops of public/files/store-editorial.webp). With --force, sample
 // products (by slug) that have no image yet get theirs too.
+// Page actions (spec 2026-11-30): the template's ProductTabs has a "Buy now" ("Mua ngay") button running `place-order`
+// for the product of the URL, the ContactModal's form runs `contact-submit`, and `/account/welcome` (Access "Requires
+// sign-in") is only shown to signed-in customers. The module below registers src/actions so publishing them passes.
 // Run after `opencloudcms migrate:up`:  pnpm seed:pages
 // A page that already exists at one of these paths (in the default locale), or a base page titled "Store", is left
 // untouched, unless --force (`pnpm seed:pages -- --force`): then its content, title, SEO and layout are replaced, it
@@ -43,6 +46,8 @@ async function main() {
   const { default: config } = await import('../opencloudcms.config');
   const { default: blocks } = await import('../src/blocks');
   const { contentTypes } = await import('../src/generated');
+  // Pages use page actions (the product page's Buy button, the contact form): publishing checks them.
+  const { actions } = await import('../src/actions');
 
   @Module({
     imports: [
@@ -53,6 +58,7 @@ async function main() {
         web: { enabled: false },
         schemaEditable: false,
         pages: { blocks: blockManifest(blocks) },
+        actions,
         // Same media storage as src/app.module.ts, so seeded photos are served at /media.
         assets: { provider: 'local', local: { root: path.join(root, 'assets'), publicBaseUrl: '/media' } },
       }),
@@ -171,7 +177,7 @@ async function main() {
       body: 'Có câu hỏi về đơn hàng, kích cỡ hay đổi trả? Hãy viết hoặc gọi cho chúng mình, chúng mình trả lời trong một ngày.',
       phone: '028 1234 5678',
       closeLabel: 'Đóng',
-      // The contact form layout (UI only: it does not send yet).
+      // The contact form: a Form element running the `contact-submit` page action (src/actions).
       nameLabel: 'Họ tên',
       emailLabel: 'Email',
       phoneLabel: 'Số điện thoại',
@@ -266,6 +272,8 @@ async function main() {
       a4: 'Giặt ở 30 °C, phơi trong bóng râm và ủi khi vải còn hơi ẩm.',
     };
     const viTabs = {
+      // The button running the `place-order` page action for the product of the page (en-US: "Buy now").
+      buyLabel: 'Mua ngay',
       badge: 'Miễn phí giao hàng',
       badgeTip: 'Miễn phí giao hàng toàn Việt Nam cho đơn từ 500.000 ₫.',
       descriptionTab: 'Mô tả',
@@ -428,6 +436,30 @@ async function main() {
           item('Heading', { text: 'About my-store', level: 1 }),
           item('Text', { content: '<p>my-store is the example project of OpenCloudCMS. Edit this page in the admin under Pages.</p>' }),
         ),
+      },
+      {
+        // Access "Requires sign-in" (page-actions goal 10): signed-out visitors are sent to /account/login and come
+        // back here. /account itself is a hand-written Next route (app/(site)/account), which a CMS page cannot shadow.
+        title: 'Members',
+        path: '/account/welcome',
+        access: 'customer',
+        seo: { title: 'Members - my-store' },
+        content: content(
+          item('Heading', { text: 'Welcome back', level: 1 }),
+          item('Text', { content: '<p>Only signed-in customers see this page. Your orders and details are on your account page.</p>' }),
+          item('ButtonGroup', { align: 'left', buttons: [{ label: 'Your account', link: { kind: 'url', href: '/account' }, variant: 'default' }] }),
+        ),
+        translations: {
+          'vi-VN': {
+            title: 'Thành viên',
+            seo: { title: 'Thành viên - my-store' },
+            content: content(
+              item('Heading', { text: 'Chào mừng bạn quay lại', level: 1 }),
+              item('Text', { content: '<p>Chỉ khách hàng đã đăng nhập mới xem được trang này. Đơn hàng và thông tin của bạn ở trang tài khoản.</p>' }),
+              item('ButtonGroup', { align: 'left', buttons: [{ label: 'Tài khoản của bạn', link: { kind: 'url', href: '/account' }, variant: 'default' }] }),
+            ),
+          },
+        },
       },
       {
         title: 'Landing',
