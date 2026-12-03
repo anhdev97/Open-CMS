@@ -154,7 +154,7 @@ describe('credentials and Authorization only for the base origin', () => {
     await bearer.request('GET', '/a');
     await bearer.request('GET', 'https://other.example.org/a');
     expect(m.calls.map((c) => [c.init.credentials ?? null, header(c.init, 'authorization')])).toEqual([
-      ['include', null],
+      ['omit', null],
       [null, null],
       [null, null],
       [null, 'Bearer tok'],
@@ -171,7 +171,7 @@ describe('credentials and Authorization only for the base origin', () => {
     expect(m.calls.map((x) => x.init.credentials ?? null)).toEqual(['same-origin', null]);
   });
 
-  it('relative-looking paths that resolve cross-origin get no Authorization / credentials include', async () => {
+  it('relative-looking paths that resolve cross-origin get no Authorization / credentials', async () => {
     vi.stubGlobal('location', new URL('https://shop.example.com/cart'));
     const m = mock(() => json(200, {}));
     const bearer = createClient({ auth: 'bearer', getAccessToken: () => 'tok', fetch: m.fetch });

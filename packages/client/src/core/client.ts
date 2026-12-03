@@ -5,14 +5,18 @@ import { createAccount } from './account.js';
 import { createActions } from './actions.js';
 import type { ApiIssue, Client, ClientOptions, HttpMethod, RequestOptions, ResolvedClientOptions } from './types.js';
 
+/**
+ * Cookie mode: `same-origin` when `baseUrl` is the page origin (or empty). Another origin (or one that cannot be
+ * determined) gets `omit`: the SDK never sends cookies cross-origin; cross-origin storefronts use bearer mode.
+ */
 function credentialsFor(baseUrl: string): RequestCredentials {
   if (baseUrl === '') return 'same-origin';
   const here = typeof location !== 'undefined' && location ? location : undefined;
-  if (!here) return 'include';
+  if (!here) return 'omit';
   try {
-    return new URL(baseUrl, here.href).origin === here.origin ? 'same-origin' : 'include';
+    return new URL(baseUrl, here.href).origin === here.origin ? 'same-origin' : 'omit';
   } catch {
-    return 'include';
+    return 'omit';
   }
 }
 
@@ -60,7 +64,10 @@ function toApiError(res: Response, body: unknown): ApiError {
     const code = typeof e.code === 'string' && e.code ? e.code : `http_${res.status}`;
     const message = typeof e.message === 'string' ? e.message : `${res.status} ${res.statusText}`.trim();
     const issues = Array.isArray(e.issues) ? (e.issues as ApiIssue[]) : undefined;
-    return new ApiError(res.status, code, message, issues, error as Record<string, unknown>);
+    // A 401 from the actions endpoint carries the server's sign-in path next to `error`: expose it as `details.signIn`.
+    const signIn = (body as { signIn?: unknown }).signIn;
+    const details = typeof signIn === 'string' && !('signIn' in error) ? { ...(error as Record<string, unknown>), signIn } : error;
+    return new ApiError(res.status, code, message, issues, details as Record<string, unknown>);
   }
   return new ApiError(res.status, `http_${res.status}`, `${res.status} ${res.statusText}`.trim());
 }

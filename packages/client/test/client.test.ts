@@ -93,14 +93,14 @@ describe('createClient().request', () => {
     expect(new URL(m.calls[0].url).searchParams.getAll('locale')).toEqual(['en-US']);
   });
 
-  it('cookie mode never sends Authorization; credentials include for another origin', async () => {
+  it('cookie mode never sends Authorization; credentials omit for another origin', async () => {
     const m = mockFetch(() => json(200, {}));
     const getAccessToken = vi.fn(() => 'secret');
     const client = createClient({ baseUrl: 'https://api.example.com', fetch: m.fetch, getAccessToken });
     await client.request('GET', '/x');
     expect(header(m.calls[0].init, 'authorization')).toBeNull();
     expect(getAccessToken).not.toHaveBeenCalled();
-    expect(m.calls[0].init.credentials).toBe('include');
+    expect(m.calls[0].init.credentials).toBe('omit');
     expect(client.options.auth).toBe('cookie');
   });
 
@@ -114,7 +114,7 @@ describe('createClient().request', () => {
     } finally {
       vi.unstubAllGlobals();
     }
-    expect(m.calls.map((c) => c.init.credentials)).toEqual(['same-origin', 'same-origin', 'include']);
+    expect(m.calls.map((c) => c.init.credentials)).toEqual(['same-origin', 'same-origin', 'omit']);
     expect(m.calls[0].url).toBe('/x');
   });
 

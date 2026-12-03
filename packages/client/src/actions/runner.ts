@@ -188,7 +188,7 @@ export class ActionRunner {
         emit('error', settled);
         if (error.status === 401) {
           // Session expired between page load and click: sign in again, back to this page. No toast, no hook.
-          this.toSignIn();
+          this.toSignIn(error.details?.signIn);
           return outcome;
         }
         ctx.phase = 'error';
@@ -266,14 +266,18 @@ export class ActionRunner {
     }
   }
 
-  /** The page's `sign-in` overlay when it has one (and an overlay handler), else `<signInPath>?returnTo=<current path>`. */
-  private toSignIn(): void {
+  /**
+   * The page's `sign-in` overlay when it has one (and an overlay handler), else `<path>?returnTo=<current path>` where
+   * `path` is the server's `signIn` (its configured loginPath, from a 401) when it is a safe local path, else `signInPath`.
+   */
+  private toSignIn(serverPath?: unknown): void {
     const open = this.adapter('openOverlay');
     if (open && hasDom() && document.querySelector('dialog[data-ocms-overlay="sign-in"]')) {
       open('sign-in');
       return;
     }
-    const base = this.o.signInPath || '/account/login';
+    const fromServer = typeof serverPath === 'string' && serverPath && safeReturnTo(serverPath) === serverPath ? serverPath : '';
+    const base = fromServer || this.o.signInPath || '/account/login';
     const sep = base.includes('?') ? '&' : '?';
     this.go(`${base}${sep}returnTo=${encodeURIComponent(safeReturnTo(currentPath()))}`);
   }

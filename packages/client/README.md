@@ -77,7 +77,8 @@ try {
 
 - `client.request<T>(method, path, { body?, query?, headers?, signal?, cache?, next? })` — JSON in and out; the way
   to call a project's own routes (e.g. `/api/store/**`). Cookie mode sends `credentials: 'same-origin'`
-  (`'include'` when `baseUrl` is another origin).
+  when `baseUrl` is empty or the page origin, and `credentials: 'omit'` when `baseUrl` is another origin (the SDK
+  never sends cookies cross-origin); cross-origin storefronts use bearer mode (`auth: 'bearer'` + `getAccessToken`).
 - Non-2xx responses throw `ApiError { status, code, message, issues?, details? }` from
   `{ error: { code, message, issues } }` (`http_<status>` for other bodies, `network_error` with status 0 when the
   request cannot be sent). `isApiError(e)` also recognises errors from another copy of the SDK.
@@ -196,7 +197,8 @@ auth gate (an action with `requireCustomer` in the manifest and no session: navi
 `<signInPath>?returnTo=<this page>`, or open the page's `sign-in` overlay when it has one) → `beforeRun` → `pending`
 (trigger and the form's submit buttons disabled, `aria-busy`; a second click or submit is ignored) → `POST
 /api/actions/:name` → `onSuccess` / `onError` (or the default) → `settled`. A `401` from the server (the session
-expired since the page loaded) goes to sign-in the same way, without a toast or hook. Built-ins: `sign-in`
+expired since the page loaded) goes to sign-in the same way, without a toast or hook, preferring the server's
+`signIn` path (its configured `loginPath`, exposed as `error.details.signIn`) over `signInPath`. Built-ins: `sign-in`
 (navigate to sign-in, back here), `sign-out` (end the session, refresh `useCustomer`, then `/`) and `navigate-back`.
 
 ### Client hooks: `defineActionClient`

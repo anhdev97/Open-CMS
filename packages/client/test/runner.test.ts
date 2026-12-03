@@ -136,6 +136,19 @@ describe('ActionRunner', () => {
     expect(ui.toast).not.toHaveBeenCalled();
   });
 
+  it('401 from server prefers the server signIn path (configured loginPath) over signInPath', async () => {
+    const { runner, ui } = setup({ respond: () => json(401, { error: { code: 'unauthenticated', message: 'Sign in' }, signIn: '/members/sign-in' }) });
+    const r = await runner.run(button(), { name: 'ping', params: {} });
+    expect((r.error?.details as { signIn?: string } | undefined)?.signIn).toBe('/members/sign-in');
+    expect(ui.navigate).toHaveBeenCalledWith(`/members/sign-in?returnTo=${encodeURIComponent('/cart?a=1')}`);
+  });
+
+  it('401 with an unsafe server signIn path falls back to signInPath', async () => {
+    const { runner, ui } = setup({ respond: () => json(401, { error: { code: 'unauthenticated', message: 'Sign in' }, signIn: '//evil.com/login' }) });
+    await runner.run(button(), { name: 'ping', params: {} });
+    expect(ui.navigate).toHaveBeenCalledWith(`/account/login?returnTo=${encodeURIComponent('/cart?a=1')}`);
+  });
+
   it('401 path events: trigger, pending, error{unauthenticated}, settled', async () => {
     const { runner } = setup({ respond: () => json(401, { error: { code: 'unauthenticated', message: 'x' }, signIn: '/account/login' }) });
     const b = button();

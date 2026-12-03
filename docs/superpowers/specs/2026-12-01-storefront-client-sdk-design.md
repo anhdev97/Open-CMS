@@ -46,7 +46,8 @@ Test target: my-store's site and account pages, the block runtime and the genera
    })
    ```
    - `client.request<T>(method, path, { body?, query?, headers?, signal? }): Promise<T>` — JSON in/out; cookie mode
-     sends `credentials: 'same-origin'` (or `'include'` when `baseUrl` is another origin), bearer mode adds
+     sends `credentials: 'same-origin'` for the page origin (`'omit'`, never `'include'`, when `baseUrl` is another
+     origin — cross-origin storefronts use bearer mode), bearer mode adds
      `Authorization` when a token exists; non-2xx → throws `ApiError`.
    - `class ApiError extends Error { status; code; message; issues? }` built from `{ error: { code, message, issues } }`
      (fallback `code: 'http_<status>'`); `isApiError(e)`.
