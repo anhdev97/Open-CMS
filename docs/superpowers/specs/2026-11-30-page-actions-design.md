@@ -131,8 +131,9 @@ The mobile app can call the same actions with a bearer token.
     "Actions are disabled in preview". The builder shows the action's param fields from the manifest and validates
     them (required params, `entryRef` type).
 12. **my-store example.** `place-order` (server + client halves), `contact-submit` (server only, stores a private
-    `contact-message` entry, default behaviour only), `/account` (a CMS page) with Access
-    `customer`, and a `pageHooks` example: the product detail template answers 404 for a product whose `active` is
+    `contact-message` entry, default behaviour only), `/account/welcome` (a CMS page) with Access
+    `customer` (as built: the example's `/account` is a hand-written Next route, which a CMS page at the same path
+    cannot shadow, so the gated CMS page lives at `/account/welcome`), and a `pageHooks` example: the product detail template answers 404 for a product whose `active` is
     false. Order pages (`/account/orders/[code]`) are hand-written Next routes in the example (orders are private and
     per customer, so no CMS page serves them); they read the order through a `GET /api/store/orders/:code` route.
 

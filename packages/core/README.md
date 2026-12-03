@@ -577,12 +577,15 @@ admin session never counts as a customer. A cookie request must come from the si
 check); the CORS scope "Customer API & sign-in" (Settings > CORS origins) also covers `/api/actions/**`, so a mobile
 app or another domain calls the same actions with a bearer token. Answers are `Cache-Control: no-store`.
 
-**Idempotency.** The runner sends a fresh UUID per click or submit as `id` and blocks a second trigger while one is
-pending, but a retry (network error, a reload that resubmits, a client calling twice) reaches `run` again with the same
-`ctx.requestId`. An action that creates something must store it and answer the existing result for a repeat: keep
-`requestId` in a **unique** field of the created entry, look it up (scoped to the customer) before creating, and on a
-`409 unique_violation` (two copies of the request at once) read the winner. examples/my-store
-`src/actions/place-order.action.ts` does exactly this.
+**Idempotency.** The runner creates a new UUID for every trigger (click or submit) and sends it as `id`; it never
+retries a request, and a second trigger while one is pending is ignored. So the same `ctx.requestId` reaches `run`
+again only when a caller passes `id` itself and reuses it (`client.actions.run(name, { id, … })` after a network
+error, an app or script that retries, two copies of one request racing). An action that creates something should make
+such a repeat answer the first result: keep `requestId` in a **unique** field of the created entry, look it up (scoped
+to the customer) before creating, and on a `409 unique_violation` whose issue path is `requestId` (two copies at once)
+read the winner. With this pattern a repeated `id` with different params returns the first result (nothing is re-run).
+examples/my-store `src/actions/place-order.action.ts` does exactly this (and retries once with a new order code when
+the conflict is on another unique field).
 
 **Rate limits.** There is no default limit. Give every public write action (`contact-submit`-like, no
 `requireCustomer`) a `perIp` limit: `perCustomer` alone never limits anonymous callers. Customer actions that create

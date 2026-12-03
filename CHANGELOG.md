@@ -10,6 +10,29 @@
   field (e.g. `pattern: '{name}'`); editors can then type a custom value or use "Regenerate". Existing stored slugs are
   not rewritten, and saving other fields still works.
 
+- **`@opencloudcms/client` is a peer dependency of `@opencloudcms/core`.** The `@opencloudcms/core/blocks` runtime
+  (page action triggers, the `Form` element) uses the app's single copy of the storefront SDK, so the website must
+  list `@opencloudcms/client` in its own `dependencies` (same version as `@opencloudcms/core`). `opencloudcms init`
+  and `examples/my-store` already do.
+
+### Upgrade notes
+
+- **Database:** run the core migration `0010_page_access` (adds the page `access` field): `opencloudcms migrate:up`
+  (run by `start`), or set `autoMigrate: true`. Until it runs the app refuses to start.
+- **Website:** add `@opencloudcms/client` to the website's dependencies and wrap the site layout in
+  `<OpenCloudCmsProvider>` (e.g. an `app/providers.tsx` with `'use client'` and
+  `<OpenCloudCmsProvider signInPath="/account/login">{children}</OpenCloudCmsProvider>`). Without the Provider,
+  buttons and forms with a `run` action are inert (a console warning names the action).
+- **Cross-origin storefronts:** in cookie mode the SDK sends `credentials: 'same-origin'` to its own origin and
+  `credentials: 'omit'` when `baseUrl` is another origin (never `'include'`); a storefront on another origin than the
+  CMS uses bearer mode (`createClient({ auth: 'bearer', getAccessToken })`).
+- **Page lists:** without a customer session, `GET /api/content/opencloudcmsPage` refuses `filter[…]` / `sort` keys
+  other than `documentId`, `locale`, `status`, `path`, `kind`, `access`, `createdAt`, `updatedAt`, `publishedAt` with
+  `422 invalid_query` (they could reveal a `customer` page's title).
+- **examples/my-store:** on an existing database run `opencloudcms migrate:up` (migrations `0010_page_access` and
+  `add_contact_message_and_order_request_id`), then `pnpm seed:pages -- --force` to place the page action buttons,
+  the Form element, the header account block and the `/account/welcome` CMS page.
+
 ### Added
 
 - **Page actions** (spec 2026-11-30, `docs/superpowers/specs/2026-11-30-page-actions-design.md`). Developers define

@@ -225,9 +225,6 @@ importers:
       '@opencloudcms/assets':
         specifier: workspace:*
         version: link:../assets
-      '@opencloudcms/client':
-        specifier: workspace:*
-        version: link:../client
       '@opencloudcms/codegen':
         specifier: workspace:*
         version: link:../codegen
@@ -343,6 +340,9 @@ importers:
       '@nestjs/platform-express':
         specifier: ^11.2.5
         version: 11.2.7(@nestjs/common@11.2.7(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.7)
+      '@opencloudcms/client':
+        specifier: workspace:*
+        version: link:../client
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
