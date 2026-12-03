@@ -13,6 +13,8 @@ import {
   Patch,
   Post,
   Query,
+  Req,
+  Res,
   BadRequestException,
   UploadedFile,
   UseFilters,
@@ -21,11 +23,13 @@ import {
   type ExceptionFilter,
 } from '@nestjs/common';
 import { AssetsService, AssetUploadInterceptor, decodeMultipartFilename, type UploadedFileInput } from '@opencloudcms/assets';
-import { CurrentUser, RequirePermission, type RequestUser } from '@opencloudcms/oauth2';
+import type { Request, Response } from 'express';
+import { CurrentUser, CustomerAuthenticator, RequirePermission, type RequestUser } from '@opencloudcms/oauth2';
 import { PAGE_API_ID } from '@opencloudcms/schema';
 import { EntriesService, type ListParams } from './entries.service';
 import { ContentRegistry } from './registry.service';
 import { PrivateAssetOwnership } from './private-assets';
+import { hasCustomer, isCustomerPage, perVisitor, withoutGatedContent } from './pages/access';
 import { pageHidesDetail } from './pages/detail';
 import { SlugError } from './slugs';
 import { WorkflowService } from './workflow.service';
@@ -73,18 +77,24 @@ export class ContentController {
   constructor(
     @Inject(EntriesService) private readonly entries: EntriesService,
     @Inject(ContentRegistry) private readonly registry: ContentRegistry,
+    @Inject(CustomerAuthenticator) private readonly customers: CustomerAuthenticator,
   ) {}
 
+  /** Pages: `customer` pages are listed without their content, whoever asks (page-actions goal 10). */
   @Get(':apiId')
-  list(@Param('apiId') apiId: string, @Query() query: Record<string, unknown>) {
+  async list(@Param('apiId') apiId: string, @Query() query: Record<string, unknown>) {
     this.registry.getPublic(apiId);
     // Base pages are read publicly only through `opencloudcmsPage/base`.
     const mainWhere = apiId === PAGE_API_ID ? { kind: 'page' } : undefined;
-    return this.entries.list(apiId, { ...parseListQuery(query), status: 'published', mainWhere });
+    const r = await this.entries.list(apiId, { ...parseListQuery(query), status: 'published', mainWhere });
+    return apiId === PAGE_API_ID ? { ...r, data: r.data.map(withoutGatedContent) } : r;
   }
 
+  /** A `customer` page: whole only with a valid customer session, else without its content; `no-store`, `Vary: Cookie`. */
   @Get(':apiId/:documentId')
   async get(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
     @Param('apiId') apiId: string,
     @Param('documentId', ParseUUIDPipe) documentId: string,
     @Query('locale') locale?: string,
@@ -92,9 +102,12 @@ export class ContentController {
   ) {
     this.registry.getPublic(apiId);
     const r = await this.entries.get(apiId, documentId, 'published', locale, fallback);
+    if (apiId !== PAGE_API_ID) return r;
     // Base pages and detail templates are read publicly only through `opencloudcmsPage/base` and `by-path`.
-    if (apiId === PAGE_API_ID && (r.data.kind === 'base' || r.data.kind === 'detail')) throw new NotFoundException(`${apiId} ${documentId} not found`);
-    return r;
+    if (r.data.kind === 'base' || r.data.kind === 'detail') throw new NotFoundException(`${apiId} ${documentId} not found`);
+    if (!isCustomerPage(r.data)) return r;
+    perVisitor(res);
+    return (await hasCustomer(this.customers, req, res)) ? r : { ...r, data: withoutGatedContent(r.data) };
   }
 }
 

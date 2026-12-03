@@ -177,7 +177,7 @@ function Editor({ documentId, locale, defaultLocale, locales, entry, theme, base
   const canPublish = !migration && (can('content.update') || can('content.publish'));
 
   const [initial, setInitial] = useState<PuckData>(() =>
-    toEditorData({ title: entry.title, path: entry.path, seo: entry.seo as PageSeo | null, layout: entry.layout ?? null }, missing ? EMPTY : stored.data, kind),
+    toEditorData({ title: entry.title, path: entry.path, seo: entry.seo as PageSeo | null, layout: entry.layout ?? null, access: entry.access }, missing ? EMPTY : stored.data, kind),
   );
   const [puckKey, setPuckKey] = useState(0);
   const [offerCopy, setOfferCopy] = useState(missing && stored.status === 'ok');
@@ -396,8 +396,8 @@ function Editor({ documentId, locale, defaultLocale, locales, entry, theme, base
   }, [autosave, documentId, locale, kind]);
 
   const copyFromDefault = () => {
-    const { title, path, seo, layout: own } = fromEditorData(latest.current, registry, storedSeo, kind);
-    const next = toEditorData({ title, path, seo, layout: own ?? null }, stored.data, kind);
+    const { title, path, seo, layout: own, access } = fromEditorData(latest.current, registry, storedSeo, kind);
+    const next = toEditorData({ title, path, seo, layout: own ?? null, access }, stored.data, kind);
     setOfferCopy(false);
     setInitial(next);
     setPuckKey((k) => k + 1);

@@ -2,7 +2,7 @@
 // Where page-action triggers render (page-actions goals 5, 6, 11): the live site, a draft preview or the editor, and
 // which page they belong to. `createCmsPage` mounts one around the page; composed blocks on the editor canvas mount
 // an `editor` one. Triggers outside any scope run as on the live site, without `page`.
-import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useActionRunner, type ActionRunner } from '@opencloudcms/client';
 import { closeOverlay, openOverlay } from './overlay-store';
 
@@ -27,9 +27,23 @@ export interface ActionScopeValue {
 
 const ScopeContext = createContext<ActionScopeValue | null>(null);
 
-/** Nested scopes inherit `page`, `labels`, `runsText` and `entry`; an `editor` scope stays `editor` all the way down. */
+/**
+ * Nested scopes inherit `page`, `labels`, `runsText` and `entry`; an `editor` scope stays `editor` all the way down.
+ * A `preview` scope puts the provider's runner in draft preview (`runner.setPreview`) while it is mounted, so
+ * `useAction` in custom components is blocked like block triggers (only `previewSafe` actions run).
+ */
 export function ActionScope({ mode, page, labels, runsText, entry, children }: ActionScopeValue & { children?: ReactNode }) {
   const parent = useContext(ScopeContext);
+  const runner = useOptionalRunner();
+  const [previewKey] = useState(() => ({}));
+  const preview = parent?.mode !== 'editor' && mode === 'preview';
+  // Set during render as well (idempotent per key): children's mount effects run before this scope's effect, and a
+  // run they start must already be a preview run. A render React discards may leave preview on: fail closed.
+  if (runner && preview) runner.setPreview(true, previewKey);
+  useEffect(() => {
+    if (!runner || !preview) return;
+    return runner.setPreview(true, previewKey);
+  }, [runner, preview, previewKey]);
   const documentId = page?.documentId;
   const locale = page?.locale;
   const value = useMemo<ActionScopeValue>(

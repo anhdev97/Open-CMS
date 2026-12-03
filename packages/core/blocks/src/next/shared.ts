@@ -5,6 +5,8 @@ import { isLocale, matchLocale, validatePagePath, type Locale } from '@opencloud
 export const PREVIEW_LOCALE_COOKIE = 'opencloudcms_preview_locale';
 export const PREVIEW_PATH = '/__opencloudcms/preview';
 export const PREVIEW_EXIT_PATH = '/__opencloudcms/preview/exit';
+/** The customer session cookie (`@opencloudcms/oauth2`): the only cookie the published site forwards to the API. */
+export const CUSTOMER_COOKIE = 'oc_customer';
 /** Every response produced while draft mode is on (and every preview/exit answer). */
 export const NO_STORE = 'private, no-store';
 

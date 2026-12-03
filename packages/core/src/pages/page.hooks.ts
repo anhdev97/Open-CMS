@@ -129,6 +129,22 @@ async function isDetailTemplateWithOtherPath(db: Kysely<any>, documentId: string
   return r.rows.length > 0 && r.rows[0].path !== path;
 }
 
+/** Page Access values (page-actions goal 10). */
+const PAGE_ACCESS = ['public', 'customer'] as const;
+const basePageAccess = () => unprocessable('base_page_access', 'A base page cannot require sign-in: it frames public pages too');
+
+/**
+ * `access` when present: `public` or `customer`; an explicit null is the default (`public`: the column is `not null`).
+ * A base page is never `customer`.
+ */
+function checkAccess(data: Record<string, unknown>, kind: PageKind): Record<string, unknown> {
+  if (!('access' in data)) return data;
+  if (data.access == null) return { ...data, access: 'public' };
+  if (!(PAGE_ACCESS as readonly unknown[]).includes(data.access)) throw unprocessable('invalid_access', 'access must be public or customer');
+  if (kind === 'base' && data.access === 'customer') throw basePageAccess();
+  return data;
+}
+
 const detailHasPath = () => unprocessable('detail_has_path', 'A detail template has no path: it is served at the content type\'s detail path');
 
 /**
@@ -204,6 +220,8 @@ function checkKind(doc: PublishedDocument, manifest: BlockManifest | undefined):
   } else if (kind === 'detail') {
     if (translations.some(([, t]) => !isEmpty(t.path))) throw detailHasPath();
   } else {
+    // Also when written outside the API: a base page frames public pages, so it never requires sign-in.
+    if (doc.shared.access === 'customer') throw basePageAccess();
     const withPath = translations.filter(([, t]) => !isEmpty(t.path)).map(([l]) => l);
     if (withPath.length) throw unprocessable('base_has_path', `A base page has no path (set in: ${withPath.join(', ')})`);
     if (doc.shared.layout != null) throw unprocessable('invalid_layout', 'A base page has no layout of its own');
@@ -246,13 +264,14 @@ export function createPageHooks(
       if (!PAGE_KINDS.includes(kind)) throw unprocessable('invalid_kind', 'kind must be page, base or detail');
       // Absent: the column default ('page'); an explicit null would violate `not null`.
       if ('kind' in data && data.kind == null) data = { ...data, kind };
+      data = checkAccess(data, kind);
       data = await checkDetailCreate(data, kind, defs, ctx.db);
       await checkLayout(data, kind, ctx.db);
       return normalizeContent(data, get());
     },
     beforeUpdate: async (input, ctx) => {
       checkPath(input);
-      const managed = 'kind' in input || 'isDefault' in input || 'layout' in input || 'detailApiId' in input;
+      const managed = 'kind' in input || 'isDefault' in input || 'layout' in input || 'detailApiId' in input || 'access' in input;
       if (!managed) {
         // A path alone (API clients; the admin always sends `layout`, which reads the draft below): only a detail
         // template refuses it, and only when the stored path in this locale differs (a template stores none).
@@ -264,7 +283,7 @@ export function createPageHooks(
       const current = await storedDraft(ctx.db, ctx.documentId);
       if (!current) return normalizeContent(input, get());
       if (current.kind === 'detail' && !isEmpty(input.path)) throw detailHasPath();
-      let data = stripManaged(input, current.isDefault);
+      let data = checkAccess(stripManaged(input, current.isDefault), current.kind);
       if ('detailApiId' in data) {
         if (data.detailApiId != null && data.detailApiId !== current.detailApiId) {
           throw unprocessable('detail_immutable', 'The content type of a detail template cannot change');

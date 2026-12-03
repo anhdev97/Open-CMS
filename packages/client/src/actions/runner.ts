@@ -78,6 +78,8 @@ const currentPath = (): string =>
 export class ActionRunner {
   private readonly o: ActionRunnerOptions;
   private overrides: Partial<UiAdapter>[] = [];
+  /** Holders of runner-level draft preview (`setPreview`): preview is on while any holds it. */
+  private readonly previewHolders = new Set<object>();
 
   constructor(o: ActionRunnerOptions) {
     this.o = o;
@@ -96,6 +98,23 @@ export class ActionRunner {
     return () => {
       this.overrides = this.overrides.filter((x) => x !== ui);
     };
+  }
+
+  /**
+   * Runner-level draft preview (page-actions goal 11): while on, every run is a preview run, also `useAction` in custom
+   * code that never passes `preview`. Held per `key` (default: the runner): on while any key holds it, idempotent per
+   * key. Returns an undo that releases `key`. `core/blocks`' `ActionScope` holds it on a draft preview page.
+   */
+  setPreview(on: boolean, key: object = this): () => void {
+    if (on) this.previewHolders.add(key);
+    else this.previewHolders.delete(key);
+    return () => {
+      this.previewHolders.delete(key);
+    };
+  }
+
+  isPreview(): boolean {
+    return this.previewHolders.size > 0;
   }
 
   /** Runs the whole lifecycle (goal 8). Never throws; `{ ok: false }` without `error` means ignored or cancelled. */
@@ -126,7 +145,9 @@ export class ActionRunner {
       if (input.input !== undefined) req.input = input.input;
       if (input.page) req.page = input.page;
 
-      if (input.preview && !(await this.previewSafe(name))) {
+      // Read before any await: a run started while the page is in preview stays a preview run.
+      const preview = input.preview === true || this.isPreview();
+      if (preview && !(await this.previewSafe(name))) {
         ui.toast(isVi(this.o.client.options.locale) ? PREVIEW_TEXT['vi-VN'] : PREVIEW_TEXT['en-US'], 'info');
         settled = { ok: false, code: 'preview_disabled' };
         return outcome;

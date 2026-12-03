@@ -276,6 +276,24 @@ export const coreMigrations: Record<string, Migration> = {
       await db.schema.alterTable('ct_opencloudcms_page').dropColumn('detail_api_id').execute();
     },
   },
+  '0010_page_access': {
+    /**
+     * Page Access (page-actions goal 10): `access` ('public' | 'customer'), shared, `not null` default 'public'.
+     * Matches the codegen DDL for the `access` field of page.type.ts plus `not null` and the default.
+     */
+    async up(db) {
+      await db.schema
+        .alterTable('ct_opencloudcms_page')
+        .addColumn('access', sql`varchar(16)`, (col) => col.notNull().defaultTo('public'))
+        .execute();
+    },
+    async down(db) {
+      // Pre-0010 code serves every published page to anyone: the published rows of `customer` pages are removed first
+      // (an unpublish: their drafts stay, without the setting), so rolling back never makes them public.
+      await sql`delete from ct_opencloudcms_page where status = 'published' and access = 'customer'`.execute(db);
+      await db.schema.alterTable('ct_opencloudcms_page').dropColumn('access').execute();
+    },
+  },
 };
 
 /* ----------------------------- project ---------------------------- */

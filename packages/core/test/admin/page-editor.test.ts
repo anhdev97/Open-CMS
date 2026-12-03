@@ -136,6 +136,16 @@ describe('page root fields', () => {
     expect(Object.keys(hint).some((k) => k.startsWith('region'))).toBe(false);
   });
 
+  it('adds an Access select (Public / Requires sign-in) on pages and detail templates', () => {
+    expect(fields.access).toMatchObject({ type: 'select' });
+    expect(fields.access!.options).toEqual([
+      { label: 'Public', value: 'public' },
+      { label: 'Requires sign-in', value: 'customer' },
+    ]);
+    const detail = buildEditorConfig(registry, { locale: 'en-US', ...renderers, kind: 'detail' }, []);
+    expect((detail.root!.fields as Record<string, unknown>).access).toBeDefined();
+  });
+
   it('base pages: title only, the root accepts layout blocks only, layout blocks are in the drawer', () => {
     const base = buildEditorConfig(registry, { locale: 'en-US', ...renderers, kind: 'base' }, []);
     expect(Object.keys(base.root!.fields!)).toEqual(['title']);
@@ -181,6 +191,17 @@ describe('save payload', () => {
     const body = fromEditorData(data, registry);
     expect(body.layout).toEqual({ baseId: BASE_ID });
     expect((body.content.data.root.props as Record<string, unknown>).region__header).toHaveLength(1);
+  });
+  it('Access: read from the page (default public), saved as access, never in the stored content', () => {
+    const empty = { root: { props: {} }, content: [] } as unknown as PuckData;
+    expect(toEditorData({ title: 'A', path: '/a', layout: null }, empty).root.props).toMatchObject({ access: 'public' });
+    const data = toEditorData({ title: 'A', path: '/a', layout: null, access: 'customer' }, empty);
+    expect(data.root.props).toMatchObject({ access: 'customer' });
+    const body = fromEditorData(data, registry);
+    expect(body.access).toBe('customer');
+    expect(body.content.data.root.props as Record<string, unknown>).not.toHaveProperty('access');
+    (data.root.props as Record<string, unknown>).access = 'bogus';
+    expect(fromEditorData(data, registry).access).toBe('public');
   });
   it('base pages save title and content only (no path, SEO or layout)', () => {
     const data = toEditorData({ title: 'Frame', path: null, layout: null }, baseContent().data as unknown as PuckData, 'base');

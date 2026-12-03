@@ -497,6 +497,38 @@ describe('draft preview (page-actions goal 11)', () => {
     expect(posts).toHaveLength(0);
   });
 
+  it('runner-level preview (setPreview): every run is a preview run, also without the per-call flag', async () => {
+    const { runner, posts, ui } = setup();
+    expect(runner.isPreview()).toBe(false);
+    const undo = runner.setPreview(true);
+    expect(runner.isPreview()).toBe(true);
+    expect((await runner.run(null, { name: 'ping', params: {} })).ok).toBe(false);
+    expect(posts).toHaveLength(0);
+    expect(ui.toast).toHaveBeenCalledWith('Actions are disabled in preview', 'info');
+    expect((await runner.run(null, { name: 'safe', params: {} })).ok).toBe(true);
+    expect(posts).toHaveLength(1);
+    undo();
+    expect(runner.isPreview()).toBe(false);
+    expect((await runner.run(null, { name: 'ping', params: {} })).ok).toBe(true);
+    expect(posts).toHaveLength(2);
+  });
+
+  it('runner-level preview is held per key: on while any holder holds it', async () => {
+    const { runner } = setup();
+    const a = {};
+    const b = {};
+    const undoA = runner.setPreview(true, a);
+    runner.setPreview(true, a); // idempotent for the same key
+    const undoB = runner.setPreview(true, b);
+    undoA();
+    expect(runner.isPreview()).toBe(true);
+    undoB();
+    expect(runner.isPreview()).toBe(false);
+    runner.setPreview(true, a);
+    runner.setPreview(false, a);
+    expect(runner.isPreview()).toBe(false);
+  });
+
   it('the preview flag is never sent to the server', async () => {
     const { runner, posts } = setup();
     await runner.run(button(), { name: 'safe', params: {}, preview: true });

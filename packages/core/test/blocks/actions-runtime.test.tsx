@@ -5,7 +5,7 @@ import React, { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OpenCloudCmsProvider, createClient } from '@opencloudcms/client';
+import { OpenCloudCmsProvider, createClient, useAction } from '@opencloudcms/client';
 import type { ButtonAction, ComposedBlockSpec, ComposedNode } from '@opencloudcms/schema';
 import { ActionButton, ActionScope, Form, closeAllOverlays } from '../../blocks/src/client';
 import { Button, Image } from '../../blocks/src/ui/content';
@@ -361,6 +361,60 @@ describe('draft preview', () => {
     await click(container.querySelector('button[type=submit]'));
     expect(posts).toHaveLength(0);
     expect(toasts()).toContain('Actions are disabled in preview');
+  });
+
+  it('useAction in custom code is blocked too (the scope puts the runner in preview)', async () => {
+    let run: (() => Promise<unknown>) | null = null;
+    function Custom() {
+      const a = useAction('add-to-cart');
+      run = () => a.run({ params: { productId: 'p1' } });
+      return null;
+    }
+    await mount(<Custom />, { mode: 'preview' });
+    await act(async () => {
+      await run!();
+    });
+    expect(posts).toHaveLength(0);
+    expect(toasts()).toContain('Actions are disabled in preview');
+  });
+
+  it('a run from a custom component\'s mount effect is blocked too', async () => {
+    function AutoRun() {
+      const a = useAction('add-to-cart');
+      React.useEffect(() => {
+        void a.run({ params: { productId: 'p1' } });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, []);
+      return null;
+    }
+    await mount(<AutoRun />, { mode: 'preview' });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(posts).toHaveLength(0);
+  });
+
+  it('leaving preview (scope unmounted or live) lets useAction run again', async () => {
+    let run: (() => Promise<unknown>) | null = null;
+    function Custom() {
+      const a = useAction('add-to-cart');
+      run = () => a.run({ params: { productId: 'p1' } });
+      return null;
+    }
+    const client = makeClient();
+    const tree = (mode: 'preview' | 'live') => (
+      <OpenCloudCmsProvider client={client} initialCustomer={null}>
+        <ActionScope mode={mode} page={PAGE}>
+          <Custom />
+        </ActionScope>
+      </OpenCloudCmsProvider>
+    );
+    await act(async () => root.render(tree('preview')));
+    await act(async () => root.render(tree('live')));
+    await act(async () => {
+      await run!();
+    });
+    expect(posts).toHaveLength(1);
   });
 
   it('a previewSafe action runs for real', async () => {

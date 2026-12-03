@@ -60,9 +60,10 @@ describe('core-owned opencloudcmsPage type', () => {
     await t.db.connection().execute(async (c) => {
       await sql`set search_path to drift_check`.execute(c);
       for (const s of plan.up) await executeStatement(c, s);
-      // Field definitions cannot say `not null` / `default`: 0007_page_kind adds them to these two columns.
+      // Field definitions cannot say `not null` / `default`: 0007_page_kind / 0010_page_access add them to these columns.
       await sql`alter table ct_opencloudcms_page alter column kind set default 'page', alter column kind set not null`.execute(c);
       await sql`alter table ct_opencloudcms_page alter column is_default set default false, alter column is_default set not null`.execute(c);
+      await sql`alter table ct_opencloudcms_page alter column access set default 'public', alter column access set not null`.execute(c);
       await sql`set search_path to public`.execute(c);
     });
     const [a, b] = [await snapshot('public'), await snapshot('drift_check')];
@@ -74,6 +75,7 @@ describe('core-owned opencloudcmsPage type', () => {
     expect(col('kind')).toMatchObject({ data_type: 'character varying', character_maximum_length: 16, is_nullable: 'NO', column_default: "'page'::character varying" });
     expect(col('is_default')).toMatchObject({ data_type: 'boolean', is_nullable: 'NO', column_default: 'false' });
     expect(col('layout')).toMatchObject({ data_type: 'jsonb', is_nullable: 'YES' });
+    expect(col('access')).toMatchObject({ data_type: 'character varying', character_maximum_length: 16, is_nullable: 'NO', column_default: "'public'::character varying" });
     await sql`drop schema drift_check cascade`.execute(t.db);
   });
 

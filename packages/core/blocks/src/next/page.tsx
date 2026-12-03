@@ -1,10 +1,10 @@
 import { cache, type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { cookies, draftMode, headers } from 'next/headers';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { Render } from '@puckeditor/core/rsc';
-import { isApiError, type Client } from '@opencloudcms/client';
+import { isApiError, utils, type Client, type Customer } from '@opencloudcms/client';
 import { PAGE_API_ID, validatePageLayout, type Locale, type PageLayout, type StoredPageContent } from '@opencloudcms/schema';
 import { composeWithBase, containsInteractive } from '../base-page';
 import { isItem, isObj, mapData, mapSlots, readPageContent, type ItemFn } from '../content';
@@ -17,7 +17,8 @@ import { PreviewBar, type PreviewBarVariant } from './PreviewBar';
 import { OverlayRouteWatcher } from './overlay-route-watcher';
 import { ActionScope } from '../client/action-scope';
 import { Welcome } from './Welcome';
-import { PREVIEW_LOCALE_COOKIE, asLocale, copyLocale, isPagePath, resolveBaseUrl } from './shared';
+import type { PageHooks } from './page-hooks';
+import { CUSTOMER_COOKIE, PREVIEW_LOCALE_COOKIE, asLocale, copyLocale, isPagePath, resolveBaseUrl } from './shared';
 
 export type CmsPageProps = { params: Promise<{ path?: string[] }> };
 
@@ -31,9 +32,20 @@ export type CreateCmsPageOptions = {
   baseUrl?: string;
   /** Heading of the welcome page shown at `/` while no page is published there. */
   siteName?: string;
+  /** Server hooks of published page renders (`definePageHooks`), page-actions goal 10. */
+  pageHooks?: PageHooks;
 };
 
-type PageEntry = { documentId: string; locale?: unknown; title?: unknown; path?: unknown; seo?: unknown; content?: unknown; layout?: unknown };
+type PageEntry = {
+  documentId: string;
+  locale?: unknown;
+  title?: unknown;
+  path?: unknown;
+  seo?: unknown;
+  content?: unknown;
+  layout?: unknown;
+  [key: string]: unknown;
+};
 type Bar = { variant: PreviewBarVariant; locale: Locale };
 type Loaded =
   | {
@@ -50,7 +62,8 @@ type Loaded =
       /** Detail template responses: the entry of the URL, its type, and the detail paths (SEO, links). */
       route?: { apiId: string; entry: Entry; detailPaths?: DetailPaths };
     }
-  | { found: false; draft: boolean; locale: Locale; bar?: Bar };
+  /** `gated`: a `customer` page and no valid customer session (Access): redirected to sign-in. */
+  | { found: false; draft: boolean; locale: Locale; bar?: Bar; gated?: true };
 
 /** Puck's `Render` only uses component `render` and the field types (slots, richtext); the editor-only custom field UIs are never called. */
 const NONE = (() => null) as never;
@@ -210,6 +223,27 @@ function fillSeo(template: string, entry: Entry): string {
     .trim();
 }
 
+/** The public by-path answer for a `customer` page without a valid customer session: `{ access: 'customer' }`. */
+const isGated = (g: Got): boolean => {
+  const b = g.body as Record<string, unknown> | null;
+  return g.status === 200 && isObj(b) && b.access === 'customer' && b.data === undefined;
+};
+
+/**
+ * The visitor's `oc_customer` cookie pair exactly as sent (`oc_customer=<value>`), else undefined. Only this cookie is
+ * ever forwarded on the published site: never the admin session or anything else.
+ */
+function customerCookieOf(header: string | null): string | undefined {
+  for (const part of (header ?? '').split(';')) {
+    const pair = part.trim();
+    if (pair.startsWith(`${CUSTOMER_COOKIE}=`) && pair.length > CUSTOMER_COOKIE.length + 1) return pair;
+  }
+  return undefined;
+}
+
+/** Sign-in route with the page as `returnTo` (Access). */
+const signInUrl = (path: string): string => `/api/customer/auth/login?returnTo=${encodeURIComponent(utils.safeReturnTo(path))}`;
+
 const byPathUrl = (prefix: string, path: string, locale?: Locale): string => {
   const qs = new URLSearchParams({ path });
   if (locale) qs.set('locale', locale);
@@ -238,9 +272,18 @@ export function createCmsPage(o: CreateCmsPageOptions): {
     return c;
   };
 
-  async function loadPublic(base: string, path: string, acceptLanguage: string | null): Promise<Loaded> {
-    // No locale: the API answers in the default locale, the only one served publicly (spec §7).
-    const g = await getJson(apiClient(base), byPathUrl('/api/content', path), { noStore: false });
+  async function loadPublic(base: string, path: string, acceptLanguage: string | null, cookieHeader: string | null): Promise<Loaded> {
+    // No locale: the API answers in the default locale, the only one served publicly (spec §7). Anonymous first, so
+    // public pages keep their caching; only a `customer` page is asked again with the visitor's `oc_customer`, never
+    // cached (page-actions goal 10).
+    let g = await getJson(apiClient(base), byPathUrl('/api/content', path), { noStore: false });
+    if (isGated(g)) {
+      const gated = { found: false as const, draft: false, locale: copyLocale(acceptLanguage), gated: true as const };
+      const cookie = customerCookieOf(cookieHeader);
+      if (!cookie) return gated;
+      g = await getJson(apiClient(base, { cookie }), byPathUrl('/api/content', path), { noStore: true });
+      if (isGated(g)) return gated;
+    }
     if (g.status === 404) return { found: false, draft: false, locale: copyLocale(acceptLanguage) };
     const entry = g.status === 200 ? entryOf(g) : undefined;
     const locale = asLocale(entry?.locale);
@@ -303,13 +346,51 @@ export function createCmsPage(o: CreateCmsPageOptions): {
     if ((await draftMode()).isEnabled) {
       const draft = await loadDraft(base, path, h.get('cookie') ?? '');
       if (draft) return draft;
-      const published = await loadPublic(base, path, acceptLanguage);
+      const published = await loadPublic(base, path, acceptLanguage, h.get('cookie'));
       return { ...published, bar: { variant: 'expired', locale: copyLocale(acceptLanguage) } };
     }
-    return loadPublic(base, path, acceptLanguage);
+    return loadPublic(base, path, acceptLanguage, h.get('cookie'));
   }
-  // Per request (React server `cache`): generateMetadata and Page share one load.
-  const loadOnce = cache(load);
+
+  /** The visitor's customer for page hooks: `null` without an `oc_customer` cookie (no lookup) or a valid session. */
+  async function customerOf(base: string): Promise<Customer | null> {
+    const cookie = customerCookieOf((await headers()).get('cookie'));
+    if (!cookie) return null;
+    try {
+      return await apiClient(base, { cookie }).request<Customer>('GET', '/api/customer/auth/me', { cache: 'no-store' });
+    } catch (e) {
+      // Signed out / expired (401) or the storefront is off (404): no customer.
+      if (isApiError(e) && (e.status === 401 || e.status === 404)) return null;
+      throw toFetchError(e);
+    }
+  }
+
+  /**
+   * Load → Access (`customer` page without a session: `redirect` to sign-in) → detail entry (in the load) →
+   * `beforeRender` (published renders only: never in draft mode, the editor's preview) → the loaded page.
+   */
+  async function prepare(path: string): Promise<Loaded> {
+    const r = await load(path);
+    if (!r.found) {
+      if (r.gated) redirect(signInUrl(path));
+      return r;
+    }
+    const beforeRender = o.pageHooks?.beforeRender;
+    if (r.draft || !beforeRender) return r;
+    const out = await beforeRender({
+      path,
+      locale: r.locale,
+      page: r.entry,
+      ...(r.route ? { entry: r.route.entry } : {}),
+      customer: await customerOf(resolveBaseUrl(o.baseUrl)),
+    });
+    const decision = (isObj(out) ? out : {}) as { notFound?: unknown; redirect?: unknown };
+    if (decision.notFound === true) notFound();
+    if (typeof decision.redirect === 'string') redirect(decision.redirect);
+    return r;
+  }
+  // Per request (React server `cache`): generateMetadata and Page share one load and one hook call.
+  const loadOnce = cache(prepare);
   /** API base URL → time until which the published site skips `base?id=default` (no default base page). */
   const noDefaultBaseUntil = new Map<string, number>();
 
