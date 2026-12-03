@@ -18,7 +18,7 @@ export class PublicPagesController {
   /**
    * A `customer` page (or detail template) without a valid customer session: `200 { access: 'customer' }`, no
    * content and no route entry (the website redirects to sign-in). With one: the whole answer. Both `no-store`,
-   * `Vary: Cookie`. Public pages: unchanged, no customer lookup.
+   * `Vary: Cookie, Authorization`. Public pages: unchanged, no customer lookup.
    */
   @Get('by-path')
   async byPath(

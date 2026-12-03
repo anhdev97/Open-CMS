@@ -26,8 +26,9 @@ export type CreateCmsPageOptions = {
   blocks: BlockRegistry;
   /**
    * Loopback URL of the API. Default `http://127.0.0.1:${process.env.PORT ?? 4000}`.
-   * In draft mode the visitor's request cookies (the admin session) are forwarded to this URL, so it must be this
-   * server itself (loopback or the site's own origin), never another host.
+   * Visitor credentials are forwarded to this URL: in draft mode the request cookies (the admin session); on the
+   * published site the `oc_customer` cookie for `customer` (Access) pages and, with `pageHooks`, for the customer
+   * lookup. So it must point at your own API (loopback or the site's own origin), never another host.
    */
   baseUrl?: string;
   /** Heading of the welcome page shown at `/` while no page is published there. */

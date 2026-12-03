@@ -80,7 +80,7 @@ export class ContentController {
     @Inject(CustomerAuthenticator) private readonly customers: CustomerAuthenticator,
   ) {}
 
-  /** Pages: `customer` pages are listed without their content, whoever asks (page-actions goal 10). */
+  /** Pages: `customer` pages are listed without their title or content, whoever asks (page-actions goal 10). */
   @Get(':apiId')
   async list(@Param('apiId') apiId: string, @Query() query: Record<string, unknown>) {
     this.registry.getPublic(apiId);
@@ -90,7 +90,7 @@ export class ContentController {
     return apiId === PAGE_API_ID ? { ...r, data: r.data.map(withoutGatedContent) } : r;
   }
 
-  /** A `customer` page: whole only with a valid customer session, else without its content; `no-store`, `Vary: Cookie`. */
+  /** A `customer` page: whole only with a valid customer session, else without its title or content; `no-store`, `Vary: Cookie, Authorization`. */
   @Get(':apiId/:documentId')
   async get(
     @Req() req: Request,

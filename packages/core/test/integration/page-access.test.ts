@@ -103,7 +103,9 @@ describe('page Access', () => {
     expect(r.text).not.toContain('Secret account body');
     expect(r.text).not.toContain('My account');
     expect(r.headers.get('cache-control')).toBe('no-store');
-    expect(r.headers.get('vary') ?? '').toMatch(/\bCookie\b/i);
+    expect(r.headers.get('vary')).toBe('Cookie, Authorization');
+    // No credential sent: no customer lookup, so no cookie-clearing Set-Cookie either.
+    expect(r.headers.get('set-cookie')).toBeNull();
   });
 
   it('with a valid customer cookie the page comes back whole (no-store, Vary: Cookie)', async () => {
@@ -112,12 +114,13 @@ describe('page Access', () => {
     expect(r.body.data).toMatchObject({ documentId: accountId, title: 'My account', access: 'customer' });
     expect(JSON.stringify(r.body.data.content)).toContain('Secret account body');
     expect(r.headers.get('cache-control')).toBe('no-store');
-    expect(r.headers.get('vary') ?? '').toMatch(/\bCookie\b/i);
+    expect(r.headers.get('vary')).toBe('Cookie, Authorization');
   });
 
   it('an admin session alone never counts as a customer', async () => {
     const r = await byPath('/account', { cookie: adminCookie });
     expect(r.body).toEqual({ access: 'customer' });
+    expect(r.headers.get('set-cookie')).toBeNull();
   });
 
   it('an unknown / expired customer cookie or a bad bearer token is gated, not an error', async () => {
@@ -154,6 +157,9 @@ describe('page Access', () => {
       expect(account.access).toBe('customer');
       expect(account).not.toHaveProperty('content');
       expect(account).not.toHaveProperty('seo');
+      expect(account).not.toHaveProperty('title');
+      expect(account).toMatchObject({ documentId: accountId, path: '/account', kind: 'page', locale: 'en-US' });
+      expect(r.text).not.toContain('My account');
       expect(r.text).not.toContain('Secret account body');
       expect(r.text).not.toContain('Account SEO');
       const about = r.body.data.find((d: any) => d.documentId === publicId);
@@ -166,7 +172,12 @@ describe('page Access', () => {
     expect(anon.status).toBe(200);
     expect(anon.text).not.toContain('Secret account body');
     expect(anon.body.data).not.toHaveProperty('content');
+    expect(anon.body.data).not.toHaveProperty('title');
+    expect(anon.body.data).toMatchObject({ documentId: accountId, path: '/account', access: 'customer' });
+    expect(anon.text).not.toContain('My account');
     expect(anon.headers.get('cache-control')).toBe('no-store');
+    expect(anon.headers.get('vary')).toBe('Cookie, Authorization');
+    expect(anon.headers.get('set-cookie')).toBeNull();
     const ok = await get(`${PUBLIC}/${accountId}`, { cookie: customerCookie });
     expect(JSON.stringify(ok.body.data.content)).toContain('Secret account body');
   });
