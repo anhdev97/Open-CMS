@@ -13,6 +13,7 @@ import {
   keyStatus,
   listApiKeys,
   mcpConfigSnippet,
+  permissionsPayload,
   revokeApiKey,
   type ApiKeyView,
   type ExpiryDays,
@@ -51,6 +52,7 @@ function CreateKeyDialog({
   const grantable = grantablePermissions(own);
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
+  const [allPerms, setAllPerms] = useState(true);
   const [selected, setSelected] = useState<Set<Permission>>(() => new Set());
   const [allowPublish, setAllowPublish] = useState(false);
   const [allowDelete, setAllowDelete] = useState(false);
@@ -69,6 +71,7 @@ function CreateKeyDialog({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!allPerms && selected.size === 0) return;
     const trimmed = name.trim();
     if (trimmed.length < 1 || trimmed.length > NAME_MAX) {
       setNameError(t('apiKeys.nameInvalid', { max: NAME_MAX }));
@@ -80,7 +83,7 @@ function CreateKeyDialog({
     try {
       const created = await createApiKey({
         name: trimmed,
-        permissions: grantable.filter((p) => selected.has(p)),
+        permissions: permissionsPayload(allPerms, grantable.filter((p) => selected.has(p))),
         allowPublish,
         allowDelete,
         expiresInDays: expiry === NEVER ? null : (Number(expiry) as ExpiryDays),
@@ -120,19 +123,24 @@ function CreateKeyDialog({
           </div>
           <fieldset className="grid gap-2">
             <legend className="mb-1 text-sm font-medium">{t('apiKeys.permissions')}</legend>
-            <p className="text-sm text-muted-foreground">{t('apiKeys.permissionsHint')}</p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {grantable.map((p) => (
-                <Label key={p} htmlFor={`api-key-perm-${p}`} className="flex items-center gap-2 font-normal">
-                  <Checkbox
-                    id={`api-key-perm-${p}`}
-                    checked={selected.has(p)}
-                    onCheckedChange={(v) => toggle(p, v === true)}
-                  />
-                  {p}
-                </Label>
-              ))}
-            </div>
+            <Label htmlFor="api-key-all" className="flex items-center gap-2 font-normal">
+              <Switch id="api-key-all" checked={allPerms} onCheckedChange={setAllPerms} />
+              {t('apiKeys.allMine')}
+            </Label>
+            {!allPerms && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {grantable.map((p) => (
+                  <Label key={p} htmlFor={`api-key-perm-${p}`} className="flex items-center gap-2 font-normal">
+                    <Checkbox
+                      id={`api-key-perm-${p}`}
+                      checked={selected.has(p)}
+                      onCheckedChange={(v) => toggle(p, v === true)}
+                    />
+                    {p}
+                  </Label>
+                ))}
+              </div>
+            )}
           </fieldset>
           <Label htmlFor="api-key-publish" className="flex items-center gap-2 font-normal">
             <Switch id="api-key-publish" checked={allowPublish} onCheckedChange={setAllowPublish} />
@@ -161,7 +169,7 @@ function CreateKeyDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || (!allPerms && selected.size === 0)}>
               {busy ? t('apiKeys.create.submitting') : t('apiKeys.create.submit')}
             </Button>
           </DialogFooter>
@@ -182,8 +190,13 @@ function TokenDialog({ token, publicUrl, onClose }: { token: string; publicUrl: 
     }
   }
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+    <Dialog open onOpenChange={() => {}}>
+      <DialogContent
+        showCloseButton={false}
+        onEscapeKeyDown={(e) => e.preventDefault()}
+        onPointerDownOutside={(e) => e.preventDefault()}
+        onInteractOutside={(e) => e.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle>{t('apiKeys.token.title')}</DialogTitle>
           <DialogDescription>{t('apiKeys.token.shownOnce')}</DialogDescription>

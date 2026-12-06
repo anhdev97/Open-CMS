@@ -349,7 +349,7 @@ const frFR: Messages = {
     name: "Nom",
     key: "Clé",
     permissions: "Permissions",
-    permissionsHint: "Ne cochez rien pour une clé sans permission. Vous ne pouvez accorder que ce que vous avez.",
+    allMine: "Toutes mes permissions",
     permissionsAll: "Toutes",
     permissionsCount: "{count}",
     expires: "Expire",

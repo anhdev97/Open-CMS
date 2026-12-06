@@ -349,7 +349,7 @@ const idID: Messages = {
     name: "Nama",
     key: "Kunci",
     permissions: "Izin",
-    permissionsHint: "Biarkan semua tidak dicentang untuk kunci tanpa izin. Anda hanya dapat memberikan izin yang Anda miliki.",
+    allMine: "Semua izin saya",
     permissionsAll: "Semua",
     permissionsCount: "{count}",
     expires: "Kedaluwarsa",

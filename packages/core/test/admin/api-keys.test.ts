@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { grantablePermissions, keyStatus, mcpConfigSnippet, type ApiKeyView } from '../../admin/src/lib/api-keys';
+import { grantablePermissions, keyStatus, mcpConfigSnippet, permissionsPayload, type ApiKeyView } from '../../admin/src/lib/api-keys';
 
 const key = (over: Partial<ApiKeyView> = {}): ApiKeyView => ({
   id: 'k1',
@@ -42,5 +42,14 @@ describe('keyStatus', () => {
   it('active with no expiry or a future expiry', () => {
     expect(keyStatus(key(), now)).toBe('active');
     expect(keyStatus(key({ expiresAt: '2026-07-01T00:00:00.000Z' }), now)).toBe('active');
+  });
+});
+
+describe('permissionsPayload', () => {
+  it('is null when "all" is on, whatever is selected', () => {
+    expect(permissionsPayload(true, ['content.read'])).toBeNull();
+  });
+  it('is the selected subset in catalog order when "all" is off', () => {
+    expect(permissionsPayload(false, ['customers.read', 'content.read'])).toEqual(['content.read', 'customers.read']);
   });
 });

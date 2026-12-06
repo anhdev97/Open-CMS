@@ -349,7 +349,7 @@ const viVN: Messages = {
     name: "Tên",
     key: "Khóa",
     permissions: "Quyền",
-    permissionsHint: "Bỏ chọn tất cả để tạo khóa không có quyền nào. Bạn chỉ có thể cấp những quyền bạn có.",
+    allMine: "Tất cả quyền của tôi",
     permissionsAll: "Tất cả",
     permissionsCount: "{count}",
     expires: "Hết hạn",

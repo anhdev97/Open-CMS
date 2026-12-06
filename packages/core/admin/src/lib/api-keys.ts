@@ -73,3 +73,10 @@ export function keyStatus(k: Pick<ApiKeyView, 'revokedAt' | 'expiresAt'>, now: D
   if (k.expiresAt && new Date(k.expiresAt).getTime() <= now.getTime()) return 'expired';
   return 'active';
 }
+
+/** Request value of `permissions`: `null` (all of the owner's) when "all" is on, otherwise the chosen subset in catalog order. */
+export function permissionsPayload(all: boolean, selected: readonly Permission[]): Permission[] | null {
+  if (all) return null;
+  const has = new Set<string>(selected);
+  return PERMISSIONS.filter((p) => has.has(p));
+}

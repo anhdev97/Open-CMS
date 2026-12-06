@@ -357,7 +357,7 @@ export const enUS = {
     name: "Name",
     key: "Key",
     permissions: "Permissions",
-    permissionsHint: "Leave all unchecked for a key with no permissions. You can only grant what you have.",
+    allMine: "All my permissions",
     permissionsAll: "All",
     permissionsCount: "{count}",
     expires: "Expires",
