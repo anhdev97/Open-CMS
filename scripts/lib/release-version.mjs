@@ -58,3 +58,8 @@ export function changelogSection(text, version) {
   const end = lines.findIndex((l, i) => i > start && l.startsWith('## '));
   return lines.slice(start + 1, end < 0 ? undefined : end).join('\n').trim() + '\n';
 }
+
+/** What to run after release:version. Annotated tag: `git push --follow-tags` does not push lightweight tags. */
+export function nextStepsCommand(version) {
+  return `git commit -am "release: v${version}" && git tag -a v${version} -m v${version} && git push --follow-tags`;
+}

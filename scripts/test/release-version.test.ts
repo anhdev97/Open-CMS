@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error untyped .mjs helper
 import { PACKAGES } from '../lib/packages.mjs';
 // @ts-expect-error untyped .mjs helper
-import { bumpVersions, changelogSection, rotateChangelog } from '../lib/release-version.mjs';
+import { bumpVersions, changelogSection, nextStepsCommand, rotateChangelog } from '../lib/release-version.mjs';
 
 let tmp: string;
 const versions = () => PACKAGES.map((n: string) => JSON.parse(fs.readFileSync(path.join(tmp, 'packages', n, 'package.json'), 'utf8')).version);
@@ -68,5 +68,11 @@ describe('changelogSection', () => {
   });
   it('does not match a longer version with the same prefix', () => {
     expect(() => changelogSection('## 0.1.0-beta.1\n\n- x\n', '0.1.0')).toThrow('CHANGELOG.md has no "## 0.1.0" section');
+  });
+});
+
+describe('nextStepsCommand', () => {
+  it('creates an annotated tag (git push --follow-tags skips lightweight tags)', () => {
+    expect(nextStepsCommand('0.2.0')).toBe('git commit -am "release: v0.2.0" && git tag -a v0.2.0 -m v0.2.0 && git push --follow-tags');
   });
 });

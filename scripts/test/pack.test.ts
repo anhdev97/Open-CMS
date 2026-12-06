@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error untyped .mjs helper
-import { checkTarball } from '../lib/pack.mjs';
+import { checkTarball, clearTarballs, parseOutArg } from '../lib/pack.mjs';
 
 let tmp: string;
 beforeEach(() => (tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-pack-'))));
@@ -65,5 +65,36 @@ describe('checkTarball', () => {
   it('reports subpath imports targets missing from the tarball', async () => {
     const t = tarball({ ...clean, imports: { '#tiptap-html': { node: './dist/tiptap-html.node.js', default: '@tiptap/html' } } }, cleanFiles);
     expect(await checkTarball(t)).toEqual(['imports target missing: ./dist/tiptap-html.node.js']);
+  });
+  it('reports typesVersions targets missing from the tarball', async () => {
+    const t = tarball({ ...clean, typesVersions: { '*': { blocks: ['./dist/blocks/index.d.ts'] } } }, cleanFiles);
+    expect(await checkTarball(t)).toEqual(['typesVersions target missing: ./dist/blocks/index.d.ts']);
+  });
+});
+
+describe('parseOutArg', () => {
+  it('returns undefined without --out and the resolved path with one', () => {
+    expect(parseOutArg(['node', 's.mjs'], '/w')).toBeUndefined();
+    expect(parseOutArg(['node', 's.mjs', '--out', 'npm-tarballs'], '/w')).toBe('/w/npm-tarballs');
+  });
+  it('refuses --out without a value', () => {
+    expect(() => parseOutArg(['node', 's.mjs', '--out'], '/w')).toThrow('--out needs a directory');
+    expect(() => parseOutArg(['node', 's.mjs', '--out', '--pm'], '/w')).toThrow('--out needs a directory');
+    expect(() => parseOutArg(['node', 's.mjs', '--out', ''], '/w')).toThrow('--out needs a directory');
+  });
+});
+
+describe('clearTarballs', () => {
+  it('removes only .tgz files and keeps everything else', () => {
+    const d = path.join(tmp, 'out');
+    fs.mkdirSync(path.join(d, 'sub'), { recursive: true });
+    for (const f of ['a.tgz', 'keep.txt', 'sub/b.tgz']) fs.writeFileSync(path.join(d, f), '');
+    clearTarballs(d);
+    expect(fs.readdirSync(d).sort()).toEqual(['keep.txt', 'sub']);
+    expect(fs.readdirSync(path.join(d, 'sub'))).toEqual(['b.tgz']);
+  });
+  it('creates a missing directory', () => {
+    clearTarballs(path.join(tmp, 'new'));
+    expect(fs.existsSync(path.join(tmp, 'new'))).toBe(true);
   });
 });

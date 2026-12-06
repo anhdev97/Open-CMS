@@ -34,7 +34,7 @@ describe('orderTarballs', () => {
 });
 
 /** Fake npm: `view` prints the version for already-published names; `publish` fails for names in `failOn`. */
-function fakeExec(published: string[], failOn: string[] = []) {
+function fakeExec(published: string[], failOn: string[] = [], stderr = '') {
   const calls: string[][] = [];
   const exec = async (cmd: string, args: string[]) => {
     calls.push([cmd, ...args]);
@@ -43,7 +43,7 @@ function fakeExec(published: string[], failOn: string[] = []) {
       return published.includes(name) ? { code: 0, stdout: `${version}\n` } : { code: 1, stdout: '' };
     }
     const failed = failOn.some((n) => args[1].includes(`opencloudcms-${n}-`));
-    return { code: failed ? 1 : 0, stdout: '' };
+    return { code: failed ? 1 : 0, stdout: '', stderr: failed ? stderr : '' };
   };
   return { exec, calls };
 }
@@ -67,5 +67,15 @@ describe('publishAll', () => {
     const { exec, calls } = fakeExec([], ['core']);
     await expect(publishAll(files(), { provenance: false, exec })).rejects.toThrow('npm publish failed for @opencloudcms/core@0.2.0');
     expect(calls.some((c) => c[1] === 'publish' && c[2].includes('opencloudcms-cli-'))).toBe(false);
+  });
+  it('counts "cannot publish over" (stale npm view) as already published', async () => {
+    const { exec } = fakeExec([], ['schema'], 'npm error 403 403 Forbidden - PUT https://registry.npmjs.org/@opencloudcms%2fschema - You cannot publish over the previously published versions: 0.2.0.');
+    const r = await publishAll(files(), { provenance: false, exec });
+    expect(r.skipped).toEqual(['@opencloudcms/schema@0.2.0']);
+    expect(r.published).toHaveLength(7);
+  });
+  it('still fails on any other 403', async () => {
+    const { exec } = fakeExec([], ['schema'], 'npm error 403 403 Forbidden - You do not have permission to publish "@opencloudcms/schema".');
+    await expect(publishAll(files(), { provenance: false, exec })).rejects.toThrow('npm publish failed for @opencloudcms/schema@0.2.0');
   });
 });

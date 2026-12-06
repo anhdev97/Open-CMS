@@ -4,7 +4,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bumpVersions, rotateChangelog } from './lib/release-version.mjs';
+import { bumpVersions, nextStepsCommand, rotateChangelog } from './lib/release-version.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const version = process.argv[2];
@@ -22,4 +22,4 @@ try {
   process.exit(1);
 }
 console.log(`Packages set to ${version}, CHANGELOG dated. Review CHANGELOG.md, then:\n`);
-console.log(`  git commit -am "release: v${version}" && git tag v${version} && git push --follow-tags`);
+console.log(`  ${nextStepsCommand(version)}`);

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { readPackages } from './packages.mjs';
@@ -46,8 +46,25 @@ export async function checkTarball(tgz) {
   for (const b of bins) if (!has(b)) problems.push(`bin missing: ${b}`);
   const targets = new Set(leaves(pkg.exports).filter((t) => t !== './package.json' && !t.includes('*')));
   for (const t of targets) if (!has(t)) problems.push(`exports target missing: ${t}`);
+  const typeTargets = new Set(leaves(pkg.typesVersions).filter((t) => !t.includes('*')));
+  for (const t of typeTargets) if (!has(t)) problems.push(`typesVersions target missing: ${t}`);
   // Subpath imports may map to bare package names (only ./ targets are files of this package).
   const imports = new Set(leaves(pkg.imports).filter((t) => t.startsWith('./') && !t.includes('*')));
   for (const t of imports) if (!has(t)) problems.push(`imports target missing: ${t}`);
   return problems;
+}
+
+/** `--out <dir>` from argv, resolved against cwd; undefined without --out. A missing value is an error (never the cwd). */
+export function parseOutArg(argv, cwd) {
+  const i = argv.indexOf('--out');
+  if (i < 0) return undefined;
+  const v = argv[i + 1];
+  if (!v || v.startsWith('-')) throw new Error('--out needs a directory, e.g. --out npm-tarballs');
+  return resolve(cwd, v);
+}
+
+/** Creates dir if needed and deletes the .tgz files directly in it: nothing else is ever removed. */
+export function clearTarballs(dir) {
+  mkdirSync(dir, { recursive: true });
+  for (const e of readdirSync(dir, { withFileTypes: true })) if (e.isFile() && e.name.endsWith('.tgz')) rmSync(join(dir, e.name));
 }

@@ -3,7 +3,8 @@
 // check each tarball, publish them to a throwaway Verdaccio (@opencloudcms/* local only, everything else proxied to
 // registry.npmjs.org), then — outside the repo, against that registry — `npx @opencloudcms/cli@<version> init`,
 // migrate, build, start in production, and check the site, the admin, first Super Admin setup and the login chain
-// (argon2 must have been built). With `--out <dir>` the tested tarballs are kept in <dir> (the release publishes them).
+// (argon2 must work). `--pm pnpm|npm` (default pnpm) picks the installer `init` uses. With `--out <dir>` the tested
+// tarballs are kept in <dir> (the release publishes them); only .tgz files in <dir> are ever deleted.
 // Exit code 0 = pass, 1 = fail.
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -12,15 +13,18 @@ import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkTarball, packAll } from './lib/pack.mjs';
+import { checkTarball, clearTarballs, packAll, parseOutArg } from './lib/pack.mjs';
+import { distTagFor } from './lib/publish.mjs';
 import { CookieJar, freePort, nextBuild } from './lib/smoke.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const version = JSON.parse(readFileSync(join(repo, 'packages/cli/package.json'), 'utf8')).version;
 const { Client } = createRequire(join(repo, 'packages/db/package.json'))('pg');
 
-const outArg = process.argv.indexOf('--out');
-const keepDir = outArg > 0 ? resolve(process.argv[outArg + 1] ?? '') : undefined;
+const keepDir = parseOutArg(process.argv, process.cwd());
+const pmArg = process.argv.indexOf('--pm');
+const pm = pmArg > 0 ? process.argv[pmArg + 1] : 'pnpm';
+if (!['pnpm', 'npm'].includes(pm)) throw new Error(`--pm must be pnpm or npm, got ${pm}`);
 
 const adminUrl = new URL(process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5432/postgres');
 const dbName = `oc_registry_${randomBytes(4).toString('hex')}`;
@@ -92,7 +96,7 @@ async function main() {
 
   // 1. pack + check the tarballs
   const outDir = keepDir ?? join(tmp, 'tarballs');
-  rmSync(outDir, { recursive: true, force: true });
+  clearTarballs(outDir);
   const tarballs = await packAll(repo, outDir);
   for (const t of tarballs) {
     const problems = await checkTarball(t);
@@ -129,29 +133,39 @@ async function main() {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ name: 'smoke', password: 'smoke-registry-password' }),
   });
-  const { token } = await user.json();
-  assert(user.status === 201 && token, `verdaccio user -> ${user.status}`);
+  const userBody = await user.text();
+  assert(user.status === 201, `verdaccio user -> ${user.status} ${userBody}`);
+  const { token } = JSON.parse(userBody);
+  assert(token, 'verdaccio user: no token');
   const npmrc = join(tmp, '.npmrc');
   writeFileSync(npmrc, `registry=${registry}\n//127.0.0.1:${regPort}/:_authToken=${token}\n`);
   // Isolated npm config and cache: npx must not reuse a cached @opencloudcms/cli from an earlier run.
-  const npmEnv = { ...process.env, npm_config_userconfig: npmrc, npm_config_registry: registry, npm_config_cache: join(tmp, 'npm-cache') };
+  const globalrc = join(tmp, 'global-npmrc');
+  writeFileSync(globalrc, '');
+  const npmEnv = {
+    ...process.env,
+    npm_config_userconfig: npmrc,
+    npm_config_globalconfig: globalrc,
+    npm_config_registry: registry,
+    npm_config_cache: join(tmp, 'npm-cache'),
+  };
   for (const k of ['NODE_AUTH_TOKEN', 'NPM_TOKEN', 'npm_config_user_agent']) delete npmEnv[k];
   ok(`verdaccio on ${registry}`);
 
-  for (const t of tarballs) run('npm', ['publish', t, '--registry', registry, '--access', 'public', '--loglevel', 'warn'], { env: npmEnv, cwd: tmp });
+  for (const t of tarballs) run('npm', ['publish', t, '--registry', registry, '--access', 'public', '--tag', distTagFor(version), '--loglevel', 'warn'], { env: npmEnv, cwd: tmp });
   ok('published the tarballs to verdaccio');
 
   // 3. the user flow: npx init (installs with pnpm), outside the repo
   await withAdminDb((c) => c.query(`CREATE DATABASE "${dbName}"`));
   const port = await freePort();
   const app = join(tmp, 'app');
-  run('npx', ['-y', `@opencloudcms/cli@${version}`, 'init', 'app', '--pm', 'pnpm', '--db-url', dbUrl.toString(), '--port', String(port)], {
+  run('npx', ['-y', `@opencloudcms/cli@${version}`, 'init', 'app', '--pm', pm, '--db-url', dbUrl.toString(), '--port', String(port)], {
     cwd: tmp,
     env: npmEnv,
   });
   const pkg = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'));
   assert(pkg.dependencies['@opencloudcms/core'] === `^${version}`, `init wrote @opencloudcms/core ${pkg.dependencies['@opencloudcms/core']}`);
-  ok(`npx @opencloudcms/cli@${version} init app (installed with pnpm)`);
+  ok(`npx @opencloudcms/cli@${version} init app (installed with ${pm})`);
 
   const env = { ...npmEnv, PORT: String(port) };
   for (const k of ['NODE_ENV', 'OPENCLOUDCMS_PUBLIC_URL', 'DATABASE_URL']) delete env[k];
@@ -205,6 +219,24 @@ async function main() {
   ok('login chain complete; GET /api/auth/me -> 200');
 }
 
+let cleaning;
+async function cleanup() {
+  cleaning ??= (async () => {
+    for (const c of children) await stop(c).catch((e) => console.error('[smoke-registry] could not stop a process:', e));
+    await withAdminDb((c) => c.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`)).catch((e) =>
+      console.error('[smoke-registry] could not drop database:', e),
+    );
+    if (tmp) rmSync(tmp, { recursive: true, force: true });
+  })();
+  return cleaning;
+}
+// Ctrl-C / CI cancel: the children run in their own process groups, so stop them and drop the DB before exiting.
+for (const sig of ['SIGINT', 'SIGTERM'])
+  process.once(sig, () => {
+    console.error(`[smoke-registry] ${sig}: cleaning up`);
+    cleanup().finally(() => process.exit(130));
+  });
+
 try {
   await main();
   log('pass');
@@ -213,10 +245,6 @@ try {
   console.error(`[smoke-registry] FAIL at step ${step + 1}: ${err instanceof Error ? err.stack : err}`);
   if (server?.output) console.error(`[smoke-registry] server output:\n${server.output}`);
 } finally {
-  for (const c of children) await stop(c).catch((e) => console.error('[smoke-registry] could not stop a process:', e));
-  await withAdminDb((c) => c.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`)).catch((e) =>
-    console.error('[smoke-registry] could not drop database:', e),
-  );
-  if (tmp) rmSync(tmp, { recursive: true, force: true });
+  await cleanup();
 }
 process.exit(failed ? 1 : 0);

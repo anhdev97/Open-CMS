@@ -62,7 +62,8 @@ Chủ repo chọn B.
   - ghi `version` vào `package.json` của 8 package;
   - đổi tiêu đề `## Unreleased` trong `CHANGELOG.md` thành `## <version> — <YYYY-MM-DD>` và thêm một mục
     `## Unreleased` trống phía trên;
-  - in ra lệnh tiếp theo (`git commit -am "release: v<version>" && git tag v<version> && git push --follow-tags`).
+  - in ra lệnh tiếp theo (`git commit -am "release: v<version>" && git tag -a v<version> -m v<version> && git push --follow-tags`;
+    tag phải là annotated vì `--follow-tags` không đẩy lightweight tag).
   Script không commit, không tag, không push.
 - Thêm vào root `package.json`: `"release:version": "node scripts/release-version.mjs"`.
 

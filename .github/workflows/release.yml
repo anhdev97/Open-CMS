@@ -4,7 +4,11 @@ name: release
 on:
   push:
     tags: ['v*']
-concurrency: release
+# One group per tag: a pending run of another tag is never dropped (a shared group keeps only one pending run).
+concurrency:
+  group: release-${{ github.ref }}
+permissions:
+  contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -20,9 +24,11 @@ jobs:
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+        with: { fetch-depth: 0, persist-credentials: false }
       - name: Tagged commit is on main
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not a commit of main"; exit 1; }
+      - name: Tag, package versions and CHANGELOG agree
+        run: node scripts/check-release.mjs
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 26, cache: pnpm }
@@ -33,6 +39,8 @@ jobs:
       - run: pnpm --filter my-store opencms migrate:check
       - run: pnpm --filter my-store opencms migrate:up
       - run: pnpm --filter my-store typecheck
+      # `npx @opencloudcms/cli init` without --pm installs with npm (user agent): test that path too
+      - run: node scripts/smoke-registry.mjs --pm npm
       - run: node scripts/smoke-registry.mjs --out npm-tarballs
       - uses: actions/upload-artifact@v4
         with: { name: npm-tarballs, path: npm-tarballs/*.tgz, if-no-files-found: error }
@@ -63,6 +71,10 @@ jobs:
           node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" > release-notes.md
           flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md "${flags[@]}"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "GitHub Release $GITHUB_REF_NAME already exists"
+          else
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md "${flags[@]}"
+          fi
         env:
           GH_TOKEN: ${{ github.token }}

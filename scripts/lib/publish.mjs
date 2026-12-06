@@ -53,6 +53,10 @@ export async function publishAll(files, { provenance, exec }) {
     const args = ['publish', file, '--access', 'public', '--tag', distTagFor(version)];
     if (provenance) args.push('--provenance');
     const r = await exec('npm', args);
+    if (r.code !== 0 && /cannot publish over the previously published versions?/i.test(r.stderr ?? '')) {
+      skipped.push(spec); // `npm view` answered from a stale cache: the version is already there
+      continue;
+    }
     if (r.code !== 0) throw new Error(`npm publish failed for ${spec}`);
     published.push(spec);
   }

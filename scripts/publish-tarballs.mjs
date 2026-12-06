@@ -9,14 +9,19 @@ import { assertTagMatches, orderTarballs, publishAll } from './lib/publish.mjs';
 function exec(cmd, args) {
   console.log(`$ ${cmd} ${args.join(' ')}`);
   return new Promise((res, rej) => {
-    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'inherit'] });
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
+    let stderr = '';
     child.stdout.on('data', (d) => {
       stdout += d;
       process.stdout.write(d);
     });
+    child.stderr.on('data', (d) => {
+      stderr += d;
+      process.stderr.write(d);
+    });
     child.on('error', rej);
-    child.on('exit', (code) => res({ code: code ?? 1, stdout }));
+    child.on('exit', (code) => res({ code: code ?? 1, stdout, stderr }));
   });
 }
 
