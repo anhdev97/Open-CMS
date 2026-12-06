@@ -7,8 +7,9 @@ import { HttpAdapterHost } from '@nestjs/core';
 import type { Kysely } from 'kysely';
 import { createDb, migrateUp, pendingMigrations } from '@opencloudcms/db';
 import { AssetsModule, PublicAssetsController } from '@opencloudcms/assets';
-import { CustomerCorsMiddleware, OAuth2Module, type CoreReady } from '@opencloudcms/oauth2';
+import { AuditService, CustomerCorsMiddleware, OAuth2Module, type CoreReady } from '@opencloudcms/oauth2';
 import { resolveConfig } from '@opencloudcms/schema';
+import { AgentToolRegistry, createAgentToolRegistry } from './agent';
 import { ActionsController } from './actions/actions.controller';
 import { ActionsRegistry } from './actions/registry.service';
 import { ContentCorsMiddleware } from './http/content-cors.middleware';
@@ -125,11 +126,18 @@ export class OpenCloudCmsModule implements NestModule, OnModuleInit, BeforeAppli
         LocalesService,
         ThemeService,
         ActionsRegistry,
+        {
+          provide: AgentToolRegistry,
+          inject: [OPENCLOUDCMS_OPTIONS, AuditService, ContentRegistry, SchemaBuilderService, BlocksService, TaxonomyService],
+          useFactory: (
+            o: ResolvedOpenCloudCmsOptions, audit: AuditService, registry: ContentRegistry, builder: SchemaBuilderService, blocks: BlocksService, taxonomy: TaxonomyService,
+          ) => createAgentToolRegistry({ options: o, audit, registry, builder, blocks, taxonomy }),
+        },
         { provide: CORE_READY_CORE, useValue: new DeferredCoreReady() },
       ],
       exports: [
         OPENCLOUDCMS_DB, OPENCLOUDCMS_OPTIONS, CORE_READY_CORE, ContentRegistry, EntriesService, PrivateEntriesService, PagesService, PageBlocksManifest,
-        SchemaBuilderService, BlocksService, TaxonomyService,
+        SchemaBuilderService, BlocksService, TaxonomyService, AgentToolRegistry,
       ],
     };
   }

@@ -18,10 +18,11 @@ export * from './i18n';
 export * from './workflow';
 export * from './workflow.service';
 export * from './actions';
+export { AgentToolRegistry, AgentToolError, readGuide, type AgentContext, type AgentTool } from './agent';
 export {
   defineAuthHooks, AuthHookError, RandomOtpGenerator, FixedOtpGenerator, ConsoleOtpSender,
-  CustomerAuth, CurrentCustomer, CustomerAuthenticator, CorsOriginsService,
+  CustomerAuth, CurrentCustomer, CustomerAuthenticator, CorsOriginsService, ApiKeyAuth, CurrentApiKey,
 } from '@opencloudcms/oauth2';
 export type {
-  AuthHooks, AuthHookContext, SignUpInput, OtpOptions, OtpSender, OtpGenerator, OtpMessage, OtpChannel, RequestCustomer, Customer, IdentifierKind,
+  AuthHooks, AuthHookContext, SignUpInput, OtpOptions, OtpSender, OtpGenerator, OtpMessage, OtpChannel, RequestCustomer, Customer, IdentifierKind, RequestApiKey,
 } from '@opencloudcms/oauth2';
