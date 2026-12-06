@@ -1,9 +1,10 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { Logger } from '@nestjs/common';
 import type { z } from 'zod';
 import { AuditService } from '@opencloudcms/oauth2';
 import type { ResolvedOpenCloudCmsOptions } from '../options';
-import { AgentToolError, toAgentToolError } from './errors';
+import { AgentToolError, isUnexpectedToolError, toAgentToolError } from './errors';
 import type { AgentContext, AgentTool } from './types';
 
 const TARGET_KEYS = ['apiId', 'documentId', 'id'] as const;
@@ -39,6 +40,7 @@ export function readGuide(): string {
  */
 export class AgentToolRegistry {
   private readonly tools = new Map<string, AgentTool<any>>();
+  private readonly logger = new Logger('AgentTools');
 
   constructor(
     private readonly options: Pick<ResolvedOpenCloudCmsOptions, 'schemaEditable'>,
@@ -80,14 +82,20 @@ export class AgentToolRegistry {
     try {
       result = await tool.run(parsed.data, ctx);
     } catch (e) {
+      if (isUnexpectedToolError(e)) this.logger.error(`Tool ${name} failed (request ${ctx.requestId})`, e instanceof Error ? e.stack : String(e));
       throw toAgentToolError(e);
     }
     if (tool.write) {
-      await this.audit.record({
-        type: 'agent.tool_call',
-        actorId: ctx.user.id,
-        meta: { tool: name, apiKeyId: ctx.apiKey?.id ?? null, targets: targetsOf(parsed.data, result) },
-      });
+      try {
+        await this.audit.record({
+          type: 'agent.tool_call',
+          actorId: ctx.user.id,
+          meta: { tool: name, apiKeyId: ctx.apiKey?.id ?? null, targets: targetsOf(parsed.data, result) },
+        });
+      } catch (e) {
+        // The write is committed: report it as done rather than as a failure the model would retry.
+        this.logger.error(`Audit of tool ${name} failed (request ${ctx.requestId})`, e instanceof Error ? e.stack : String(e));
+      }
     }
     return result;
   }

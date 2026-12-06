@@ -11,9 +11,14 @@ function user(permissions: Permission[]): RequestUser {
   return { id: '00000000-0000-4000-8000-000000000001', email: 'a@x.io', name: 'A', locale: null, groups: [], permissions, isSuperAdmin: false };
 }
 
-function setup(schemaEditable = true) {
+function setup(schemaEditable = true, auditFails = false) {
   const events: AuditEvent[] = [];
-  const audit = { record: async (e: AuditEvent) => void events.push(e) } as unknown as AuditService;
+  const audit = {
+    record: async (e: AuditEvent) => {
+      if (auditFails) throw new Error('audit db down');
+      events.push(e);
+    },
+  } as unknown as AuditService;
   const registry = new AgentToolRegistry({ schemaEditable } as ResolvedOpenCloudCmsOptions, audit);
   const tools: AgentTool<any>[] = [
     { name: 'read_thing', description: 'r', input: z.object({}), permissions: ['content.read'], write: false, run: async () => ({ ok: true }) },
@@ -36,6 +41,16 @@ function setup(schemaEditable = true) {
       write: false,
       run: async () => {
         throw new NotFoundException('Unknown thing');
+      },
+    },
+    {
+      name: 'broken_thing',
+      description: 'b',
+      input: z.object({}),
+      permissions: ['content.read'],
+      write: false,
+      run: async () => {
+        throw new TypeError('secret detail: cannot read x of undefined');
       },
     },
   ];
@@ -97,6 +112,19 @@ describe('AgentToolRegistry', () => {
     expect(events[0]).toMatchObject({ type: 'agent.tool_call', actorId: user([]).id, meta: { tool: 'update_thing', apiKeyId: 'key_1' } });
     expect((events[0].meta!.targets as string[]).sort()).toEqual(['doc_1', 'product']);
     expect(JSON.stringify(events[0])).not.toContain('Secret title');
+  });
+
+  it('turns an unexpected error into internal_error without its message', async () => {
+    const { registry } = setup();
+    const err = await registry.call('broken_thing', {}, ctx(['content.read'])).catch((e) => e);
+    expect(err).toBeInstanceOf(AgentToolError);
+    expect(err).toMatchObject({ code: 'internal_error', message: 'Internal error' });
+    expect(err.message).not.toContain('secret detail');
+  });
+
+  it('returns the result of a committed write when the audit insert fails', async () => {
+    const { registry } = setup(true, true);
+    await expect(registry.call('update_thing', { apiId: 'p', body: { title: 't' } }, ctx(['content.update']))).resolves.toEqual({ documentId: 'doc_1', apiId: 'p' });
   });
 
   it('does not audit reads', async () => {

@@ -16,17 +16,20 @@ export function overviewTools(d: OverviewToolDeps): AgentTool<any>[] {
   const getOverview: AgentTool<z.ZodObject<{}>> = {
     name: 'get_overview',
     description:
-      'Summary of this OpenCloudCMS project: whether the schema may be edited, locales, content groups, content types, block names and the tools you may call. ' +
+      'Summary of this OpenCloudCMS project: whether the schema may be edited, locales, content groups, content types, block names (with settings.content-types) and the tools you may call. ' +
       'Call this first; it takes no input.',
     input: z.object({}),
     permissions: [],
     write: false,
     async run(_input, ctx) {
-      let blocks: string[] = [];
-      try {
-        blocks = (await d.blocks.list()).data.map((b) => b.name);
-      } catch {
-        // Block files that do not load must not hide the rest of the overview.
+      // Block names only for users who may list blocks (list_blocks and the REST API need settings.content-types).
+      let blocks: string[] | undefined;
+      if (ctx.user.permissions.includes('settings.content-types')) {
+        try {
+          blocks = (await d.blocks.list()).data.map((b) => b.name);
+        } catch {
+          blocks = []; // Block files that do not load must not hide the rest of the overview.
+        }
       }
       return {
         schemaEditable: d.options.schemaEditable,
@@ -42,7 +45,7 @@ export function overviewTools(d: OverviewToolDeps): AgentTool<any>[] {
           core: d.registry.isCore(t.apiId),
           fieldCount: t.fields.length,
         })),
-        blocks,
+        ...(blocks ? { blocks } : {}),
         tools: d.tools.available(ctx).map((t) => t.name),
       };
     },

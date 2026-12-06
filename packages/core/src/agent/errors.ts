@@ -28,8 +28,8 @@ const STATUS_CODES: Record<number, string> = {
   429: 'rate_limited',
 };
 
-/** HttpException / AuthError → AgentToolError (body `code` wins over the status code); anything else is returned as is. */
-export function toAgentToolError(e: unknown): unknown {
+/** HttpException / AuthError → AgentToolError (body `code` wins over the status code); anything else → `internal_error`. */
+export function toAgentToolError(e: unknown): AgentToolError {
   if (e instanceof AgentToolError) return e;
   if (e instanceof AuthError) return new AgentToolError(e.code, e.message);
   if (e instanceof HttpException) {
@@ -40,5 +40,10 @@ export function toAgentToolError(e: unknown): unknown {
     const message = Array.isArray(o.message) ? o.message.join('; ') : typeof o.message === 'string' ? o.message : typeof body === 'string' ? body : e.message;
     return new AgentToolError(code, message, Array.isArray(o.issues) ? o.issues : undefined);
   }
-  return e;
+  return new AgentToolError('internal_error', 'Internal error');
+}
+
+/** Errors that `toAgentToolError` hides behind `internal_error` (the caller logs them). */
+export function isUnexpectedToolError(e: unknown): boolean {
+  return !(e instanceof AgentToolError || e instanceof AuthError || e instanceof HttpException);
 }

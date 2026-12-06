@@ -103,17 +103,8 @@ export function schemaTools(d: SchemaToolDeps): AgentTool<any>[] {
     permissions: ['settings.content-types'],
     requires: { schemaEditable: true },
     write: true,
-    async run(i, ctx) {
-      const c = toChange(i);
-      const now = await d.builder.preview(c);
-      if (!now || now.planHash !== i.planHash) {
-        throw new AgentToolError('plan_stale', 'The plan no longer matches this change; call plan_content_type_change again and review it');
-      }
-      if (now.archives && !ctx.apiKey?.allowDelete) {
-        throw new AgentToolError('archive_not_allowed', 'This change archives a field or a content type, which needs an API key that allows deletes');
-      }
-      return d.builder.apply(c);
-    },
+    // Plan check and write in one schema-queue turn: a concurrent save cannot slip in between (D6, D9).
+    run: (i, ctx) => d.builder.applyPlanned(toChange(i), { planHash: i.planHash, allowArchive: ctx.apiKey?.allowDelete === true }),
   };
   return [list, get, ids, plan, apply];
 }
