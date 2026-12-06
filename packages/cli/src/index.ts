@@ -19,6 +19,7 @@ import { nextSteps, runInit } from './init';
 import { createDb, migrateDown, migrateUp, migrationStatus } from '@opencloudcms/db';
 import type { ContentTypeDefinition, FieldDefinition, FieldKind, ResolvedConfig } from '@opencloudcms/schema';
 import { FIELD_KINDS, newId, SchemaValidationError } from '@opencloudcms/schema';
+import { cliVersion } from './version';
 
 const c = {
   green: (s: string) => `\x1b[32m${s}\x1b[0m`,
@@ -109,7 +110,7 @@ export function parseFieldSpec(spec: string): FieldDefinition {
 }
 
 const program = new Command();
-program.name('opencloudcms').description('@opencloudcms/cli: schema-as-code headless CMS tooling').version('0.1.0');
+program.name('opencloudcms').description('@opencloudcms/cli: schema-as-code headless CMS tooling').version(cliVersion());
 
 program
   .command('init <dir>')
