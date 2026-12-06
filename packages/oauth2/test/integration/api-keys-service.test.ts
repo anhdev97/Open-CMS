@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql, type Kysely } from 'kysely';
 import { coreMigrator } from '@opencloudcms/db';
 import { ApiKeyService } from '../../src/api-keys/api-key.service';
-import { generateApiKey } from '../../src/api-keys/token';
+import { generateApiKey, parseApiKey } from '../../src/api-keys/token';
 import { AuditService } from '../../src/audit/audit.service';
 import type { AuthTables } from '../../src/db/types';
 import { PERMISSIONS } from '../../src/permissions';
@@ -41,7 +41,7 @@ describe('ApiKeyService', () => {
     expect(k.allowPublish).toBe(false);
     const row = await db.selectFrom('auth_api_keys').selectAll().where('id', '=', k.id).executeTakeFirstOrThrow();
     expect(row.secret_hash).not.toBe(k.token);
-    expect(JSON.stringify(row)).not.toContain(k.token.split('_')[2]);
+    expect(JSON.stringify(row)).not.toContain(parseApiKey(k.token)!.secret);
     expect(await keys.listForUser(u.id)).toHaveLength(1);
     expect((await keys.listAll()).find((x) => x.id === k.id)?.userEmail).toBe(u.email);
     expect((await events('api_key.created')).some((e) => e.user_id === u.id)).toBe(true);
@@ -67,8 +67,10 @@ describe('ApiKeyService', () => {
     const k = await keys.create(u.id, { name: 'v' }, [...PERMISSIONS]);
     expect((await keys.verify(k.token))?.key.id).toBe(k.id);
     expect(await keys.verify('garbage')).toBeNull();
-    const [, prefix] = k.token.split('_');
-    expect(await keys.verify(`occ_${prefix}_${generateApiKey().token.split('_')[2]}`)).toBeNull();
+    const other = parseApiKey(generateApiKey().token)!.secret;
+    const wrong = `occ_${k.prefix}_${other}`;
+    expect(parseApiKey(wrong)).not.toBeNull(); // well-formed, so verify() reaches the hash comparison
+    expect(await keys.verify(wrong)).toBeNull();
     expect(await keys.verify(generateApiKey().token)).toBeNull();
 
     const e = await keys.create(u.id, { name: 'e' }, [...PERMISSIONS]);

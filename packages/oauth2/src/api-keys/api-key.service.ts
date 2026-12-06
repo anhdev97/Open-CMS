@@ -129,7 +129,7 @@ export class ApiKeyService {
   async revoke(id: string, by: { actorId: string; ownerId?: string }): Promise<void> {
     await this.db.transaction().execute(async (trx) => {
       let q = trx.selectFrom('auth_api_keys').select(['id', 'user_id', 'prefix', 'name']).where('id', '=', id);
-      if (by.ownerId) q = q.where('user_id', '=', by.ownerId);
+      if (by.ownerId !== undefined) q = q.where('user_id', '=', by.ownerId);
       const key = await q.forUpdate().executeTakeFirst();
       if (!key) throw new AuthError('not_found', 404, 'API key not found');
       const r = await trx
