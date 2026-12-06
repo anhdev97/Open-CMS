@@ -1,0 +1,68 @@
+name: release
+# Push a v* tag on a commit of main (see RELEASING.md). `verify` runs the CI checks plus the registry smoke test and
+# keeps the tarballs it tested; `publish` puts exactly those on npm.
+on:
+  push:
+    tags: ['v*']
+concurrency: release
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: mystore }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/mystore
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Tagged commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not a commit of main"; exit 1; }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test
+      - run: node scripts/smoke-init.mjs
+      - run: pnpm --filter my-store opencms migrate:check
+      - run: pnpm --filter my-store opencms migrate:up
+      - run: pnpm --filter my-store typecheck
+      - run: node scripts/smoke-registry.mjs --out npm-tarballs
+      - uses: actions/upload-artifact@v4
+        with: { name: npm-tarballs, path: npm-tarballs/*.tgz, if-no-files-found: error }
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: npm-publish
+    permissions:
+      contents: write # GitHub Release
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, registry-url: https://registry.npmjs.org }
+      - run: npm install -g npm@^11.5.1
+      - uses: actions/download-artifact@v4
+        with: { name: npm-tarballs, path: npm-tarballs }
+      - name: Publish to npm
+        run: node scripts/publish-tarballs.mjs npm-tarballs
+        env:
+          # npm only attests provenance for public repositories
+          PROVENANCE: ${{ !github.event.repository.private }}
+          # Only for the first release (RELEASING.md); empty afterwards, npm then uses OIDC
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: GitHub Release
+        run: |
+          node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" > release-notes.md
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md "${flags[@]}"
+        env:
+          GH_TOKEN: ${{ github.token }}

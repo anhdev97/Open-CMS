@@ -30,7 +30,7 @@ schema files ──► validate ──► diff with migrations/_snapshot.json �
 
 ## Quick start
 
-You need Node 22+ and a Postgres database.
+You need Node 20.9+ (22 recommended), pnpm 10+ or npm, and a Postgres database.
 
 ```bash
 npx @opencloudcms/cli init my-cms --pm pnpm
@@ -44,7 +44,7 @@ dependencies (`--no-install` to skip, `--pm pnpm|npm|yarn` to choose) and never 
 directory. Open <http://localhost:4000/admin>: on a fresh database it asks you to create the first
 Super Admin. Open it at the public URL (`OPENCLOUDCMS_PUBLIC_URL`, default `http://localhost:4000`): another address such as `127.0.0.1` fails with `origin_mismatch`. One origin serves everything: UI `/admin`, API `/api`, auth `/oauth2`, delivery API `/api/content`.
 
-Working on this monorepo instead:
+Working on this monorepo instead (releasing to npm: see [RELEASING.md](RELEASING.md)):
 
 ```bash
 pnpm install && pnpm build

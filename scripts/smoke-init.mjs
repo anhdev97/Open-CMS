@@ -93,7 +93,7 @@ async function main() {
   const themeSrc = readFileSync(join(app, 'src/theme.ts'), 'utf8');
   assert(themeSrc.includes('export default defineTheme({') && themeSrc.includes("activePalette: 'default'"), 'src/theme.ts is not the one-palette theme');
   const siteLayout = readFileSync(join(app, 'app/(site)/layout.tsx'), 'utf8');
-  assert(siteLayout.includes('<ThemeStyle theme={theme} />') && siteLayout.includes("import theme from '../../src/theme';"), 'site layout lacks ThemeStyle');
+  assert(siteLayout.includes('<ThemeStyle theme={theme} />') && siteLayout.includes("import theme from '@/theme';"), 'site layout lacks ThemeStyle');
   ok('src/theme.ts (one palette) present; app/(site)/layout.tsx renders <ThemeStyle theme={theme} />');
   for (const f of [
     'src/blocks/index.ts',

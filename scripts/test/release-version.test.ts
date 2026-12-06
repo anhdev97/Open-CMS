@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error untyped .mjs helper
 import { PACKAGES } from '../lib/packages.mjs';
 // @ts-expect-error untyped .mjs helper
-import { bumpVersions, rotateChangelog } from '../lib/release-version.mjs';
+import { bumpVersions, changelogSection, rotateChangelog } from '../lib/release-version.mjs';
 
 let tmp: string;
 const versions = () => PACKAGES.map((n: string) => JSON.parse(fs.readFileSync(path.join(tmp, 'packages', n, 'package.json'), 'utf8')).version);
@@ -57,5 +57,16 @@ describe('rotateChangelog', () => {
   });
   it('throws without an Unreleased heading', () => {
     expect(() => rotateChangelog('# Changelog\n\n## 0.1.0\n', '0.2.0', '2026-12-06')).toThrow('CHANGELOG.md has no "## Unreleased" heading');
+  });
+});
+
+describe('changelogSection', () => {
+  const text = '# Changelog\n\n## Unreleased\n\n## 0.2.0 — 2026-12-06\n\n### Added\n\n- b\n\n## 0.1.0\n\n- a\n';
+  it('returns the body of a dated or undated version section', () => {
+    expect(changelogSection(text, '0.2.0')).toBe('### Added\n\n- b\n');
+    expect(changelogSection(text, '0.1.0')).toBe('- a\n');
+  });
+  it('does not match a longer version with the same prefix', () => {
+    expect(() => changelogSection('## 0.1.0-beta.1\n\n- x\n', '0.1.0')).toThrow('CHANGELOG.md has no "## 0.1.0" section');
   });
 });

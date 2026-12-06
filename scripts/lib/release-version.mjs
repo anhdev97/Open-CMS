@@ -49,3 +49,12 @@ export function rotateChangelog(text, version, date) {
   if (!/^## Unreleased$/m.test(text)) throw new Error('CHANGELOG.md has no "## Unreleased" heading');
   return text.replace(/^## Unreleased$/m, `## Unreleased\n\n## ${version} — ${date}`);
 }
+
+/** Body of the `## <version>` (or `## <version> — <date>`) section: the GitHub Release notes. */
+export function changelogSection(text, version) {
+  const lines = text.split('\n');
+  const start = lines.findIndex((l) => l === `## ${version}` || l.startsWith(`## ${version} `));
+  if (start < 0) throw new Error(`CHANGELOG.md has no "## ${version}" section`);
+  const end = lines.findIndex((l, i) => i > start && l.startsWith('## '));
+  return lines.slice(start + 1, end < 0 ? undefined : end).join('\n').trim() + '\n';
+}
