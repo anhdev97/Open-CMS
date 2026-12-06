@@ -3,6 +3,7 @@ import {
   customerActions,
   customersHref,
   parseCustomersQuery,
+  lastPage,
   sortIdentifiers,
   type AdminCustomer,
 } from '../../admin/src/lib/customers';
@@ -58,5 +59,17 @@ describe('sortIdentifiers', () => {
     const email2 = { id: '3', kind: 'email' as const, value: 'z@b.c', verified: false };
     const phone = { id: '2', kind: 'phone' as const, value: '+84901', verified: false };
     expect(sortIdentifiers([email, email2, phone])).toEqual([phone, email, email2]);
+  });
+});
+
+describe('lastPage', () => {
+  it('is the page count, at least 1', () => {
+    expect(lastPage(0)).toBe(1);
+    expect(lastPage(50)).toBe(1);
+    expect(lastPage(51)).toBe(2);
+    expect(lastPage(120)).toBe(3);
+  });
+  it('is the clamp target for an out-of-range page', () => {
+    expect(Math.min(99, lastPage(120))).toBe(3);
   });
 });

@@ -1,6 +1,6 @@
 import { CheckIcon, CopyIcon, SearchIcon, UsersRoundIcon } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { EmptyState } from '../components/EmptyState';
@@ -22,6 +22,7 @@ import {
   customerActions,
   customersHref,
   getCustomer,
+  lastPage,
   listCustomers,
   PAGE_SIZE,
   parseCustomersQuery,
@@ -70,12 +71,12 @@ function pageNumbers(page: number, pages: number): (number | null)[] {
 
 function CustomerSheet({
   id,
-  canManage,
+  permissions,
   onClose,
   onChanged,
 }: {
   id: string | null;
-  canManage: boolean;
+  permissions: readonly string[];
   onClose: () => void;
   onChanged: (c: AdminCustomer) => void;
 }) {
@@ -125,7 +126,7 @@ function CustomerSheet({
     }
   }
 
-  const actions = customer ? customerActions(customer, canManage ? ['customers.manage'] : []) : null;
+  const actions = customer ? customerActions(customer, permissions) : null;
   const trimmed = name.trim();
   const nameDirty = customer !== null && trimmed !== (customer.name ?? '');
 
@@ -257,14 +258,23 @@ export function Customers() {
     [navigate],
   );
 
-  // Back/forward and links change `q`; keep the box in step.
-  useEffect(() => setText(q), [q]);
+  // Back/forward and links change `q`; keep the box in step, but never overwrite what this component wrote itself.
+  const written = useRef(q);
+  useEffect(() => {
+    if (q !== written.current) {
+      written.current = q;
+      setText(q);
+    }
+  }, [q]);
 
   // Typing writes `q` to the URL after 300 ms and returns to the first page.
   useEffect(() => {
     const next = text.trim();
     if (next === q) return;
-    const timer = setTimeout(() => go({ q: next, id }, true), 300);
+    const timer = setTimeout(() => {
+      written.current = next;
+      go({ q: next, id }, true);
+    }, 300);
     return () => clearTimeout(timer);
   }, [text, q, id, go]);
 
@@ -284,8 +294,11 @@ export function Customers() {
     setResult((r) => (r ? { ...r, data: r.data.map((row) => (row.id === c.id ? c : row)) } : r));
 
   const total = result?.meta.total ?? 0;
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const canManage = can(user.permissions, 'customers.manage');
+  const pages = lastPage(total);
+  // A stale or hand-typed page past the end moves to the last page.
+  useEffect(() => {
+    if (result && result.meta.total > 0 && page > pages) go({ q, page: pages, id }, true);
+  }, [result, page, pages, q, id, go]);
   const open = (customerId: string) => go({ q, page, id: customerId });
 
   return (
@@ -318,7 +331,7 @@ export function Customers() {
         </div>
       )}
 
-      {result && result.data.length === 0 && q === '' && (
+      {result && result.meta.total === 0 && q === '' && (
         <EmptyState
           icon={UsersRoundIcon}
           title={t('customers.emptyTitle')}
@@ -333,7 +346,7 @@ export function Customers() {
         />
       )}
 
-      {result && result.data.length === 0 && q !== '' && (
+      {result && result.meta.total === 0 && q !== '' && (
         <EmptyState icon={SearchIcon} title={t('customers.noMatch')} description={t('customers.noMatchDescription')} />
       )}
 
@@ -409,7 +422,7 @@ export function Customers() {
         </>
       )}
 
-      <CustomerSheet id={id} canManage={canManage} onClose={() => go({ q, page })} onChanged={replaceRow} />
+      <CustomerSheet id={id} permissions={user.permissions} onClose={() => go({ q, page })} onChanged={replaceRow} />
     </div>
   );
 }

@@ -68,3 +68,6 @@ export function customersHref(s: { q?: string; page?: number; id?: string | null
   const str = qs.toString();
   return str ? `/customers?${str}` : '/customers';
 }
+
+/** Number of the last page for `total` customers (1 when there are none). */
+export const lastPage = (total: number): number => Math.max(1, Math.ceil(total / PAGE_SIZE));

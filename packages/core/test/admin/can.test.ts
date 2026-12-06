@@ -77,6 +77,10 @@ describe('landingState', () => {
   it('shows the settings welcome for settings-only users', () => {
     expect(landingState(['settings.users'])).toBe('settings');
   });
+  it('lets a customers.read-only user in and onto /customers', () => {
+    expect(landingState(['customers.read'])).toBe('settings');
+    expect(routePermission(matchRoute(['customers']).id)).toBe('customers.read');
+  });
   it('is forbidden with nothing usable', () => {
     expect(landingState([])).toBe('forbidden');
     expect(landingState(['content.create'])).toBe('forbidden');
