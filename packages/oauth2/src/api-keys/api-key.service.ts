@@ -146,8 +146,12 @@ export class ApiKeyService {
     });
   }
 
-  /** Revokes every live key of the user (user disabled); returns how many. */
-  async revokeAllForUser(userId: string, trx?: Transaction<AuthTables>): Promise<number> {
+  /** Revokes every live key of the user (default reason: user disabled); returns how many. */
+  async revokeAllForUser(
+    userId: string,
+    trx?: Transaction<AuthTables>,
+    by: { actorId?: string; reason?: string } = {},
+  ): Promise<number> {
     const run = async (t: Transaction<AuthTables>): Promise<number> => {
       const rows = await t
         .updateTable('auth_api_keys')
@@ -157,7 +161,10 @@ export class ApiKeyService {
         .returning(['id', 'prefix'])
         .execute();
       for (const k of rows) {
-        await this.audit.record({ type: 'api_key.revoked', userId, meta: { keyId: k.id, prefix: k.prefix, reason: 'user_disabled' } }, t);
+        await this.audit.record(
+          { type: 'api_key.revoked', userId, actorId: by.actorId, meta: { keyId: k.id, prefix: k.prefix, reason: by.reason ?? 'user_disabled' } },
+          t,
+        );
       }
       return rows.length;
     };

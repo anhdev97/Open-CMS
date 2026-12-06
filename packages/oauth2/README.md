@@ -384,6 +384,44 @@ CORS answers allow the headers `Authorization, Content-Type`, always send `Vary:
 cross-origin calls use `Authorization: Bearer`, never cookies. Origins from code (`cors.origins` of
 `OpenCloudCmsModule.forRoot`) stay valid with the content scope and are shown read-only on the page.
 
+## API keys
+
+Personal API keys let an agent (the MCP endpoint `/api/mcp`) act as a user. A key looks like `occ_<prefix>_<secret>`;
+only a SHA-256 of the secret is stored, and the token is shown once, when the key is created.
+
+| Route | Purpose |
+|---|---|
+| `GET /api/auth/api-keys` | Own keys: `id, name, prefix, permissions, allowPublish, allowDelete, expiresAt, lastUsedAt, createdAt, revokedAt` |
+| `POST /api/auth/api-keys` `{ name, permissions?, allowPublish?, allowDelete?, expiresInDays?: 7\|30\|90\|365\|null }` | `201 { ...key, token }`; `permissions` must be within your own (`422`); default expiry 90 days; 10 per hour per user (`429 rate_limited`, `Retry-After`) |
+| `DELETE /api/auth/api-keys/:id` | Revoke an own key (`204`) |
+| `GET /api/admin/api-keys`, `DELETE /api/admin/api-keys/:id` | Everyone's keys (with `userId`, `userEmail`) / revoke one (`settings.users`) |
+| `DELETE /api/admin/users/:id/api-keys` | Revoke all of a user's keys → `{ revoked: n }` (`settings.users`) |
+
+These routes take an admin session only, never an API key; answers are `Cache-Control: no-store`. Disabling a user
+revokes their keys. Created and revoked keys are audited (`api_key.created`, `api_key.revoked`).
+
+An API key authenticates **only** routes marked `@ApiKeyAuth()`; on every other route `Authorization: Bearer occ_…`
+is ignored (an admin route answers `401` as without a session), and an admin session never satisfies an
+`@ApiKeyAuth()` route.
+
+```ts
+import { ApiKeyAuth, CurrentApiKey, CurrentUser, type RequestApiKey, type RequestUser } from '@opencloudcms/oauth2';
+
+@ApiKeyAuth()
+@Controller('api/mcp')
+export class McpController {
+  @Post()
+  handle(@CurrentUser() user: RequestUser, @CurrentApiKey() key: RequestApiKey) { /* key.id, .allowPublish, .allowDelete */ }
+}
+```
+
+On an `@ApiKeyAuth()` route the guard reads `Authorization: Bearer <token>` only (no cookies). The key must be live
+(not revoked, not expired) and its user active; `request.user.permissions` is the user's current permissions narrowed
+to the key's (`null` = all of the user's), recomputed on each request, and `@RequirePermission` is checked against them.
+A key restricted to some permissions never carries `isSuperAdmin`. Every failure answers the same
+`401 unauthenticated`. A request without `Origin` is accepted; a present `Origin` other than the public URL's answers
+`403 origin_mismatch` (DNS-rebinding guard). `lastUsedAt` is updated at most once a minute.
+
 ## Known limits
 
 - The in-memory rate limiter (also used for OTP limits) is correct for a single instance only.
