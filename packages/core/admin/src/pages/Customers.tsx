@@ -250,7 +250,10 @@ export function Customers() {
   const navigate = useAdminNavigate();
   const { q, page, id } = parseCustomersQuery(new URLSearchParams(useSearchParams().toString()));
   const [text, setText] = useState(q);
-  const [result, setResult] = useState<CustomersPage | null>(null);
+  // The list together with the (q, page) it was fetched for; ignored while it does not match the URL.
+  const [loaded, setLoaded] = useState<{ key: string; page: CustomersPage } | null>(null);
+  const key = `${q}\u0000${page}`;
+  const result = loaded?.key === key ? loaded.page : null;
   const [error, setError] = useState<Error | null>(null);
 
   const go = useCallback(
@@ -282,16 +285,16 @@ export function Customers() {
     let live = true;
     setError(null);
     listCustomers({ q, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }).then(
-      (r) => live && setResult(r),
+      (r) => live && setLoaded({ key, page: r }),
       (e: unknown) => live && setError(asError(e)),
     );
     return () => {
       live = false;
     };
-  }, [q, page]);
+  }, [q, page, key]);
 
   const replaceRow = (c: AdminCustomer) =>
-    setResult((r) => (r ? { ...r, data: r.data.map((row) => (row.id === c.id ? c : row)) } : r));
+    setLoaded((l) => (l ? { ...l, page: { ...l.page, data: l.page.data.map((row) => (row.id === c.id ? c : row)) } } : l));
 
   const total = result?.meta.total ?? 0;
   const pages = lastPage(total);
