@@ -126,6 +126,13 @@ export class ApiKeyService {
   }
 
   /** With `by.ownerId` only that user's key can be revoked; otherwise (or when it is not theirs) 404. Revoking twice is a no-op. */
+  /** The owner of a key (revoked or not); unknown id → 404 `not_found`. */
+  async ownerOf(id: string): Promise<string> {
+    const row = await this.db.selectFrom('auth_api_keys').select('user_id').where('id', '=', id).executeTakeFirst();
+    if (!row) throw new AuthError('not_found', 404, 'API key not found');
+    return row.user_id;
+  }
+
   async revoke(id: string, by: { actorId: string; ownerId?: string }): Promise<void> {
     await this.db.transaction().execute(async (trx) => {
       let q = trx.selectFrom('auth_api_keys').select(['id', 'user_id', 'prefix', 'name']).where('id', '=', id);

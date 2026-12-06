@@ -7,6 +7,7 @@ import { CurrentUser, RequirePermission, type RequestUser } from '../guard/curre
 import { isPermission, type Permission } from '../permissions';
 import type { RateLimiter } from '../security/rate-limiter';
 import { parseBody } from '../security/validate';
+import { UserService } from '../users/user.service';
 import { ApiKeyService, type ApiKey } from './api-key.service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -50,6 +51,8 @@ const view = (k: ApiKey): ApiKeyView => ({
   createdAt: k.createdAt,
   revokedAt: k.revokedAt,
 });
+
+const actorOf = (u: RequestUser) => ({ id: u.id, isSuperAdmin: u.isSuperAdmin, permissions: u.permissions });
 
 const actorMeta = (req: Request) => {
   const ua = req.headers['user-agent'];
@@ -97,11 +100,17 @@ export class ApiKeysController {
   }
 }
 
-/** Everyone's API keys (`settings.users`). Session only. */
+/**
+ * Everyone's API keys (`settings.users`). Session only. Revoking a super admin's key needs a super admin (ruling R7b,
+ * same rule as UserService) → 403 `forbidden`.
+ */
 @RequirePermission('settings.users')
 @Controller('api/admin/api-keys')
 export class AdminApiKeysController {
-  constructor(@Inject(ApiKeyService) private readonly keys: ApiKeyService) {}
+  constructor(
+    @Inject(ApiKeyService) private readonly keys: ApiKeyService,
+    @Inject(UserService) private readonly users: UserService,
+  ) {}
 
   @Get()
   async list(@Res({ passthrough: true }) res: Response): Promise<{ data: (ApiKeyView & { userId: string; userEmail: string })[] }> {
@@ -114,15 +123,23 @@ export class AdminApiKeysController {
   @HttpCode(204)
   async revoke(@Param('id') rawId: string, @CurrentUser() user: RequestUser, @Res({ passthrough: true }) res: Response): Promise<void> {
     res.setHeader('Cache-Control', 'no-store');
-    await this.keys.revoke(uuid(rawId), { actorId: user.id });
+    const id = uuid(rawId);
+    await this.users.assertCanManageUser(actorOf(user), await this.keys.ownerOf(id));
+    await this.keys.revoke(id, { actorId: user.id });
   }
 }
 
-/** `DELETE /api/admin/users/:id/api-keys`: revoke every live key of a user (`settings.users`). Session only. */
+/**
+ * `DELETE /api/admin/users/:id/api-keys`: revoke every live key of a user (`settings.users`). Session only. A
+ * super admin's keys need a super admin (ruling R7b) → 403 `forbidden`; unknown user → 404.
+ */
 @RequirePermission('settings.users')
 @Controller('api/admin/users')
 export class AdminUserApiKeysController {
-  constructor(@Inject(ApiKeyService) private readonly keys: ApiKeyService) {}
+  constructor(
+    @Inject(ApiKeyService) private readonly keys: ApiKeyService,
+    @Inject(UserService) private readonly users: UserService,
+  ) {}
 
   @Delete(':id/api-keys')
   @HttpCode(200)
@@ -132,6 +149,8 @@ export class AdminUserApiKeysController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<{ revoked: number }> {
     res.setHeader('Cache-Control', 'no-store');
-    return { revoked: await this.keys.revokeAllForUser(uuid(rawId, 'User'), undefined, { actorId: user.id, reason: 'admin_revoke_all' }) };
+    const userId = uuid(rawId, 'User');
+    await this.users.assertCanManageUser(actorOf(user), userId);
+    return { revoked: await this.keys.revokeAllForUser(userId, undefined, { actorId: user.id, reason: 'admin_revoke_all' }) };
   }
 }

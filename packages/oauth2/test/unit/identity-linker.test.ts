@@ -4,6 +4,7 @@ import { AuditService } from '../../src/audit/audit.service';
 import type { AuthTables } from '../../src/db/types';
 import { IdentityLinker } from '../../src/idp/identity-linker';
 import { PasswordService } from '../../src/security/password';
+import { ApiKeyService } from '../../src/api-keys/api-key.service';
 import { UserService } from '../../src/users/user.service';
 import { startTestDb } from '../support/db';
 
@@ -21,7 +22,7 @@ describe('IdentityLinker (spec §6.4 step 3)', () => {
     ctx = await startTestDb();
     db = ctx.db;
     const audit = new AuditService(db);
-    users = new UserService(db, new PasswordService({ minLength: 12 }), audit, revoker);
+    users = new UserService(db, new PasswordService({ minLength: 12 }), audit, revoker, new ApiKeyService(db, audit));
     linker = new IdentityLinker(db, users, audit);
   });
   afterAll(() => ctx.stop());

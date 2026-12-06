@@ -261,4 +261,29 @@ describe('API keys: authentication and management routes', () => {
     expect((await api('/api/mcp-probe', { token: c2.token })).status).toBe(401);
     expect((await api(`/api/admin/users/${contenterId}/api-keys`, { cookie: admin, method: 'DELETE' })).body).toEqual({ revoked: 0 });
   });
+
+  it('a non-super-admin with settings.users cannot revoke a super admin\'s keys (403), but can revoke others', async () => {
+    const gid = (await t.db.insertInto('auth_groups').values({ key: 'key-managers', name: 'key-managers', roles: ['settings.users'] }).returning('id').executeTakeFirstOrThrow()).id;
+    await t.app.get(UserService).create({ email: 'manager@x.com', name: 'M', password: PW, groupIds: [gid] });
+    const manager = (await loginAs(t, 'manager@x.com', PW)).sessionCookie!;
+
+    const sa = await createKey(adminId, { name: 'super-admin-key' });
+    const one = await api(`/api/admin/api-keys/${sa.id}`, { cookie: manager, method: 'DELETE' });
+    expect(one.status).toBe(403);
+    expect(one.body.error.code).toBe('forbidden');
+    const all = await api(`/api/admin/users/${adminId}/api-keys`, { cookie: manager, method: 'DELETE' });
+    expect(all.status).toBe(403);
+    expect(all.body.error.code).toBe('forbidden');
+    expect((await api('/api/mcp-probe', { token: sa.token })).status).toBe(200);
+
+    const c = await createKey(contenterId, { name: 'managed' });
+    expect((await api(`/api/admin/api-keys/${c.id}`, { cookie: manager, method: 'DELETE' })).status).toBe(204);
+    const c2 = await createKey(contenterId, { name: 'managed-2' });
+    expect((await api(`/api/admin/users/${contenterId}/api-keys`, { cookie: manager, method: 'DELETE' })).body).toEqual({ revoked: 1 });
+    expect((await api('/api/mcp-probe', { token: c2.token })).status).toBe(401);
+    expect((await api('/api/admin/users/00000000-0000-4000-8000-000000000000/api-keys', { cookie: manager, method: 'DELETE' })).status).toBe(404);
+
+    // the super admin still can
+    expect((await api(`/api/admin/api-keys/${sa.id}`, { cookie: admin, method: 'DELETE' })).status).toBe(204);
+  });
 });

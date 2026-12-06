@@ -4,6 +4,7 @@ import { AuditService } from '../../src/audit/audit.service';
 import { loadConfig } from '../../src/config/schema';
 import { PasswordService } from '../../src/security/password';
 import { BootstrapError, BootstrapService } from '../../src/setup/bootstrap.service';
+import { ApiKeyService } from '../../src/api-keys/api-key.service';
 import { UserService } from '../../src/users/user.service';
 import type { AuthTables } from '../../src/db/types';
 import { startTestDb } from '../support/db';
@@ -20,7 +21,7 @@ describe('BootstrapService', () => {
   const make = (env: Record<string, string>) => {
     const cfg = loadConfig({ OPENCLOUDCMS_SECRET: SECRET, OPENCLOUDCMS_PUBLIC_URL: 'http://cms.test/', ...env });
     const audit = new AuditService(db);
-    const users = new UserService(db, passwords, audit, revoker);
+    const users = new UserService(db, passwords, audit, revoker, new ApiKeyService(db, audit));
     return { users, svc: new BootstrapService(cfg, users, passwords, audit, logger) };
   };
   const events = (type: string) => db.selectFrom('auth_audit_events').selectAll().where('type', '=', type).execute();
