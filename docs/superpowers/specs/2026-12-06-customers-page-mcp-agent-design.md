@@ -62,9 +62,9 @@ scope here, but the tool layer is designed so it can be reused without an MCP tr
 | D5 | Content writes are **draft-only**; tools `publish_entry` / `delete_entry` exist only when the key has `allowPublish` / `allowDelete` (off by default) **and** the permission | Agent mistakes stay reversible by default |
 | D6 | Schema tools are listed only when `schemaEditable`; `apply_content_type_change` requires the `planHash` returned by `plan_content_type_change` for the same definition | Forces the preview step the admin UI already has; a stale plan is refused |
 | D7 | Tool layer in `@opencloudcms/core` (`src/agent/tools/*`), transport in new package `@opencloudcms/mcp`. `@opencloudcms/mcp` does **not** depend on core: it defines a `ToolProvider` interface (`available(ctx)`, `call(name, input, ctx)`) and core imports `McpModule.forRoot({ provider })` like it imports `OAuth2Module` and `AssetsModule` today | Direction B reuses tools without MCP; no package cycle; projects need no wiring |
+| D8 | Customers page is a top-level sidebar item (not under Settings), permission `customers.read` | It is operational data, not configuration |
 | D9 | Schema changes that **archive** (a `removeId`, or a definition that drops a field/type) need the key's `allowDelete`, in addition to D6. `apply_content_type_change` inspects the plan and refuses with `archive_not_allowed` | Archiving renames tables/columns; treated like deletion (builder's call, can be relaxed) |
 | D10 | The guide text is a canonical `AGENTS.md` shipped inside `@opencloudcms/core` (`agent/guide.md`); `get_guide` serves the bundled copy; the CLI init template and `examples/my-store` write a copy the project may edit | Works in production where project files may not be deployed; no CLI↔core import |
-| D8 | Customers page is a top-level sidebar item (not under Settings), permission `customers.read` | It is operational data, not configuration |
 
 ## Part 1 — Customers page
 
@@ -186,8 +186,7 @@ interface AgentContext { user: RequestUser; apiKey?: { id; allowPublish; allowDe
 - Config: new `mcp?: { enabled?: boolean }` on `OpenCloudCmsModuleOptions`, resolved in `opencloudcms.module.ts`
   (env `OPENCLOUDCMS_MCP` overrides; default = `schemaEditable`). Core imports `McpModule.forRoot({ provider:
   AgentToolRegistry })` only when enabled; `@opencloudcms/mcp` is a regular dependency of core.
-- `McpModule` registers the controller controller `@ApiKeyAuth()` on
-  `POST /api/mcp` (and `GET`/`DELETE` answered `405` in stateless mode).
+- `McpModule` registers a controller marked `@ApiKeyAuth()` on `POST /api/mcp` (and `GET`/`DELETE` answered `405` in stateless mode).
 - Each request builds an `McpServer` (server info `opencloudcms`, version from package) whose tools come from
   `AgentToolRegistry.available(ctx)`; zod schemas converted with the SDK's helpers; results returned as JSON text
   content plus `structuredContent`.
