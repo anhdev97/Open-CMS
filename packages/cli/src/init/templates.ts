@@ -18,6 +18,8 @@ export function packageJson(name: string, deps: Record<string, string>, devDeps:
         },
         dependencies: sort(deps),
         devDependencies: sort(devDeps),
+        // pnpm 10 skips install scripts unless allowed: argon2 and sharp are native modules.
+        pnpm: { onlyBuiltDependencies: ['@nestjs/core', 'argon2', 'esbuild', 'sharp'] },
       },
       null,
       2,

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.0
+
 ### Breaking changes
 
 - **Slug fields without a pattern now hold the entry id and are read-only.** A `slug` field with no `pattern` (and no

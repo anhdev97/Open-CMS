@@ -8,11 +8,13 @@
   "scripts": {
     "build": "pnpm -r --filter './packages/*' build",
     "test": "vitest run",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "release:version": "node scripts/release-version.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "^5.6.0",
+    "verdaccio": "7.1.2",
     "vitest": "^4.1.12"
   },
   "pnpm": {

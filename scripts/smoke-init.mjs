@@ -16,11 +16,11 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CookieJar, freePort, nextBuild as nextBuildWithLog } from './lib/smoke.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const pnpmVersion = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).packageManager?.split('@')[1] ?? '10.28.0';
@@ -44,27 +44,7 @@ function run(cmd, args, opts = {}) {
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} exited with ${r.status ?? r.signal}`);
 }
 
-/**
- * `next build`, retried once only when it stops with Next's `SecurityFatalError`: under a coding agent Next ends the
- * first build of a project to print an upgrade notice and lets the same command continue on retry (the build itself
- * had succeeded). Nothing is upgraded; any other failure fails the smoke.
- */
-function nextBuild(app, env) {
-  const args = [join(app, 'node_modules/next/dist/bin/next'), 'build'];
-  for (let attempt = 1; ; attempt++) {
-    log(`$ node ${args.join(' ')}`);
-    const r = spawnSync('node', args, { cwd: app, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    process.stdout.write(r.stdout ?? '');
-    process.stderr.write(r.stderr ?? '');
-    if (r.status === 0) return;
-    const notice = `${r.stdout}${r.stderr}`.includes('SecurityFatalError');
-    if (attempt === 1 && notice) {
-      log('next build stopped to show its upgrade notice (not acted on); retrying once');
-      continue;
-    }
-    throw new Error(`next build exited with ${r.status ?? r.signal}`);
-  }
-}
+const nextBuild = (app, env) => nextBuildWithLog(app, env, log);
 
 async function withAdminDb(fn) {
   const c = new Client({ connectionString: adminUrl.toString() });
@@ -73,61 +53,6 @@ async function withAdminDb(fn) {
     return await fn(c);
   } finally {
     await c.end();
-  }
-}
-
-const freePort = () =>
-  new Promise((res, rej) => {
-    const s = createServer();
-    s.once('error', rej);
-    s.listen(0, '127.0.0.1', () => {
-      const { port } = s.address();
-      s.close(() => res(port));
-    });
-  });
-
-/** Path-aware cookie jar (single host), same rules as packages/oauth2/test/support/interaction.ts. */
-class CookieJar {
-  cookies = new Map();
-  store(res, url) {
-    const reqPath = new URL(url).pathname;
-    for (const line of res.headers.getSetCookie()) {
-      const [pair, ...attrs] = line.split(';').map((p) => p.trim());
-      const eq = pair.indexOf('=');
-      const name = pair.slice(0, eq);
-      const value = pair.slice(eq + 1);
-      let path = reqPath.slice(0, reqPath.lastIndexOf('/')) || '/';
-      let expired = value === '';
-      for (const a of attrs) {
-        const [k, v = ''] = a.split('=');
-        const key = k.toLowerCase();
-        if (key === 'path') path = v || '/';
-        if (key === 'max-age' && Number(v) <= 0) expired = true;
-        if (key === 'expires' && new Date(v).getTime() < Date.now()) expired = true;
-      }
-      const id = `${name}\0${path}`;
-      if (expired) this.cookies.delete(id);
-      else this.cookies.set(id, { name, value, path });
-    }
-  }
-  header(url) {
-    const p = new URL(url).pathname;
-    return [...this.cookies.values()]
-      .filter((c) => p === c.path || p.startsWith(c.path.endsWith('/') ? c.path : `${c.path}/`))
-      .sort((a, b) => b.path.length - a.path.length)
-      .map((c) => `${c.name}=${c.value}`)
-      .join('; ');
-  }
-  has(name) {
-    return [...this.cookies.values()].some((c) => c.name === name);
-  }
-  async fetch(url, init = {}) {
-    const headers = new Headers(init.headers);
-    const cookie = this.header(url);
-    if (cookie) headers.set('cookie', cookie);
-    const res = await fetch(url, { ...init, headers, redirect: 'manual' });
-    this.store(res, url);
-    return res;
   }
 }
 
@@ -168,7 +93,7 @@ async function main() {
   const themeSrc = readFileSync(join(app, 'src/theme.ts'), 'utf8');
   assert(themeSrc.includes('export default defineTheme({') && themeSrc.includes("activePalette: 'default'"), 'src/theme.ts is not the one-palette theme');
   const siteLayout = readFileSync(join(app, 'app/(site)/layout.tsx'), 'utf8');
-  assert(siteLayout.includes('<ThemeStyle theme={theme} />') && siteLayout.includes("import theme from '../../src/theme';"), 'site layout lacks ThemeStyle');
+  assert(siteLayout.includes('<ThemeStyle theme={theme} />') && siteLayout.includes("import theme from '@/theme';"), 'site layout lacks ThemeStyle');
   ok('src/theme.ts (one palette) present; app/(site)/layout.tsx renders <ThemeStyle theme={theme} />');
   for (const f of [
     'src/blocks/index.ts',

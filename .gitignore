@@ -7,3 +7,5 @@ dist
 .superpowers
 *.tsbuildinfo
 .pnpm-store
+# release smoke test output (node scripts/smoke-registry.mjs --out npm-tarballs)
+npm-tarballs/

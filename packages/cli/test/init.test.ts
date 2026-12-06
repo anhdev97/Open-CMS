@@ -8,6 +8,7 @@ import { resolveConfig, validateTheme } from '@opencloudcms/schema';
 import { runInit } from '../src/init';
 import { dbNameFor, packageNameFor } from '../src/init/names';
 import { defaultTheme } from '../src/init/templates';
+import { cliVersion } from '../src/version';
 
 let tmp: string;
 beforeEach(() => {
@@ -439,5 +440,30 @@ describe('runInit', () => {
     fs.mkdirSync(path.join(dir, 'dist', 'src'), { recursive: true });
     expect(mod.exports.findProjectRoot(path.join(real, 'src'))).toBe(real);
     expect(mod.exports.findProjectRoot(path.join(real, 'dist', 'src'))).toBe(real);
+  });
+});
+
+describe('npm-ready init', () => {
+  const allowlist = { onlyBuiltDependencies: ['@nestjs/core', 'argon2', 'esbuild', 'sharp'] };
+  it('cliVersion() is the version in packages/cli/package.json', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    expect(cliVersion()).toBe(pkg.version);
+  });
+  it('package.json allows the native builds pnpm 10 blocks by default', async () => {
+    const dir = path.join(tmp, 'a');
+    await runInit(dir, base);
+    expect(JSON.parse(read(dir, 'package.json')).pnpm).toEqual(allowlist);
+  });
+  it('uses the CLI version (prerelease too) for every @opencloudcms dependency', async () => {
+    const dir = path.join(tmp, 'b');
+    await runInit(dir, { ...base, cliVersion: '0.2.0-beta.1' });
+    const pkg = JSON.parse(read(dir, 'package.json'));
+    for (const n of ['@opencloudcms/core', '@opencloudcms/schema', '@opencloudcms/client']) expect(pkg.dependencies[n]).toBe('^0.2.0-beta.1');
+    expect(pkg.devDependencies['@opencloudcms/cli']).toBe('^0.2.0-beta.1');
+  });
+  it('--link projects get the same pnpm allowlist', async () => {
+    const dir = path.join(tmp, 'c');
+    await runInit(dir, { ...base, link: path.resolve(__dirname, '../../..') });
+    expect(JSON.parse(read(dir, 'package.json')).pnpm).toEqual(allowlist);
   });
 });
