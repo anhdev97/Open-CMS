@@ -1,10 +1,11 @@
-import { SUPPORTED_LOCALES, isLocale, matchLocale, type Locale } from '@opencloudcms/schema';
+import { SUPPORTED_LOCALES, isLocale, matchLocale, type Locale, type Permission } from '@opencloudcms/schema';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { useAuth } from '../auth/AuthContext';
+import { ApiKeysSection } from '../components/ApiKeysSection';
 import { ErrorAlert } from '../components/ErrorAlert';
 import { PageHeader } from '../components/PageHeader';
 import { Badge } from '../components/ui/badge';
@@ -242,6 +243,7 @@ export function Account() {
 
       <ChangePasswordCard email={user.email} />
       <LanguageCard initial={user.locale ?? null} onSaved={setUserLocale} />
+      <ApiKeysSection permissions={user.permissions as Permission[]} publicUrl={window.location.origin} />
       <ThemeCard />
     </div>
   );
