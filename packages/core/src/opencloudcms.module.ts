@@ -32,6 +32,7 @@ import { SchemaBuilderService, SchemaController } from './schema-builder';
 import { SchemaWriteQueue } from './schema-write-queue';
 import { forceCloseHttpConnections, installHardShutdownDeadline, withTimeout } from './shutdown-guard';
 import { SystemController } from './system.controller';
+import { TaxonomyService } from './taxonomy.service';
 import { WorkflowService } from './workflow.service';
 import { createWebHost, type WebHost } from './web';
 
@@ -119,13 +120,17 @@ export class OpenCloudCmsModule implements NestModule, OnModuleInit, BeforeAppli
         SchemaWriteQueue,
         SchemaBuilderService,
         BlocksService,
+        TaxonomyService,
         ContentGroupsService,
         LocalesService,
         ThemeService,
         ActionsRegistry,
         { provide: CORE_READY_CORE, useValue: new DeferredCoreReady() },
       ],
-      exports: [OPENCLOUDCMS_DB, CORE_READY_CORE, ContentRegistry, EntriesService, PrivateEntriesService, PagesService, PageBlocksManifest],
+      exports: [
+        OPENCLOUDCMS_DB, OPENCLOUDCMS_OPTIONS, CORE_READY_CORE, ContentRegistry, EntriesService, PrivateEntriesService, PagesService, PageBlocksManifest,
+        SchemaBuilderService, BlocksService, TaxonomyService,
+      ],
     };
   }
 

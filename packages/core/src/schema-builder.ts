@@ -3,6 +3,7 @@
  * the *.schema.ts file and runs the same pipeline as `opencloudcms migrate:create`
  * followed by `opencloudcms migrate:up`. The generated files are what you commit.
  */
+import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import {
   BadRequestException,
@@ -34,6 +35,20 @@ function toHttp(e: unknown): never {
     throw new BadRequestException({ message: e.name === 'DiffError' ? 'Unsupported schema change' : 'Invalid schema', issues: e.issues });
   }
   throw e;
+}
+
+function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map((x) => stableJson(x ?? null)).join(',')}]`;
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stableJson(o[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v) ?? 'null';
+}
+
+/** sha256 hex of a key-sorted JSON of `{ change, summary }`. Never includes the migration stamp, so equal changes hash equally over time. */
+export function planHashOf(change: { upsert?: ContentTypeDefinition; removeId?: string }, summary: string[]): string {
+  return createHash('sha256').update(stableJson({ change, summary })).digest('hex');
 }
 
 @Injectable()
@@ -92,7 +107,15 @@ export class SchemaBuilderService {
       const r = await previewChange(this.options.config, change);
       const { definitions } = await definitionsWith(this.options.config, change);
       const blocks = await this.blockWarnings(definitions);
-      return { changed: r.diff.changed, summary: r.plan.summary, warnings: [...r.plan.warnings, ...blocks], sql: r.sql };
+      const archives = r.diff.operations.some((o) => o.op === 'dropType' || o.op === 'dropField');
+      return {
+        changed: r.diff.changed,
+        summary: r.plan.summary,
+        warnings: [...r.plan.warnings, ...blocks],
+        sql: r.sql,
+        archives,
+        planHash: planHashOf(change, r.plan.summary),
+      };
     } catch (e) {
       toHttp(e);
     }
