@@ -1,6 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { isLocale, type Locale } from '@opencloudcms/schema';
 import { sql, type Kysely, type Transaction } from 'kysely';
+import { ApiKeyService } from '../api-keys/api-key.service';
 import { AuditService } from '../audit/audit.service';
 import { AUTH_SETUP_LOCK, GRANT_REVOKER, OAUTH2_DB } from '../constants';
 import type { AuthTables } from '../db/types';
@@ -71,6 +72,8 @@ export class UserService {
     @Inject(PasswordService) private readonly passwords: PasswordService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(GRANT_REVOKER) private readonly revoker: GrantRevoker,
+    /** Optional so hand-built services (tests, tools) need not supply it; the module always does. */
+    @Optional() @Inject(ApiKeyService) private readonly apiKeys?: ApiKeyService,
   ) {}
 
   async countUsers(trx?: Trx): Promise<number> {
@@ -277,7 +280,10 @@ export class UserService {
       if (before > 0 && (await this.activeSuperAdmins(trx)) === 0) throw new AuthError('last_super_admin', 409);
       // After every check that can throw: the session rows are deleted inside this transaction, but the provider
       // grants are revoked outside it (separate storage calls), so they are not rolled back if the commit fails.
-      if (patch.status === 'disabled') await this.revokeAll(userId, undefined, trx);
+      if (patch.status === 'disabled') {
+        await this.apiKeys?.revokeAllForUser(userId, trx);
+        await this.revokeAll(userId, undefined, trx);
+      }
     });
   }
 

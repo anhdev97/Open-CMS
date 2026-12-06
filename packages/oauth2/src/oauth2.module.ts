@@ -1,6 +1,7 @@
 import { Global, Module, RequestMethod, type DynamicModule, type InjectionToken, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { ApiKeyService } from './api-keys/api-key.service';
 import { AuditService } from './audit/audit.service';
 import { AuthController } from './bff/auth.controller';
 import { OidcClient, STOREFRONT_OIDC_CLIENT } from './bff/oidc-client';
@@ -139,6 +140,7 @@ export class OAuth2Module implements NestModule {
         },
         OtpService,
         StorefrontBootCheck,
+        ApiKeyService,
         UserService,
         GroupsService,
         { provide: GRANT_REVOKER, useExisting: ProviderService },
@@ -195,6 +197,7 @@ export class OAuth2Module implements NestModule {
         GRANT_REVOKER,
         PasswordService,
         AuditService,
+        ApiKeyService,
         UserService,
         CustomerService,
         SignInSettingsService,

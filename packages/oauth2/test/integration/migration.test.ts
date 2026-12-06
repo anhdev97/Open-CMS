@@ -20,6 +20,7 @@ const TABLES = [
   'auth_customer_sessions',
   'auth_customer_settings',
   'auth_cors_origins',
+  'auth_api_keys',
 ];
 
 async function existing(db: Kysely<any>): Promise<string[]> {
@@ -98,9 +99,12 @@ describe('oauth2_0001_init', () => {
     expect(r.rows.map((x) => x.name)).toContain('oauth2_0001_init');
   });
 
-  it('down drops all 15 tables', async () => {
-    // oauth2 migrations are last in key order: undo 0004 (customers), 0003 (groups), 0002 (locale), then 0001
+  it('down drops all 16 tables', async () => {
+    // oauth2 migrations are last in key order: undo 0005 (api keys), 0004 (customers), 0003 (groups), 0002 (locale), then 0001
     const m = coreMigrator(db);
+    const apiKeys = await m.migrateDown();
+    expect(apiKeys.error).toBeUndefined();
+    expect(apiKeys.results?.[0]?.migrationName).toBe('oauth2_0005_api_keys');
     const customers = await m.migrateDown();
     expect(customers.error).toBeUndefined();
     expect(customers.results?.[0]?.migrationName).toBe('oauth2_0004_customers');
