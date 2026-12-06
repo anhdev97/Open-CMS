@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { useAuth } from '../auth/AuthContext';
 import { landingState, useCan, visibleSettingsItems } from '../lib/can';
 import { Link } from '../lib/nav';
-import { settingsItems } from '../navigation';
+import { customerItems, settingsItems } from '../navigation';
 import { Forbidden } from './Forbidden';
 import { localizedText } from '@opencloudcms/schema';
 import { getActiveLocale, t } from '../i18n';
@@ -27,7 +27,7 @@ function SettingsWelcome({ permissions }: { permissions: readonly string[] }) {
       description={t('home.settingsWelcomeDescription')}
       action={
         <div className="flex flex-wrap justify-center gap-2">
-          {visibleSettingsItems(settingsItems, permissions).map(({ to, label, icon: Icon }) => (
+          {visibleSettingsItems([...settingsItems, ...customerItems], permissions).map(({ to, label, icon: Icon }) => (
             <Button key={to} asChild variant="outline">
               <Link to={to}>
                 <Icon aria-hidden="true" />

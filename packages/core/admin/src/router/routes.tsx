@@ -30,6 +30,7 @@ export const pages: Record<RouteId, ComponentType> = {
   settingsContentTypeDetail: page(() => import('../pages/content-types/TypeDetail').then((m) => m.TypeDetail)),
   settingsContentTypeEdit: page(() => import('../pages/content-types/TypeEdit').then((m) => m.TypeEdit)),
   settingsContentGroups: page(() => import('../pages/content-types/GroupsPage').then((m) => m.GroupsPage)),
+  customers: page(() => import('../pages/Customers').then((m) => m.Customers)),
   settingsUsers: page(() => import('../pages/Users').then((m) => m.Users)),
   settingsGroups: page(() => import('../pages/Groups').then((m) => m.Groups)),
   settingsLanguages: page(() => import('../pages/Languages').then((m) => m.Languages)),

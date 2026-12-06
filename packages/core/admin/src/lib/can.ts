@@ -1,6 +1,6 @@
 import type { Permission } from '@opencloudcms/schema';
 import { useAuth } from '../auth/AuthContext';
-import { settingsItems } from '../navigation';
+import { customerItems, settingsItems } from '../navigation';
 import type { RouteId } from '../router/match';
 
 /** True when the effective permission list holds `p`. Pure. */
@@ -35,6 +35,7 @@ const ROUTE_PERMISSIONS: Partial<Record<RouteId, Permission>> = {
   assets: 'content.read',
   pages: 'content.read',
   pageEditor: 'content.read',
+  customers: 'customers.read',
 };
 
 /** The permission a route needs; `undefined` means any signed-in user. */
@@ -52,5 +53,5 @@ export type LandingState = 'content' | 'settings' | 'forbidden';
 /** What Home shows: the content list, a Settings welcome, or the forbidden notice. */
 export function landingState(perms: readonly string[]): LandingState {
   if (can(perms, 'content.read')) return 'content';
-  return visibleSettingsItems(settingsItems, perms).length > 0 ? 'settings' : 'forbidden';
+  return visibleSettingsItems([...settingsItems, ...customerItems], perms).length > 0 ? 'settings' : 'forbidden';
 }

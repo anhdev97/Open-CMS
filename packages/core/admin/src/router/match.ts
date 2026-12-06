@@ -1,4 +1,4 @@
-export type RouteId = 'uikit' | 'setup' | 'login' | 'home' | 'assets' | 'content' | 'contentNew' | 'contentDetail' | 'contentEdit' | 'pages' | 'pageEditor' | 'settingsUsers' | 'settingsGroups' | 'settingsContentTypes' | 'settingsContentTypeNew' | 'settingsContentTypeDetail' | 'settingsContentTypeEdit' | 'settingsContentGroups' | 'settingsLanguages' | 'settingsCustomerSignIn' | 'settingsCors' | 'settingsBlocks' | 'settingsTheme' | 'blockEditor' | 'redirectUsers' | 'redirectBuilder' | 'account' | 'notFound';
+export type RouteId = 'uikit' | 'setup' | 'login' | 'home' | 'assets' | 'content' | 'contentNew' | 'contentDetail' | 'contentEdit' | 'pages' | 'pageEditor' | 'customers' | 'settingsUsers' | 'settingsGroups' | 'settingsContentTypes' | 'settingsContentTypeNew' | 'settingsContentTypeDetail' | 'settingsContentTypeEdit' | 'settingsContentGroups' | 'settingsLanguages' | 'settingsCustomerSignIn' | 'settingsCors' | 'settingsBlocks' | 'settingsTheme' | 'blockEditor' | 'redirectUsers' | 'redirectBuilder' | 'account' | 'notFound';
 
 export interface RouteMatch {
   id: RouteId;
@@ -8,7 +8,7 @@ export interface RouteMatch {
   fullScreen?: boolean;
 }
 
-const SIMPLE: Record<string, RouteId> = { builder: 'redirectBuilder', users: 'redirectUsers', account: 'account', assets: 'assets', pages: 'pages' };
+const SIMPLE: Record<string, RouteId> = { builder: 'redirectBuilder', users: 'redirectUsers', account: 'account', assets: 'assets', pages: 'pages', customers: 'customers' };
 
 const SETTINGS: Record<string, RouteId> = {
   users: 'settingsUsers',

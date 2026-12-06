@@ -38,7 +38,7 @@ import { Link, useAdminPathname } from '../lib/nav';
 import { api } from '../lib/api';
 import { useLocale } from '../i18n/hooks';
 import { buildSidebarTree, UNGROUPED_KEY, type SidebarTypeInput } from '../lib/sidebar-tree';
-import { pageBuilderItems, settingsItems } from '../navigation';
+import { customerItems, pageBuilderItems, settingsItems } from '../navigation';
 import { useAuth } from '../auth/AuthContext';
 import { can, visibleSettingsItems } from '../lib/can';
 import { cn } from '../lib/utils';
@@ -148,6 +148,7 @@ function AppSidebar() {
   const canRead = can(user.permissions, 'content.read');
   const visibleSettings = useMemo(() => visibleSettingsItems(settingsItems, user.permissions), [user.permissions]);
   const visiblePageBuilder = useMemo(() => visibleSettingsItems(pageBuilderItems, user.permissions), [user.permissions]);
+  const visibleCustomers = useMemo(() => visibleSettingsItems(customerItems, user.permissions), [user.permissions]);
   const { types, groups, failed } = useContentTypes(canRead);
   const { isMobile, setOpenMobile } = useSidebar();
   const [stored, setStored] = useState<Record<string, boolean>>({});
@@ -247,6 +248,15 @@ function AppSidebar() {
             </NavGroup>
           );
         })}
+        {visibleCustomers.length > 0 && (
+          <SidebarGroup>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {visibleCustomers.map(({ to, label, icon: Icon }) => link(to, t(label), <Icon aria-hidden="true" />))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
         {visibleSettings.length > 0 && (
         <NavGroup
           id="settings"
