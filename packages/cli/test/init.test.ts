@@ -129,6 +129,7 @@ describe('runInit', () => {
     expect(sa).not.toBe(envOf(b).OPENCLOUDCMS_SECRET);
     expect(envOf(a, '.env.example').OPENCLOUDCMS_SECRET).toBe('');
     expect(read(a, '.gitignore')).toContain('.env');
+    expect(read(a, '.gitignore').split('\n')).toContain('.mcp.json');
   });
 
   it('uses semver ranges without --link', async () => {
@@ -153,6 +154,8 @@ describe('runInit', () => {
       dev: 'opencloudcms migrate:up && tsx --tsconfig tsconfig.server.json src/main.ts',
       build: 'tsc -p tsconfig.server.json && next build',
       start: 'cross-env NODE_ENV=production opencloudcms migrate:up && cross-env NODE_ENV=production node dist/src/main.js',
+      typecheck: 'tsc -p tsconfig.server.json --noEmit',
+      'typecheck:next': 'next typegen && tsc -p tsconfig.json --noEmit',
       opencloudcms: 'opencloudcms',
     });
     const readme = read(dir, 'README.md');

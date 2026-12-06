@@ -16,6 +16,8 @@ export function packageJson(name: string, deps: Record<string, string>, devDeps:
           dev: 'opencloudcms migrate:up && tsx --tsconfig tsconfig.server.json src/main.ts',
           build: 'tsc -p tsconfig.server.json && next build',
           start: 'cross-env NODE_ENV=production opencloudcms migrate:up && cross-env NODE_ENV=production node dist/src/main.js',
+          typecheck: 'tsc -p tsconfig.server.json --noEmit',
+          'typecheck:next': 'next typegen && tsc -p tsconfig.json --noEmit',
           opencloudcms: 'opencloudcms',
         },
         dependencies: sort(deps),
@@ -427,7 +429,7 @@ OPENCLOUDCMS_SECRET=${opts.secret}
 `;
 }
 
-export const gitignore = (): string => 'node_modules\ndist\n.next/\n.env\n*.log\n';
+export const gitignore = (): string => 'node_modules\ndist\n.next/\n.env\n*.log\n# MCP client config may hold an API key; commit .mcp.json.example instead\n.mcp.json\n';
 
 export function dockerCompose(dbName: string): string {
   return `services:
@@ -492,6 +494,7 @@ Configuration lives in \`.env\` (see \`.env.example\`). Every \`opencloudcms\` c
 - \`${pm} run dev\`: applies migrations, then starts the server with Next in dev mode.
 - \`${pm} run build\`: compiles the server (\`tsc -p tsconfig.server.json\`) and builds the Next app (\`next build\`).
 - \`${pm} run start\`: applies migrations, then starts the production server (\`dist/src/main.js\`) with \`NODE_ENV=production\`.
+- \`${pm} run typecheck\` / \`${pm} run typecheck:next\`: type-check the server code and the Next app without emitting.
 
 ## Deploy
 

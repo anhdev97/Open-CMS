@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { grantablePermissions, keyStatus, mcpConfigSnippet, permissionsPayload, type ApiKeyView } from '../../admin/src/lib/api-keys';
+import { grantablePermissions, keyStatus, mcpConfigSnippet, mcpEnvLine, permissionsPayload, type ApiKeyView } from '../../admin/src/lib/api-keys';
 
 const key = (over: Partial<ApiKeyView> = {}): ApiKeyView => ({
   id: 'k1',
@@ -16,12 +16,20 @@ const key = (over: Partial<ApiKeyView> = {}): ApiKeyView => ({
 });
 
 describe('mcpConfigSnippet', () => {
-  it('builds the .mcp.json block and strips a trailing slash', () => {
-    expect(JSON.parse(mcpConfigSnippet('http://localhost:4000/', 'occ_x'))).toEqual({
+  it('builds the .mcp.json block with an env reference and strips a trailing slash', () => {
+    expect(JSON.parse(mcpConfigSnippet('http://localhost:4000/'))).toEqual({
       mcpServers: {
-        opencloudcms: { type: 'http', url: 'http://localhost:4000/api/mcp', headers: { Authorization: 'Bearer occ_x' } },
+        opencloudcms: {
+          type: 'http',
+          url: 'http://localhost:4000/api/mcp',
+          headers: { Authorization: 'Bearer ${OPENCLOUDCMS_API_KEY}' },
+        },
       },
     });
+  });
+  it('never embeds the token; the token goes into the export line', () => {
+    expect(mcpConfigSnippet('http://x')).not.toContain('occ_');
+    expect(mcpEnvLine('occ_x')).toBe('export OPENCLOUDCMS_API_KEY=occ_x');
   });
 });
 

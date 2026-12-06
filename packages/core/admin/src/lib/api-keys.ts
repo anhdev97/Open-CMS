@@ -51,15 +51,23 @@ export function grantablePermissions(own: readonly Permission[]): Permission[] {
   return PERMISSIONS.filter((p) => has.has(p));
 }
 
-/** Ready-to-paste `.mcp.json` block for a freshly created key. */
-export function mcpConfigSnippet(publicUrl: string, token: string): string {
+/** Env variable the `.mcp.json` snippet reads the key from (the token itself never goes into the file). */
+export const MCP_API_KEY_ENV = 'OPENCLOUDCMS_API_KEY';
+
+/** Shell line that exports a freshly created key for the MCP client. */
+export function mcpEnvLine(token: string): string {
+  return `export ${MCP_API_KEY_ENV}=${token}`;
+}
+
+/** Ready-to-paste `.mcp.json` block; it references the key through `${OPENCLOUDCMS_API_KEY}`, never the raw token. */
+export function mcpConfigSnippet(publicUrl: string): string {
   return JSON.stringify(
     {
       mcpServers: {
         opencloudcms: {
           type: 'http',
           url: `${publicUrl.replace(/\/+$/, '')}/api/mcp`,
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: `Bearer \${${MCP_API_KEY_ENV}}` },
         },
       },
     },

@@ -13,6 +13,7 @@ import {
   keyStatus,
   listApiKeys,
   mcpConfigSnippet,
+  mcpEnvLine,
   permissionsPayload,
   revokeApiKey,
   type ApiKeyView,
@@ -180,7 +181,8 @@ function CreateKeyDialog({
 }
 
 function TokenDialog({ token, publicUrl, onClose }: { token: string; publicUrl: string; onClose: () => void }) {
-  const snippet = mcpConfigSnippet(publicUrl, token);
+  const snippet = mcpConfigSnippet(publicUrl);
+  const envLine = mcpEnvLine(token);
   async function copy(text: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -210,6 +212,16 @@ function TokenDialog({ token, publicUrl, onClose }: { token: string; publicUrl: 
               {t('apiKeys.copy')}
             </Button>
           </div>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="api-key-env">{t('apiKeys.token.env')}</Label>
+          <pre id="api-key-env" className="overflow-auto rounded-md bg-muted p-3 text-xs">
+            {envLine}
+          </pre>
+          <Button type="button" variant="outline" className="w-fit" onClick={() => void copy(envLine)}>
+            <CopyIcon aria-hidden="true" />
+            {t('apiKeys.token.copyEnv')}
+          </Button>
         </div>
         <div className="grid gap-2">
           <Label htmlFor="api-key-snippet">{t('apiKeys.token.snippet')}</Label>

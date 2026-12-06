@@ -9,8 +9,10 @@ content types, blocks or entries, whether you edit files or use the MCP tools (`
   truth; the database follows them through migrations.
 - Never write DDL, and never edit `migrations/` or `src/generated/` by hand. Both are produced by the tooling and are
   committed as they are generated.
-- After changing a `*.schema.ts` file yourself, run `pnpm opencloudcms migrate:create` and then
-  `pnpm opencloudcms migrate:up`. To refresh `src/generated/` only, run `pnpm opencloudcms generate`.
+- After changing a `*.schema.ts` file yourself, run `<pm> run opencloudcms migrate:create` and then
+  `<pm> run opencloudcms migrate:up`. To refresh `src/generated/` only, run `<pm> run opencloudcms generate`.
+  (`<pm>` is the project's package manager: `pnpm`, `npm` or `yarn`; npm needs `--` before the arguments, as in
+  `npm run opencloudcms -- migrate:up`.)
 - Ids (`ct_…` for types, `fld_…` for fields) are stable: keep the id of an existing type or field, and take fresh ids
   for new ones (`new_ids`). Renaming a field keeps its id; a new id means a new column.
 
@@ -39,10 +41,11 @@ Schema tools exist only while schema editing is on (development, `schemaEditable
 - Page blocks: `src/blocks/`. Composed blocks (`<kebab>/<kebab>.block.ts`, edited with `save_block` or the Block
   Builder) are listed in `src/blocks/composed.ts`, which is generated; blocks written in TSX are registered in
   `src/blocks/index.ts`.
-- Page actions: `src/actions/`. Content groups: `src/content-groups.ts`. Project config: `opencloudcms.config.ts`.
+- Page actions: `src/actions/` (optional; create the folder when the project needs one). Content groups:
+  `src/content-groups.ts`. Project config: `opencloudcms.config.ts`.
 - Nest wiring: `src/app.module.ts`.
 
 ## Checks
 
-- `pnpm typecheck` for the server code, `pnpm typecheck:next` for the Next app.
-- Run the project's tests (`pnpm test` when present) after changing hooks, blocks or actions.
+- `<pm> run typecheck` for the server code, `<pm> run typecheck:next` for the Next app.
+- Run the project's tests (`<pm> test` when a `test` script is present) after changing hooks, blocks or actions.

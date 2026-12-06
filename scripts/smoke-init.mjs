@@ -85,8 +85,13 @@ async function main() {
   await withAdminDb((c) => c.query(`CREATE DATABASE "${dbName}"`));
   log(`created database ${dbName}`);
   const port = await freePort();
-  run('node', [join(repo, 'packages/cli/bin/opencloudcms.js'), 'init', app, '--link', repo, '--no-install', '--db-url', dbUrl.toString(), '--port', String(port)]);
-  ok('opencloudcms init (linked, --no-install)');
+  run('node', [join(repo, 'packages/cli/bin/opencloudcms.js'), 'init', app, '--link', repo, '--no-install', '--db-url', dbUrl.toString(), '--port', String(port), '--mcp']);
+  ok('opencloudcms init (linked, --no-install, --mcp)');
+  // --mcp: the server build below type-checks the McpModule import
+  assert(readFileSync(join(app, 'src/app.module.ts'), 'utf8').includes("from '@opencloudcms/mcp'"), 'init --mcp did not wire McpModule');
+  for (const f of ['.mcp.json.example', 'AGENTS.md']) assert(existsSync(join(app, f)), `init --mcp did not write ${f}`);
+  assert(readFileSync(join(app, '.gitignore'), 'utf8').split('\n').includes('.mcp.json'), '.gitignore lacks .mcp.json');
+  ok('MCP feature: McpModule in src/app.module.ts, .mcp.json.example, AGENTS.md, .mcp.json gitignored');
   for (const f of ['src/locales.ts', 'src/content-groups.ts', 'app/(site)/messages.ts']) assert(existsSync(join(app, f)), `init did not write ${f}`);
   assert(readFileSync(join(app, 'src/locales.ts'), 'utf8').includes("locales: ['en-US']"), 'src/locales.ts is not en-US only');
   ok('src/locales.ts (en-US), src/content-groups.ts, app/(site)/messages.ts present');

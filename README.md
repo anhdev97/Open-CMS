@@ -26,7 +26,7 @@ schema files ──► validate ──► diff with migrations/_snapshot.json �
 
 | Layer | What | Who owns it |
 |---|---|---|
-| **Core** (`packages/*`) | `@opencloudcms/schema`: DSL, field registry, physical mapping · `@opencloudcms/codegen`: diff engine, migration + code generator · `@opencloudcms/db`: system migrations, migrator · `@opencloudcms/core`: NestJS module (content engine, APIs, page builder, page actions) and the admin UI as Next App Router modules (`@opencloudcms/core/admin`), served at `/admin` by a Next app embedded in the Nest process · `@opencloudcms/oauth2`: admin and customer sign-in, users and groups · `@opencloudcms/assets`: upload and storage providers (local, S3, GCS) · `@opencloudcms/client`: storefront SDK · `@opencloudcms/cli`: the `opencloudcms` command, incl. `opencloudcms init` | this repo, released to npm |
+| **Core** (`packages/*`) | `@opencloudcms/schema`: DSL, field registry, physical mapping · `@opencloudcms/codegen`: diff engine, migration + code generator · `@opencloudcms/db`: system migrations, migrator · `@opencloudcms/core`: NestJS module (content engine, APIs, page builder, page actions) and the admin UI as Next App Router modules (`@opencloudcms/core/admin`), served at `/admin` by a Next app embedded in the Nest process · `@opencloudcms/oauth2`: admin and customer sign-in, users and groups · `@opencloudcms/assets`: upload and storage providers (local, S3, GCS) · `@opencloudcms/client`: storefront SDK · `@opencloudcms/mcp`: MCP server for AI agents over the admin permissions (`/api/mcp`, API-key auth) · `@opencloudcms/cli`: the `opencloudcms` command, incl. `opencloudcms init` | this repo, released to npm |
 | **Implementation** (`examples/my-store`) | `src/content-types/**/*.schema.ts` (source of truth), `src/generated/*` (generated, never edit), `src/extensions/*` (your entry and auth hooks, never overwritten), `migrations/*` | your project |
 
 ## Quick start
@@ -496,7 +496,8 @@ sign in again with that email and the password. Details: [`packages/oauth2/READM
 `@opencloudcms/mcp` lets an AI agent (Claude Code, Cursor, any MCP client) build content types and entries through the
 same permission checks as the admin. Create a project with it using `opencloudcms init my-site --mcp` (or answer yes to
 the prompt), or add it to an existing one: see [`packages/mcp/README.md`](packages/mcp/README.md). Then create a key
-in the admin under **Account > API keys** and put it in your client's config (`.mcp.json.example` shows the shape):
+in the admin under **Account > API keys**, `export OPENCLOUDCMS_API_KEY=<key>`, and copy `.mcp.json.example` to
+`.mcp.json` (it reads the key from that variable; `.mcp.json` is gitignored, do not commit it):
 
 ```json
 { "mcpServers": { "opencloudcms": { "type": "http", "url": "http://localhost:4000/api/mcp",

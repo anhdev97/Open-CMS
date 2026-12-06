@@ -1,3 +1,6 @@
 # Media uploaded by the dev server and scripts/seed-pages.ts (local storage provider; private files in private-assets)
 /assets/
 /private-assets/
+
+# MCP client config may hold an API key; .mcp.json.example stays committed
+.mcp.json

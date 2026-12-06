@@ -31,8 +31,10 @@ New projects get this from `opencloudcms init --mcp`. For a project created with
 
    On startup the log shows `MCP server at <publicUrl>/api/mcp (API key required)`.
 
-3. In the admin, open **Account → API keys**, create a key, and copy the snippet it shows into your MCP client's
-   config (for Claude Code, `.mcp.json` in the project):
+3. In the admin, open **Account → API keys** and create a key. The dialog shows the key once, an
+   `export OPENCLOUDCMS_API_KEY=<key>` line to run in the shell that starts your MCP client, and a config snippet
+   that reads the key from that variable. Put the snippet in your MCP client's config (for Claude Code, `.mcp.json`
+   in the project; `init --mcp` writes it as `.mcp.json.example`, so copy that file to `.mcp.json`):
 
    ```json
    {
@@ -46,7 +48,8 @@ New projects get this from `opencloudcms init --mcp`. For a project created with
    }
    ```
 
-   Keep the token out of version control (an environment variable, as above, or an untracked file).
+   The key stays in the environment variable, never in the file. `.mcp.json` is in the generated `.gitignore`; do
+   not commit it (commit `.mcp.json.example` instead).
 
 ## What the server offers
 
@@ -64,7 +67,8 @@ Stateless mode: every `POST` is answered on its own (no session id); `GET` and `
 `McpModule.forRoot({ enabled? })` resolves, in order:
 
 1. the `enabled` option;
-2. the env variable `OPENCLOUDCMS_MCP` (`1` on, `0` off);
+2. the env variable `OPENCLOUDCMS_MCP` (`1`, `true`, `yes`, `on` = on; `0`, `false`, `no`, `off` = off; case-insensitive;
+   any other value logs a warning and is ignored);
 3. core's `schemaEditable` (on in development, off in production by default).
 
 When disabled, `/api/mcp` answers `404` and nothing is logged.
