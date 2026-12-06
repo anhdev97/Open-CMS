@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Smoke test of the user flow from npm (npm release spec §4.4): pack the 8 published packages (after `pnpm build`),
+// Smoke test of the user flow from npm (npm release spec §4.4): pack the 9 published packages (after `pnpm build`),
 // check each tarball, publish them to a throwaway Verdaccio (@opencloudcms/* local only, everything else proxied to
 // registry.npmjs.org), then — outside the repo, against that registry — `npx @opencloudcms/cli@<version> init`,
 // migrate, build, start in production, and check the site, the admin, first Super Admin setup and the login chain

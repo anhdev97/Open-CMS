@@ -1,6 +1,6 @@
 # Releasing
 
-The 8 packages (`@opencloudcms/schema`, `db`, `codegen`, `client`, `oauth2`, `assets`, `core`, `cli`) are released
+The 9 packages (`@opencloudcms/schema`, `db`, `codegen`, `client`, `oauth2`, `assets`, `core`, `mcp`, `cli`) are released
 together with one version. `opencloudcms init` writes `^<cli version>` for the packages of a new project, so the
 versions must never drift apart.
 
@@ -20,7 +20,7 @@ A release is a `v<version>` tag pushed on a commit of `main`. The `release` work
 
 ```bash
 git checkout main && git pull
-pnpm release:version 0.2.0            # sets the 8 versions, dates the "## Unreleased" section of CHANGELOG.md
+pnpm release:version 0.2.0            # sets the 9 versions, dates the "## Unreleased" section of CHANGELOG.md
 # review CHANGELOG.md
 git commit -am "release: v0.2.0" && git tag -a v0.2.0 -m v0.2.0 && git push --follow-tags
 ```
@@ -54,7 +54,7 @@ everything after it with OIDC (no stored secret).
      `npm-publish` environment.
    - In `CHANGELOG.md` add the date to the `## 0.1.0` heading (`## 0.1.0 — YYYY-MM-DD`), commit on `main`.
    - `git tag -a v0.1.0 -m v0.1.0 && git push origin v0.1.0`, and wait for the workflow to finish.
-4. **Switch to trusted publishing**: on npmjs.com, for each of the 8 packages → Settings → Trusted publishing →
+4. **Switch to trusted publishing**: on npmjs.com, for each of the 9 packages → Settings → Trusted publishing →
    GitHub Actions: owner `anhdev97`, repository `Open-CMS`, workflow `release.yml`, environment `npm-publish`.
    Then delete the `NPM_TOKEN` secret and revoke the token on npmjs.com. Optionally set each package's
    publishing access to "Require two-factor authentication and disallow tokens".
