@@ -24,7 +24,7 @@ describe('published package metadata', () => {
       expect(json.name).toBe(`@opencloudcms/${name}`);
       expect(json.license).toBe('MIT');
       expect(json.publishConfig).toEqual({ access: 'public' });
-      expect(json.engines).toEqual({ node: '>=20.9' });
+      expect(json.engines).toEqual({ node: '>=22' });
       expect(json.repository).toEqual({ type: 'git', url: 'git+https://github.com/anhdev97/Open-CMS.git', directory: `packages/${name}` });
       expect(json.homepage).toBe('https://github.com/anhdev97/Open-CMS#readme');
       expect(json.bugs).toEqual({ url: 'https://github.com/anhdev97/Open-CMS/issues' });

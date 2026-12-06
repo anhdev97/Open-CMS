@@ -15,7 +15,7 @@
 - All 8 packages share one version; the source of truth is `packages/cli/package.json`.
 - Packages: `schema`, `db`, `oauth2`, `assets`, `codegen`, `client`, `core`, `cli`.
 - Publish order: `schema` → `db`, `codegen`, `client` → `oauth2` → `assets` → `core` → `cli` (cli last).
-- `engines.node: ">=20.9"` on every package.
+- `engines.node: ">=22"` on every package (CI: Node 22 and 26 LTS).
 - `repository.url`: `git+https://github.com/anhdev97/Open-CMS.git`, `directory: "packages/<name>"`.
 - Prerelease version (has `-`) → dist-tag `next`; otherwise `latest`.
 - `--provenance` only when `github.event.repository.private == false`.

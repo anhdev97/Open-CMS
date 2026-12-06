@@ -73,7 +73,7 @@ Mỗi package trong 8 package thêm:
 - `repository: { type: "git", url: "git+https://github.com/anhdev97/Open-CMS.git", directory: "packages/<tên>" }`
   (npm provenance yêu cầu `repository.url` khớp repo build);
 - `homepage`, `bugs` trỏ về repo;
-- `engines.node: ">=20.9"` (ngưỡng của Next 16; NestJS 11 cần ≥20) — *quyết định của Claude*;
+- `engines.node: ">=22"` (Node 20 hết hỗ trợ từ 04/2026; CI chạy Node 22 và 26 LTS) — *quyết định của Claude*;
 - README tối thiểu cho package chưa có (schema, db, assets, codegen, cli): một đoạn mô tả và link về README gốc.
 
 `files` giữ nguyên trừ khi bước kiểm tra tarball (4.4) chỉ ra thiếu file.
@@ -154,7 +154,7 @@ phía trên. `release:version` vẫn chỉ nhận version lớn hơn version hi�
 
 ### 4.7 README
 
-Phần "Getting started" giữ lệnh `npx @opencloudcms/cli init`. Thêm một dòng về Node ≥ 20.9 và pnpm ≥ 10 (hoặc npm).
+Phần "Getting started" giữ lệnh `npx @opencloudcms/cli init`. Thêm một dòng về Node ≥ 22 (khuyên dùng 26 LTS) và pnpm ≥ 10 (hoặc npm).
 Link tới `RELEASING.md` trong phần dành cho người phát triển monorepo.
 
 ## 5. Ràng buộc

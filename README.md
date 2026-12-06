@@ -30,7 +30,7 @@ schema files ──► validate ──► diff with migrations/_snapshot.json �
 
 ## Quick start
 
-You need Node 20.9+ (22 recommended), pnpm 10+ or npm, and a Postgres database.
+You need Node 22+ (26 LTS recommended), pnpm 10+ or npm, and a Postgres database.
 
 ```bash
 npx @opencloudcms/cli init my-cms --pm pnpm
