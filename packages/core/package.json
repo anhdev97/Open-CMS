@@ -4,6 +4,10 @@
   "version": "0.1.0",
   "description": "NestJS modules for OpenCloudCMS: content engine, admin and storefront APIs",
   "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/anhdev97/Open-CMS.git", "directory": "packages/core" },
+  "homepage": "https://github.com/anhdev97/Open-CMS#readme",
+  "bugs": { "url": "https://github.com/anhdev97/Open-CMS/issues" },
+  "engines": { "node": ">=20.9" },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "typesVersions": {
