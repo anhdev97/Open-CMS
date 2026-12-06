@@ -367,14 +367,18 @@ export interface PageSeo {
 }
 
 /** Page fields edited in Puck's root panel. */
-export const ROOT_KEYS = ['title', 'path', 'seoTitle', 'seoDescription', 'seoNoindex'] as const;
+export const ROOT_KEYS = ['title', 'path', 'seoTitle', 'seoDescription', 'seoNoindex', 'access'] as const;
+
+/** Page Access (page-actions goal 10): `customer` = requires sign-in. Not on base pages. */
+export type PageAccess = 'public' | 'customer';
+const accessOf = (v: unknown): PageAccess => (v === 'customer' ? 'customer' : 'public');
 
 /**
  * Puck data for the editor: the stored data with the page's fields as root props: title, path, SEO and the base page
  * choice (`layoutToRootProps`); a base page (`kind: 'base'`) has the title only.
  */
 export function toEditorData(
-  page: { title?: string | null; path?: string | null; seo?: PageSeo | null; layout?: PageLayout },
+  page: { title?: string | null; path?: string | null; seo?: PageSeo | null; layout?: PageLayout; access?: string | null },
   data: PuckData,
   kind: PageKind = 'page',
 ): PuckData {
@@ -389,6 +393,7 @@ export function toEditorData(
           seoTitle: seo.title ?? '',
           seoDescription: seo.description ?? '',
           seoNoindex: seo.noindex === true,
+          access: accessOf(page.access),
           ...layoutToRootProps(page.layout ?? null),
         };
   return { ...data, root: { ...root, props: { ...(root.props ?? {}), ...own } } } as PuckData;
@@ -400,6 +405,8 @@ export interface PageSaveBody {
   path?: string;
   seo?: PageSeo;
   layout?: PageLayout;
+  /** Document-level (shared), sent with every locale; never on base pages. */
+  access?: PageAccess;
   content: StoredPageContent;
 }
 
@@ -439,5 +446,5 @@ export function fromEditorData(
   if (str(props.seoDescription).trim()) seo.description = str(props.seoDescription).trim();
   if (props.seoNoindex === true) seo.noindex = true;
   // A detail template has no path (the server refuses one).
-  return { title: str(props.title), ...(kind === 'detail' ? {} : { path: str(props.path) }), seo, layout: rootPropsToLayout(props, regions), content };
+  return { title: str(props.title), ...(kind === 'detail' ? {} : { path: str(props.path) }), seo, layout: rootPropsToLayout(props, regions), access: accessOf(props.access), content };
 }

@@ -14,6 +14,7 @@ import {
   collectionListsOf,
   composedDetailLinks,
   composedKind,
+  CURRENT_ENTRY,
   LIST_LAYOUT_SUFFIX,
   overlayDefaultName,
   validateNodeStyle,
@@ -303,11 +304,20 @@ const describedAttr = (g: Gen, n: ComposedNode): string[] => {
   return d ? [attrExpr('describedBy', d)] : [];
 };
 
+/**
+ * The `action` attribute: the literal, or `h.action(<literal>, entry)` when an `entryRef` param is bound to the current
+ * entry (as the renderer's `actionOf`).
+ */
+function actionAttr(g: Gen, action: Record<string, unknown>): string {
+  const params = action.type === 'run' && isObj(action.params) ? Object.values(action.params) : [];
+  return params.includes(CURRENT_ENTRY) ? attrExpr('action', `h.action(${lit(action)}, ${g.bound ? 'entry' : 'null'})`) : attrLit('action', action);
+}
+
 /** Attributes that make an Image/Box/Card clickable: bound `href`, `action`, `ariaLabel` (Box/Card) and the tooltip link. */
 function clickAttrs(g: Gen, n: ComposedNode, aria: boolean): string[] {
   const p = n.props ?? {};
   const href = boundHref(g, n);
-  return [...(href ? [attrExpr('href', href)] : []), ...(isObj(p.action) ? [attrLit('action', p.action)] : []), ...(aria ? strings(p, ['ariaLabel']) : []), ...describedAttr(g, n)];
+  return [...(href ? [attrExpr('href', href)] : []), ...(isObj(p.action) ? [actionAttr(g, p.action)] : []), ...(aria ? strings(p, ['ariaLabel']) : []), ...describedAttr(g, n)];
 }
 
 function element(tag: string, attrs: string[], children: Out[] | null, indent: string): string {
@@ -469,8 +479,22 @@ function body(g: Gen, n: ComposedNode, indent: string): Out {
       const img = element('ui.Image', attrs, null, indent);
       return { jsx: false, code: `h.when(h.image(${args.join(', ')}), (img) => ${img})` };
     }
+    case 'Form': {
+      // Same props as the renderer's Form: its run action, resetOnSuccess, the locale (no-JS hint) and the node style.
+      g.usesLocale = true;
+      const st2 = styleLiteral(n);
+      const attrs = [
+        ...idAttr(p),
+        ...(isObj(p.action) ? [actionAttr(g, p.action)] : []),
+        ...(p.resetOnSuccess === false ? ['resetOnSuccess={false}'] : []),
+        'locale={locale}',
+        ...(st2 ? [`{...h.blockStyle(${printLiteral(st2)})}`] : []),
+      ];
+      return jsx(element('ui.Form', attrs, kids(), indent));
+    }
     case 'Button': {
-      const action = isObj(p.action) ? [attrLit('action', p.action)] : [];
+      const action = isObj(p.action) ? [actionAttr(g, p.action)] : [];
+      if (p.submit === true) action.push('submit');
       const icon = [...strings(p, ['icon']), ...(p.iconPosition === 'end' ? ['iconPosition="end"'] : []), ...(p.iconOnly === true ? ['iconOnly'] : [])];
       return jsx(element('ui.Button', [textAttr('label', val(g, n, 'label')), attrExpr('href', `h.href(${code(val(g, n, 'href'))})`), ...tokens(p, ['variant', 'size']), ...action, ...st, ...icon, ...describedAttr(g, n)], null, indent));
     }
@@ -637,6 +661,13 @@ function node(g: Gen, n: ComposedNode, indent: string): Out {
   return { jsx: false, code: `${cond} ? (\n${indent}  ${inner.code}\n${indent}) : null` };
 }
 
+/** Whether `n` or a descendant is a Form or has a `run` action (as the renderer's `runsActions`). */
+function runsActions(n: ComposedBlockSpec['tree']): boolean {
+  const a = n.props?.action;
+  if (n.el === 'Form' || (isObj(a) && a.type === 'run')) return true;
+  return (n.children ?? []).some(runsActions);
+}
+
 /** The `.block.tsx` source of a hand-written `defineBlock` equivalent to `defineComposedBlock(spec)`. */
 export function printEjectedBlockTsx(spec: ComposedBlockSpec): string {
   const binding = spec.binding;
@@ -674,12 +705,19 @@ export function printEjectedBlockTsx(spec: ComposedBlockSpec): string {
     const cfg = flat.length <= 70 && !flat.includes('\n') ? flat : `{\n${parts.map((x) => `      ${x},`).join('\n')}\n    }`;
     ret = `return h.collection(props, ${cfg}, (entry) => ${treeCode});`;
   }
+  // As the renderer: on the editor canvas, `run` buttons and Forms are inert and show "Runs <label>".
+  const editorScope = runsActions(spec.tree)
+    ? [
+        `    ${ret.replace(/^return /, 'const out = ')}`,
+        '    return h.editor(props) ? <ui.ActionScope mode="editor">{out}</ui.ActionScope> : out;',
+      ]
+    : [`    ${ret}`];
   const renderLines = [
     ...(g.usesLocale || g.usesBlockLabel ? ['    const locale = h.locale(props);'] : []),
     ...(g.usesBlockLabel ? ['    const blockLabel = h.blockLabel(label, name, locale);'] : []),
     ...(kind === 'overlay' ? [`    const overlay = h.overlayName(props.name, ${q(overlayDefaultName(spec.name))});`] : []),
     ...labelledLine,
-    `    ${ret}`,
+    ...editorScope,
   ];
 
   const assetPaths = [...imageEntryPaths(spec.tree)];

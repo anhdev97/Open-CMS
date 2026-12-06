@@ -4,8 +4,11 @@ import {
   collectBlockNames,
   PAGE_KINDS,
   validatePageLayout,
+  validateButtonAction,
   validatePagePath,
+  type ActionManifest,
   type BlockManifest,
+  type ComposedIssue,
   type ContentTypeDefinition,
   type PageKind,
   type StoredPageContent,
@@ -30,6 +33,68 @@ export function unknownBlocks(content: unknown, manifest: BlockManifest): Map<st
   const out = new Map<string, number>();
   for (const [name, n] of collectBlockNames(content as StoredPageContent | null)) if (!known.has(name)) out.set(name, n);
   return out;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Every `run` action stored in a page `content` (button actions of `b.action()` fields, anywhere in the Puck data:
+ * content, zones, root region slots, nested slots and list rows), with its path. Puck items (`{ type, props }`) are
+ * walked, never taken for an action.
+ */
+export function runActionsIn(content: unknown): { path: (string | number)[]; action: Record<string, unknown> }[] {
+  const out: { path: (string | number)[]; action: Record<string, unknown> }[] = [];
+  const walk = (v: unknown, path: (string | number)[], depth: number) => {
+    if (depth > 64) return;
+    if (Array.isArray(v)) return v.forEach((x, i) => walk(x, [...path, i], depth + 1));
+    if (!isObj(v)) return;
+    if (v.type === 'run' && !('props' in v)) {
+      out.push({ path, action: v });
+      return;
+    }
+    for (const [k, x] of Object.entries(v)) walk(x, [...path, k], depth + 1);
+  };
+  if (isObj(content)) walk(content.data, ['data'], 0);
+  return out;
+}
+
+/**
+ * Publish check of the `run` actions of every translation against the action manifest (spec goal 4): unknown names
+ * → 422 `unknown_action` (issues: name → occurrences), else bad params → 422 `invalid_action_params` (issues:
+ * `[action, param]`). Built-in actions always pass. An `entryRef` bound to the current entry (`'@entry'`) is valid only
+ * on a detail template of the param's type (its code blocks send the route entry).
+ */
+function checkRunActions(doc: PublishedDocument, manifest: ActionManifest): void {
+  const unknown = new Map<string, number>();
+  const issues: ComposedIssue[] = [];
+  const seen = new Set<string>();
+  const detailApiId = doc.shared.kind === 'detail' && typeof doc.shared.detailApiId === 'string' ? doc.shared.detailApiId : null;
+  for (const t of Object.values(doc.translations)) {
+    for (const { action } of runActionsIn(t.content)) {
+      for (const i of validateButtonAction(action, [], manifest, { entry: { apiId: detailApiId } })) {
+        const name = String(action.name);
+        if (i.message === 'unknown_action') {
+          unknown.set(name, (unknown.get(name) ?? 0) + 1);
+          continue;
+        }
+        const path = i.path[0] === 'params' && i.path.length > 1 ? [name, String(i.path[1])] : [name];
+        const key = `${path.join('.')}|${i.message}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        issues.push({ path, message: i.message });
+      }
+    }
+  }
+  if (unknown.size) {
+    throw new UnprocessableEntityException({
+      code: 'unknown_action',
+      message: `Page uses actions that are not defined: ${[...unknown.keys()].join(', ')}`,
+      issues: [...unknown].map(([name, n]) => ({ path: [name], message: String(n) })),
+    });
+  }
+  if (issues.length) {
+    throw new UnprocessableEntityException({ code: 'invalid_action_params', message: 'Page has actions with invalid params', issues });
+  }
 }
 
 /** `b.richText` values of the saved `content` normalized (no scripts, event handlers or `javascript:` links). */
@@ -62,6 +127,22 @@ async function isDetailTemplateWithOtherPath(db: Kysely<any>, documentId: string
     left join ${sql.table(PAGE_L10N)} l on l.entry_id = m.id and l.locale = ${locale}
     where m.document_id = ${documentId} and m.status = 'draft' and m.kind = 'detail' limit 1`.execute(db);
   return r.rows.length > 0 && r.rows[0].path !== path;
+}
+
+/** Page Access values (page-actions goal 10). */
+const PAGE_ACCESS = ['public', 'customer'] as const;
+const basePageAccess = () => unprocessable('base_page_access', 'A base page cannot require sign-in: it frames public pages too');
+
+/**
+ * `access` when present: `public` or `customer`; an explicit null is the default (`public`: the column is `not null`).
+ * A base page is never `customer`.
+ */
+function checkAccess(data: Record<string, unknown>, kind: PageKind): Record<string, unknown> {
+  if (!('access' in data)) return data;
+  if (data.access == null) return { ...data, access: 'public' };
+  if (!(PAGE_ACCESS as readonly unknown[]).includes(data.access)) throw unprocessable('invalid_access', 'access must be public or customer');
+  if (kind === 'base' && data.access === 'customer') throw basePageAccess();
+  return data;
 }
 
 const detailHasPath = () => unprocessable('detail_has_path', 'A detail template has no path: it is served at the content type\'s detail path');
@@ -139,6 +220,8 @@ function checkKind(doc: PublishedDocument, manifest: BlockManifest | undefined):
   } else if (kind === 'detail') {
     if (translations.some(([, t]) => !isEmpty(t.path))) throw detailHasPath();
   } else {
+    // Also when written outside the API: a base page frames public pages, so it never requires sign-in.
+    if (doc.shared.access === 'customer') throw basePageAccess();
     const withPath = translations.filter(([, t]) => !isEmpty(t.path)).map(([l]) => l);
     if (withPath.length) throw unprocessable('base_has_path', `A base page has no path (set in: ${withPath.join(', ')})`);
     if (doc.shared.layout != null) throw unprocessable('invalid_layout', 'A base page has no layout of its own');
@@ -170,6 +253,7 @@ function checkKind(doc: PublishedDocument, manifest: BlockManifest | undefined):
 export function createPageHooks(
   manifest: BlockManifest | undefined | (() => BlockManifest | undefined),
   defs: () => readonly ContentTypeDefinition[] = () => [],
+  actions?: () => ActionManifest | undefined,
 ): HookRegistration['hooks'] {
   const get = typeof manifest === 'function' ? manifest : () => manifest;
   return {
@@ -180,13 +264,14 @@ export function createPageHooks(
       if (!PAGE_KINDS.includes(kind)) throw unprocessable('invalid_kind', 'kind must be page, base or detail');
       // Absent: the column default ('page'); an explicit null would violate `not null`.
       if ('kind' in data && data.kind == null) data = { ...data, kind };
+      data = checkAccess(data, kind);
       data = await checkDetailCreate(data, kind, defs, ctx.db);
       await checkLayout(data, kind, ctx.db);
       return normalizeContent(data, get());
     },
     beforeUpdate: async (input, ctx) => {
       checkPath(input);
-      const managed = 'kind' in input || 'isDefault' in input || 'layout' in input || 'detailApiId' in input;
+      const managed = 'kind' in input || 'isDefault' in input || 'layout' in input || 'detailApiId' in input || 'access' in input;
       if (!managed) {
         // A path alone (API clients; the admin always sends `layout`, which reads the draft below): only a detail
         // template refuses it, and only when the stored path in this locale differs (a template stores none).
@@ -198,7 +283,7 @@ export function createPageHooks(
       const current = await storedDraft(ctx.db, ctx.documentId);
       if (!current) return normalizeContent(input, get());
       if (current.kind === 'detail' && !isEmpty(input.path)) throw detailHasPath();
-      let data = stripManaged(input, current.isDefault);
+      let data = checkAccess(stripManaged(input, current.isDefault), current.kind);
       if ('detailApiId' in data) {
         if (data.detailApiId != null && data.detailApiId !== current.detailApiId) {
           throw unprocessable('detail_immutable', 'The content type of a detail template cannot change');
@@ -217,7 +302,10 @@ export function createPageHooks(
     beforePublish: (doc, ctx) => {
       const manifest = get();
       checkKind(doc, manifest);
-      if (!manifest || ctx.force) return;
+      if (ctx.force) return;
+      const actionManifest = actions?.();
+      if (actionManifest) checkRunActions(doc, actionManifest);
+      if (!manifest) return;
       const total = new Map<string, number>();
       for (const t of Object.values(doc.translations)) {
         for (const [name, n] of unknownBlocks(t.content, manifest)) total.set(name, (total.get(name) ?? 0) + n);

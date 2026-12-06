@@ -1,6 +1,7 @@
 import { Controller, Get, Inject, Logger, Param, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { AuditService } from '../audit/audit.service';
+import { realmOf } from '../clients/clients';
 import { isSecureUrl, parseCookies, serializeCookie } from '../bff/cookies';
 import type { OAuth2Config } from '../config/schema';
 import { IDP_COOKIE, OAUTH2_CONFIG } from '../constants';
@@ -63,12 +64,15 @@ export class IdpController {
     @Param('provider') providerId: string,
   ): Promise<void> {
     res.setHeader('Cache-Control', 'no-store');
+    let clientId: string;
     try {
-      await this.interactions.details(req, res, uid);
+      clientId = await this.interactions.clientIdOf(req, res, uid);
     } catch (e) {
       if (e instanceof InteractionExpired) return res.redirect(302, loginError('login_expired'));
       throw e;
     }
+    // Admin IdPs sign in admin accounts only: customer interactions are refused (cross-realm 404).
+    if (realmOf(clientId) !== 'admin') throw new AuthError('not_found', 404, 'Not found');
     const idp = this.find(providerId);
     if (!idp) return res.redirect(302, loginError('login_failed'));
 
@@ -148,8 +152,14 @@ export class IdpController {
 
     let redirectTo: string;
     try {
+      // The callback cannot see the interaction (its cookie is scoped to /oauth2/interaction), so the realm is
+      // checked here, before the interaction is finished.
+      if (realmOf(await this.interactions.clientIdOf(req, res, uid)) !== 'admin') {
+        throw new AuthError('not_found', 404, 'Not found');
+      }
       ({ redirectTo } = await this.interactions.finishLogin(req, res, uid, st.userId));
     } catch (e) {
+      if (e instanceof AuthError && e.code === 'not_found') throw e;
       // oc_idp was issued for another interaction than the one this browser holds.
       if (e instanceof InteractionMismatch) return res.redirect(302, loginError('invalid_state'));
       if (e instanceof InteractionExpired) return res.redirect(302, loginError('login_expired'));

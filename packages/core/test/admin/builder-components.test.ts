@@ -95,7 +95,7 @@ describe('palette', () => {
   it('an Interactive and a Form category; AccordionItem and TabPanel are not offered', () => {
     const cats = paletteCategories({ collection: false, overlayRoot: false, emptyRoot: false });
     expect(cats.interactive).toEqual({ title: 'Interactive', components: ['Dropdown', 'Tooltip', 'Accordion', 'Tabs', 'Carousel', 'Icon'] });
-    expect(cats.form).toEqual({ title: 'Form', components: [...FORM_CONTROL_ELEMENTS] });
+    expect(cats.form).toEqual({ title: 'Form', components: ['Form', ...FORM_CONTROL_ELEMENTS] });
     const offered = Object.values(cats).flatMap((c) => ('components' in c ? c.components : []));
     expect(offered).not.toContain('AccordionItem');
     expect(offered).not.toContain('TabPanel');

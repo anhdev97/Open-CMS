@@ -1,6 +1,6 @@
 // Pure spec types, validation and versioning for composed (builder-made) page blocks.
 // Must not import from `node:*` (bundled for the browser and shared with Nest and the blocks package).
-import { ANCHOR_ID_RE, OVERLAY_NAME_RE, validateButtonAction } from './actions';
+import { ANCHOR_ID_RE, OVERLAY_NAME_RE, validateButtonAction, type ActionManifest } from './actions';
 import { AUTOCOMPLETE_TOKENS, FORM_CONTROL_NAME_RE, INPUT_TYPES, MAX_OPTION_VALUE, optionValues, validateOptions } from './form-controls';
 import { validateLocalizedText } from './groups';
 import type { LocalizedText } from './i18n';
@@ -13,7 +13,7 @@ export type ComposedElement =
   | 'Box' | 'Stack' | 'Columns' | 'Grid' | 'Card' | 'Slot' | 'Heading' | 'Text'
   | 'Image' | 'Button' | 'Badge' | 'Price' | 'Date' | 'Divider' | 'Spacer' | 'Region' | 'PageContent' | 'Overlay'
   | 'Dropdown' | 'Tooltip' | 'Accordion' | 'AccordionItem' | 'Tabs' | 'TabPanel' | 'Carousel' | 'Icon'
-  | 'CollectionList' | FormControlElement;
+  | 'CollectionList' | 'Form' | FormControlElement;
 
 export const FORM_CONTROL_ELEMENTS: readonly FormControlElement[] = ['Input', 'Textarea', 'Select', 'Combobox', 'Radio', 'Checkbox', 'Switch'];
 
@@ -21,13 +21,13 @@ export const COMPOSED_ELEMENTS: readonly ComposedElement[] = [
   'Box', 'Stack', 'Columns', 'Grid', 'Card', 'Slot', 'Heading', 'Text',
   'Image', 'Button', 'Badge', 'Price', 'Date', 'Divider', 'Spacer', 'Region', 'PageContent', 'Overlay',
   'Dropdown', 'Tooltip', 'Accordion', 'AccordionItem', 'Tabs', 'TabPanel', 'Carousel', 'Icon',
-  'CollectionList', ...FORM_CONTROL_ELEMENTS,
+  'CollectionList', 'Form', ...FORM_CONTROL_ELEMENTS,
 ];
 
 /** Props of each element that may be bound to data (everything else takes design tokens only). */
 export const ELEMENT_BINDABLE: Record<ComposedElement, readonly string[]> = {
   Stack: [], Columns: [], Grid: [], Slot: [], Divider: [], Spacer: [], Region: [], PageContent: [], Overlay: [],
-  Accordion: [], Tabs: [], Carousel: [], CollectionList: [],
+  Accordion: [], Tabs: [], Carousel: [], CollectionList: [], Form: [],
   Box: ['href'],
   Card: ['href'],
   Heading: ['text'],
@@ -324,6 +324,7 @@ const COMPONENT_PROPS: Partial<Record<ComposedElement, Record<string, PropCheck>
     key: listKeyCheck, apiId: apiIdCheck, filter: filterCheck, sort: sortCheck, limit: intIn(1, COLLECTION_LIST_MAX_LIMIT),
     layout: layoutCheck, emptyText: emptyTextCheck, urlPattern: urlPatternCheck, editor: listEditorCheck,
   },
+  Form: { resetOnSuccess: bool },
   Input: { ...CONTROL, type: oneOf(INPUT_TYPES), autocomplete: oneOf(AUTOCOMPLETE_TOKENS) },
   Textarea: { ...CONTROL, rows: intIn(2, 12) },
   Select: CHOICE,
@@ -333,12 +334,12 @@ const COMPONENT_PROPS: Partial<Record<ComposedElement, Record<string, PropCheck>
   Switch: { name: controlName, defaultChecked: bool, disabled: bool },
 };
 const REQUIRED_PROPS: Partial<Record<ComposedElement, readonly string[]>> = {
-  Icon: ['name'], CollectionList: ['key', 'apiId'], Input: ['name'], Textarea: ['name'], Select: ['name', 'options'], Combobox: ['name', 'options'],
+  Icon: ['name'], CollectionList: ['key', 'apiId'], Form: ['action'], Input: ['name'], Textarea: ['name'], Select: ['name', 'options'], Combobox: ['name', 'options'],
   Radio: ['name', 'options'], Checkbox: ['name'], Switch: ['name'],
 };
 /** New props of existing elements (checked when present; other props stay unchecked). */
 const EXTRA_PROPS: Partial<Record<ComposedElement, Record<string, PropCheck>>> = {
-  Button: { icon: iconName, iconPosition: oneOf(['start', 'end']), iconOnly: bool },
+  Button: { icon: iconName, iconPosition: oneOf(['start', 'end']), iconOnly: bool, submit: bool },
   Box: { ariaLabel: plainText },
   Card: { ariaLabel: plainText },
 };
@@ -381,7 +382,7 @@ const constText = (s: unknown): string | undefined => (isObj(s) && s.from === 'c
  * Where a node sits, for the rules of the new elements. `list`: the enclosing CollectionList (its children are an
  * item template).
  */
-type WalkCtx = { parent?: unknown; inDropdown: boolean; inClickable: boolean; list?: { apiId: unknown; urlPattern: unknown } };
+type WalkCtx = { parent?: unknown; inDropdown: boolean; inClickable: boolean; inForm?: boolean; list?: { apiId: unknown; urlPattern: unknown } };
 
 export interface ValidateComposedOptions {
   /**
@@ -389,6 +390,11 @@ export interface ValidateComposedOptions {
    * the bound type is in the set; when absent (no type context), such an `entryUrl` is accepted.
    */
   detailTypes?: ReadonlySet<string>;
+  /**
+   * The server's action manifest. When given, `run` actions must name one of its actions or a built-in, with valid
+   * params; when absent only their shape is checked.
+   */
+  actions?: ActionManifest;
 }
 
 /** Key names a CollectionList may not take (besides manual field names and the other lists' keys). */
@@ -517,6 +523,12 @@ export function validateComposedSpec(spec: unknown, opts: ValidateComposedOption
   // tree
   const collection = binding?.mode === 'collection';
   const hasBinding = binding !== undefined;
+  // Run actions: the current entry is the CollectionList item's, else the block binding's; missing required params are
+  // not a save error (they are reported where the action runs).
+  const actionCheck = (c: WalkCtx) => {
+    const apiId = c.list ? c.list.apiId : binding?.apiId;
+    return { entry: { apiId: typeof apiId === 'string' && apiId ? apiId : null }, skipRequired: true };
+  };
   const hasDetail = (apiId: unknown) => !opts.detailTypes || (typeof apiId === 'string' && opts.detailTypes.has(apiId));
   const checkSource = (s: unknown, path: (string | number)[], ctx: WalkCtx) => {
     if (!isObj(s)) return add(path, 'bind source must be an object');
@@ -573,6 +585,8 @@ export function validateComposedSpec(spec: unknown, opts: ValidateComposedOption
       at('AccordionItem is only allowed directly inside an Accordion');
     } else if (el === 'TabPanel' && ctx.parent !== 'Tabs') {
       at('TabPanel is only allowed directly inside Tabs');
+    } else if (el === 'Form' && ctx.inForm) {
+      at('a Form cannot contain a Form');
     } else if (el === 'Dropdown' && ctx.inDropdown) {
       at('a Dropdown cannot contain a Dropdown');
     } else if ((el === 'Region' || el === 'PageContent') && ctx.inDropdown) {
@@ -580,7 +594,7 @@ export function validateComposedSpec(spec: unknown, opts: ValidateComposedOption
     } else if (INTERACTIVE_CONTAINERS.includes(el) && ctx.parent === 'Overlay' && rootIsOverlay && path.length === 3) {
       at(`${el} cannot be the root of an overlay frame (put it inside a Box or Stack)`);
     }
-    if (ctx.inClickable && (INTERACTIVE_ELEMENTS.includes(el) || isClickable(n))) {
+    if (ctx.inClickable && (INTERACTIVE_ELEMENTS.includes(el) || el === 'Form' || isClickable(n))) {
       flaggedInClickable = true;
       add([...path, 'el'], `${String(el)} is not allowed inside a clickable Box or Card`);
     }
@@ -626,8 +640,19 @@ export function validateComposedSpec(spec: unknown, opts: ValidateComposedOption
         add([...pp, 'anchorId'], 'anchorId must match ^[A-Za-z][\\w-]{0,63}$');
       }
       if (n.props.action !== undefined) {
-        if (ACTION_ELEMENTS.includes(el)) for (const i of validateButtonAction(n.props.action, [...pp, 'action'])) add(i.path, i.message);
+        if (el === 'Form') { /* checked below: run only */ }
+        else if (ACTION_ELEMENTS.includes(el)) for (const i of validateButtonAction(n.props.action, [...pp, 'action'], opts.actions, actionCheck(ctx))) add(i.path, i.message);
         else add([...pp, 'action'], 'action is only allowed on Button, Image, Box and Card');
+      }
+      if (el === 'Form' && n.props.action !== undefined) {
+        const fa = validateButtonAction(n.props.action, [...pp, 'action'], opts.actions, actionCheck(ctx));
+        for (const i of fa) add(i.path, i.message);
+        if (fa.length === 0 && (n.props.action as { type?: unknown }).type !== 'run') add([...pp, 'action'], "a Form's action must be a run action");
+      }
+      if (el === 'Button' && n.props.submit === true) {
+        if (!ctx.inForm) add([...pp, 'submit'], 'a submit Button is only allowed inside a Form');
+        if (n.props.action !== undefined) add([...pp, 'action'], 'a submit Button cannot have an action (the Form runs it)');
+        if (isObj(n.bind) && n.bind.href !== undefined) add([...path, 'bind', 'href'], 'a submit Button cannot have an href');
       }
       if (el === 'CollectionList' && typeof n.props.key === 'string' && COLLECTION_LIST_KEY_RE.test(n.props.key)) {
         const key = n.props.key;
@@ -696,6 +721,7 @@ export function validateComposedSpec(spec: unknown, opts: ValidateComposedOption
         const next: WalkCtx = {
           parent: el,
           inDropdown: ctx.inDropdown || el === 'Dropdown',
+          inForm: ctx.inForm || el === 'Form',
           inClickable: (ctx.inClickable && !flaggedInClickable) || ((el === 'Box' || el === 'Card') && isClickable(n)),
           list: el === 'CollectionList' ? { apiId: isObj(n.props) ? n.props.apiId : undefined, urlPattern: isObj(n.props) ? n.props.urlPattern : undefined } : ctx.list,
         };

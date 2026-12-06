@@ -218,6 +218,31 @@ function ContainerPreview({ el, props }: { el: LayoutEl; props: Props }) {
   );
 }
 
+/**
+ * A Form on the canvas: its elements stacked as on the site (`ui.Form` is a vertical block), in a dashed frame so the
+ * form's extent shows. Its slot refuses another Form (spec goal 6).
+ */
+function FormPreview({ props }: { props: Props }) {
+  const c = useContext(CanvasContext);
+  const inList = useContext(InList);
+  const bp = useBreakpoint();
+  const Slot = props.children as SlotComponent | undefined;
+  const node = useNode('Form', props);
+  const cs = canvasStyle(node.style, bp);
+  const itemRules = c.binding?.mode === 'collection' || inList;
+  const disallow = [...(slotRules('Form', itemRules).disallow ?? []), ...(inList ? LIST_DISALLOW : [])];
+  const cls = ui.layoutClass.Stack({ direction: 'vertical', gap: '4' } as never);
+  const sp = cs.inner ? ui.styleProps(cs.inner) : null;
+  const zone = Slot ? createElement(Slot, { className: cls, minEmptyHeight: 64, disallow } as never) : <div className={cls} />;
+  return (
+    <Dim reasons={[cs.hidden && hiddenTitle(bp), !shown(c, node) && t('blockBuilder.canvas.hiddenBySample')]} fill={false}>
+      <div data-form-preview="" className={['rounded-md border border-dashed border-primary/40 p-2', sp?.className].filter(Boolean).join(' ')} style={sp?.style}>
+        {zone}
+      </div>
+    </Dim>
+  );
+}
+
 /** Whether a style height is relative at some breakpoint (the frame must then fill its cell: `h-full`). */
 function relativeHeight(style: NodeStyle | undefined): boolean {
   return Object.values(resolveResponsive(style?.height)).some((h) => typeof h === 'string' && h.endsWith('%'));
@@ -720,6 +745,8 @@ export function elementRender(el: ComposedElement): (props: Props) => ReactEleme
         ? (props) => <RegionPreview props={props} />
         : el === 'PageContent'
           ? () => <PageContentPreview />
+          : el === 'Form'
+            ? (props) => <FormPreview props={props} />
           : ['Box', 'Stack', 'Columns', 'Grid', 'Card'].includes(el)
         ? (props) => <ContainerPreview el={el as LayoutEl} props={props} />
         : (props) => <LeafPreview el={el} props={props} />;

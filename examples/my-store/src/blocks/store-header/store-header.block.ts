@@ -205,6 +205,7 @@ export default defineComposedBlock({
             bind: { label: { from: 'field', name: 'menuLabel' } },
             style: { color: 'brand:ink', hidden: { md: true, lg: true } },
           },
+          { el: 'Slot', props: { allow: ['HeaderAccount'], max: 1 } },
         ],
       },
     ],

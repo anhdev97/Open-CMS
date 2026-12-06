@@ -2,7 +2,7 @@
 // primitives. Isomorphic (server components, editor canvas, CJS): no hooks, no browser or Node globals.
 import { Fragment, type ReactNode } from 'react';
 import type { ButtonVariant } from '../ui/tokens';
-import { localizedText, type BindSource, type CollectionListProps, type Locale, type ComposedBlockSpec, type ComposedNode, type Responsive, type Track } from '@opencloudcms/schema';
+import { localizedText, resolveActionEntry, type BindSource, type CollectionListProps, type Locale, type ComposedBlockSpec, type ComposedNode, type Responsive, type Track } from '@opencloudcms/schema';
 import type { ColorToken, SpacingToken } from '../types';
 import { Badge, Button, DateText, Divider, Heading, Image, Price, Spacer, Text, validAction } from '../ui/content';
 import { Box, Card, Columns, Grid, Stack } from '../ui/layout';
@@ -16,6 +16,9 @@ import { Dropdown, type DropdownDisplay } from '../client/Dropdown';
 import { Tabs } from '../client/Tabs';
 import { Carousel } from '../client/Carousel';
 import { Combobox } from '../client/Combobox';
+import { Form } from '../client/Form';
+import { ActionScope } from '../client/action-scope';
+import { styleAttr, styleProps } from '../ui/style';
 import { composedHelpers } from './helpers';
 
 type Props = Record<string, unknown>;
@@ -69,6 +72,17 @@ function visible(ctx: Ctx, n: ComposedNode): boolean {
   return h.present(v) === (c.is === 'present');
 }
 
+/**
+ * The node's valid action with `entryRef` params bound to the current entry (`CURRENT_ENTRY`) set to the `documentId`
+ * of the entry where it sits (block binding or CollectionList item). Without an entry they stay bound: the trigger
+ * then sends the page's entry (a detail template's `ActionScope` entry) or drops them.
+ */
+const actionOf = (ctx: Ctx, n: ComposedNode) => {
+  const id = ctx.entry?.documentId;
+  const action = validAction(n.props?.action);
+  return typeof id === 'string' ? resolveActionEntry(action, id) : action;
+};
+
 /** Bound value if `bind[k]` is set, else the fixed `props[k]`. */
 const val = (ctx: Ctx, n: ComposedNode, k: string): unknown => (n.bind && has(n.bind, k) ? source(ctx, n.bind[k]) : n.props?.[k]);
 const tok = <T,>(v: unknown) => v as T;
@@ -82,7 +96,7 @@ function focusableSelf(ctx: Ctx, n: ComposedNode): boolean {
   const p = n.props ?? {};
   switch (n.el) {
     case 'Button':
-      return !!validAction(p.action) || !!safeHref(h.href(val(ctx, n, 'href')));
+      return p.submit === true || !!validAction(p.action) || !!safeHref(h.href(val(ctx, n, 'href')));
     case 'Image':
       return !!h.image(val(ctx, n, 'src'), val(ctx, n, 'alt')) && (!!validAction(p.action) || !!boundHref(ctx, n));
     case 'Box':
@@ -135,7 +149,7 @@ function renderNode(ctx: Ctx, n: ComposedNode, key?: number): ReactNode {
           background={tok<ColorToken>(p.background)}
           style={st}
           href={boundHref(ctx, n)}
-          action={validAction(p.action)}
+          action={actionOf(ctx, n)}
           ariaLabel={str(p.ariaLabel)}
           describedBy={describedBy(ctx, n)}
         >
@@ -185,7 +199,7 @@ function renderNode(ctx: Ctx, n: ComposedNode, key?: number): ReactNode {
           bordered={p.bordered !== false}
           style={st}
           href={boundHref(ctx, n)}
-          action={validAction(p.action)}
+          action={actionOf(ctx, n)}
           ariaLabel={str(p.ariaLabel)}
           describedBy={describedBy(ctx, n)}
         >
@@ -229,7 +243,7 @@ function renderNode(ctx: Ctx, n: ComposedNode, key?: number): ReactNode {
       const img = h.image(val(ctx, n, 'src'), val(ctx, n, 'alt'));
       if (!img) return null;
       const href = boundHref(ctx, n);
-      const action = validAction(p.action);
+      const action = actionOf(ctx, n);
       // A clickable image is its link's name: a missing alt falls back to the block label.
       const alt = (href || action) && !img.alt.trim() ? ctx.blockLabel : img.alt;
       return (
@@ -259,13 +273,30 @@ function renderNode(ctx: Ctx, n: ComposedNode, key?: number): ReactNode {
           variant={tok<'default'>(p.variant)}
           size={tok<'default'>(p.size)}
           style={st}
-          action={validAction(p.action)}
+          action={actionOf(ctx, n)}
           icon={str(p.icon)}
           iconPosition={p.iconPosition === 'end' ? 'end' : undefined}
           iconOnly={p.iconOnly === true}
           describedBy={describedBy(ctx, n)}
+          submit={p.submit === true}
         />
       );
+    case 'Form': {
+      const sp = styleProps(st, 'block');
+      return (
+        <Form
+          key={key}
+          id={id}
+          action={actionOf(ctx, n)}
+          resetOnSuccess={p.resetOnSuccess !== false}
+          locale={ctx.locale}
+          className={sp.className || undefined}
+          style={styleAttr(sp)}
+        >
+          {kids()}
+        </Form>
+      );
+    }
     case 'Icon':
       return <Icon key={key} id={id} name={str(p.name) ?? ''} size={tok<IconSize>(p.size)} label={h.text(val(ctx, n, 'label'))} style={st} />;
     case 'Tooltip': {
@@ -486,6 +517,13 @@ function renderNode(ctx: Ctx, n: ComposedNode, key?: number): ReactNode {
   }
 }
 
+/** Whether `n` or a descendant is a Form or has a `run` action. */
+function runsActions(n: ComposedNode): boolean {
+  const a = n.props?.action;
+  if (n.el === 'Form' || (isObj(a) && (a as { type?: unknown }).type === 'run')) return true;
+  return (n.children ?? []).some(runsActions);
+}
+
 /** `'list'`, `'grid-<2..6>'` or `'carousel-<1..6>'`: the stored value of the editor `layout` field (default grid 3). */
 export function layoutValue(l: NonNullable<ComposedBlockSpec['binding']>['layout']): string {
   if (l?.kind === 'list') return 'list';
@@ -502,7 +540,7 @@ export function createComposedRender(spec: ComposedBlockSpec, slots: WeakMap<Com
   const binding = spec.binding;
   const block = { name: spec.name, label: spec.label };
 
-  return (props) => {
+  const render = (props: Props): ReactNode => {
     const locale = h.locale(props);
     const blockLabel = localizedText(spec.label, locale as Locale, spec.name) || spec.name;
     const link = linkFor({ props, get }, binding?.urlPattern, binding?.apiId);
@@ -522,4 +560,7 @@ export function createComposedRender(spec: ComposedBlockSpec, slots: WeakMap<Com
       (entry) => renderNode(ctx(entry), spec.tree),
     );
   };
+  // On the editor canvas, `run` buttons and Forms are inert and show "Runs <label>" (page-actions goal 11).
+  if (!runsActions(spec.tree)) return render;
+  return (props) => (h.editor(props) ? <ActionScope mode="editor">{render(props)}</ActionScope> : render(props));
 }

@@ -80,7 +80,7 @@ type IconPosition = 'start' | 'end';
  * 'end'`, after) the label; `iconOnly` shows the icon alone and makes the label the `aria-label`.
  */
 export function Button({
-  label, href, variant, size, style, id, action, icon, iconPosition, iconOnly, describedBy,
+  label, href, variant, size, style, id, action, icon, iconPosition, iconOnly, describedBy, submit,
 }: Styled & {
   label: string;
   href: string | null | undefined;
@@ -92,6 +92,8 @@ export function Button({
   iconOnly?: boolean;
   /** `aria-describedby` (a Tooltip around the button). */
   describedBy?: string;
+  /** A `<button type="submit">` of the enclosing Form (no `href` or `action`). */
+  submit?: boolean;
 }) {
   const sp = styleProps(style, 'inline-flex');
   const variants = setsBackground(sp) ? BUTTON_VARIANT_STYLED_BG : BUTTON_VARIANT;
@@ -102,6 +104,7 @@ export function Button({
   const st = styleAttr(sp);
   const aria = only ? label : undefined;
   const content: ReactNode = !glyph ? label : only ? glyph : iconPosition === 'end' ? <>{label}{glyph}</> : <>{glyph}{label}</>;
+  if (submit === true) return <button type="submit" id={id} data-slot="button" className={cls} style={st} aria-label={aria} aria-describedby={describedBy}>{content}</button>;
   const act = validAction(action);
   if (act) return <ActionButton action={act} id={id} className={cls} style={st} aria-label={aria} aria-describedby={describedBy}>{content}</ActionButton>;
   const safe = safeHref(href);

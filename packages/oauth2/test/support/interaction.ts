@@ -61,24 +61,44 @@ export interface StartedInteraction {
 
 const b64url = (b: Buffer) => b.toString('base64url');
 
-/** Starts an authorization request for opencloudcms-admin (PKCE S256) and returns the interaction uid. */
-export async function startInteraction(url: string, opts: { loginHint?: string } = {}): Promise<StartedInteraction> {
+export interface StartInteractionOptions {
+  loginHint?: string;
+  /** Default `opencloudcms-admin`. */
+  clientId?: string;
+  /** Default: the admin BFF callback `${url}/api/auth/callback`. */
+  redirectUri?: string;
+  /** Default `openid profile email offline_access`. */
+  scope?: string;
+  /** Path the provider must redirect to; default `/admin/login` for the admin client, `/account/login` otherwise. */
+  loginPath?: string;
+  /** Reuse a browser (e.g. one that already signed in); default a fresh jar. */
+  cookies?: CookieJar;
+  prompt?: string;
+}
+
+/**
+ * Starts an authorization request (PKCE S256, default client opencloudcms-admin) and returns the
+ * interaction uid. Throws unless the provider redirects to the client's login page.
+ */
+export async function startInteraction(url: string, opts: StartInteractionOptions = {}): Promise<StartedInteraction> {
+  const clientId = opts.clientId ?? 'opencloudcms-admin';
   const verifier = b64url(randomBytes(32));
   const challenge = b64url(createHash('sha256').update(verifier).digest());
   const state = b64url(randomBytes(16));
   const nonce = b64url(randomBytes(16));
   const q = new URLSearchParams({
-    client_id: 'opencloudcms-admin',
+    client_id: clientId,
     response_type: 'code',
-    scope: 'openid profile email offline_access',
-    redirect_uri: `${url}/api/auth/callback`,
+    scope: opts.scope ?? 'openid profile email offline_access',
+    redirect_uri: opts.redirectUri ?? `${url}/api/auth/callback`,
     code_challenge: challenge,
     code_challenge_method: 'S256',
     state,
     nonce,
   });
   if (opts.loginHint) q.set('login_hint', opts.loginHint);
-  const cookies = new CookieJar();
+  if (opts.prompt) q.set('prompt', opts.prompt);
+  const cookies = opts.cookies ?? new CookieJar();
   const res = await cookies.fetch(`${url}/oauth2/auth?${q}`);
   const location = res.headers.get('location');
   if (res.status < 300 || res.status >= 400 || !location) {
@@ -86,21 +106,22 @@ export async function startInteraction(url: string, opts: { loginHint?: string }
   }
   const loc = new URL(location, url);
   const uid = loc.searchParams.get('uid');
-  if (loc.pathname !== '/admin/login' || !uid) throw new Error(`unexpected interaction redirect ${location}`);
+  const loginPath = opts.loginPath ?? (clientId === 'opencloudcms-admin' ? '/admin/login' : '/account/login');
+  if (loc.pathname !== loginPath || !uid) throw new Error(`unexpected interaction redirect ${location}`);
   return { uid, cookies, verifier, state, nonce };
 }
 
 /**
  * Follows provider redirects from `redirectTo` (manually, with the jar) until the Location points at the
- * BFF callback, then returns its code/state. Throws on any non-redirect or on a redirect elsewhere
+ * BFF callback (or `callback`), then returns its code/state. Throws on any non-redirect or on a redirect elsewhere
  * that does not continue inside the provider.
  */
 export async function followToCode(
   url: string,
   redirectTo: string,
   cookies: CookieJar,
+  callback = `${url}/api/auth/callback`,
 ): Promise<{ code: string; state: string | null; location: string }> {
-  const callback = `${url}/api/auth/callback`;
   let next = new URL(redirectTo, url).toString();
   for (let hop = 0; hop < 10; hop++) {
     if (next.startsWith(callback)) {
@@ -110,7 +131,7 @@ export async function followToCode(
       return { code, state: u.searchParams.get('state'), location: next };
     }
     if (!next.startsWith(`${url}/oauth2/`)) throw new Error(`redirected outside the provider: ${next}`);
-    const res = await cookies.fetch(next);
+    const res = await submitAutoForms(next, await cookies.fetch(next), cookies);
     const location = res.headers.get('location');
     if (res.status < 300 || res.status >= 400 || !location) {
       throw new Error(`expected a redirect from ${next}, got ${res.status}: ${await res.text()}`);
@@ -118,4 +139,30 @@ export async function followToCode(
     next = new URL(location, next).toString();
   }
   throw new Error('too many redirects');
+}
+
+const decodeHtml = (v: string) =>
+  v.replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+/**
+ * When the provider answers with its auto-submitting `form_post` page (v9 resume switching the browser's account:
+ * POST to `/oauth2/session/end/confirm` with `logout=yes`), submits it like a browser would and returns that
+ * answer instead. Any other response is returned unchanged (its body unread).
+ */
+export async function submitAutoForms(requestUrl: string, res: Response, cookies: CookieJar): Promise<Response> {
+  for (let i = 0; i < 3 && res.status === 200 && (res.headers.get('content-type') ?? '').includes('text/html'); i++) {
+    const html = await res.text();
+    const form = /<form method="post" action="([^"]+)">/.exec(html);
+    if (!form) throw new Error(`unexpected HTML from ${requestUrl}: ${html.slice(0, 200)}`);
+    const action = new URL(decodeHtml(form[1]!), requestUrl).toString();
+    const body = new URLSearchParams();
+    for (const m of html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"\/>/g)) body.set(decodeHtml(m[1]!), decodeHtml(m[2]!));
+    res = await cookies.fetch(action, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: new URL(action).origin },
+      body,
+    });
+    requestUrl = action;
+  }
+  return res;
 }

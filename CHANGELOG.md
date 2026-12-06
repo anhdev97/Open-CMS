@@ -10,7 +10,107 @@
   field (e.g. `pattern: '{name}'`); editors can then type a custom value or use "Regenerate". Existing stored slugs are
   not rewritten, and saving other fields still works.
 
+- **`@opencloudcms/client` is a peer dependency of `@opencloudcms/core`.** The `@opencloudcms/core/blocks` runtime
+  (page action triggers, the `Form` element) uses the app's single copy of the storefront SDK, so the website must
+  list `@opencloudcms/client` in its own `dependencies` (same version as `@opencloudcms/core`). `opencloudcms init`
+  and `examples/my-store` already do.
+
+### Upgrade notes
+
+- **Database:** run the core migration `0010_page_access` (adds the page `access` field): `opencloudcms migrate:up`
+  (run by `start`), or set `autoMigrate: true`. Until it runs the app refuses to start.
+- **Website:** add `@opencloudcms/client` to the website's dependencies and wrap the site layout in
+  `<OpenCloudCmsProvider>` (e.g. an `app/providers.tsx` with `'use client'` and
+  `<OpenCloudCmsProvider signInPath="/account/login">{children}</OpenCloudCmsProvider>`). Without the Provider,
+  buttons and forms with a `run` action are inert (a console warning names the action).
+- **Cross-origin storefronts:** in cookie mode the SDK sends `credentials: 'same-origin'` to its own origin and
+  `credentials: 'omit'` when `baseUrl` is another origin (never `'include'`); a storefront on another origin than the
+  CMS uses bearer mode (`createClient({ auth: 'bearer', getAccessToken })`).
+- **Page lists:** without a customer session, `GET /api/content/opencloudcmsPage` refuses `filter[…]` / `sort` keys
+  other than `documentId`, `locale`, `status`, `path`, `kind`, `access`, `createdAt`, `updatedAt`, `publishedAt` with
+  `422 invalid_query` (they could reveal a `customer` page's title).
+- **examples/my-store:** on an existing database run `opencloudcms migrate:up` (migrations `0010_page_access` and
+  `add_contact_message_and_order_request_id`), then `pnpm seed:pages -- --force` to place the page action buttons,
+  the Form element, the header account block and the `/account/welcome` CMS page.
+
 ### Added
+
+- **Page actions** (spec 2026-11-30, `docs/superpowers/specs/2026-11-30-page-actions-design.md`). Developers define
+  actions in code and admins attach them to buttons and forms in the page builder. Server half: `defineAction(name, {
+  label, params, input, requireCustomer, previewSafe, rateLimit, run })` from `@opencloudcms/core`, registered with
+  `OpenCloudCmsModule.forRoot({ actions })`, run by `POST /api/actions/:name` (`{ id, params, input, page }` →
+  `{ ok: true, result }`; `404 unknown_action`, `401 unauthenticated` with `signIn`, `422 validation_failed` with
+  issues on `['params', …]` / `['input', …]`, `429 rate_limited`, `500 action_failed` without the message; result
+  ≤ 64 KB) and described by the public `GET /api/actions/manifest`. Params (`p.text`, `p.number`, `p.boolean`,
+  `p.select`, `p.entryRef`, `p.overlay`, `p.url`) are re-validated on every call and unknown keys are refused;
+  `ActionError(code, message, issues?)` answers 422; `ctx` has `customer`, `locale`, `ip`, `userAgent`, `db`,
+  `entries`, `private` (writes on behalf of the customer, reads not owner-scoped), `page` and `requestId` (the
+  runner's idempotency id). `/api/actions/**` is in the customer CORS scope, so apps call the same actions with a
+  bearer token. Builder: `ButtonAction` gains `{ type: 'run', name, params }` on Button / Image / Box / Card and
+  `b.action()` fields (params from the manifest, "Current entry" stores `'@entry'`, valid on detail templates and
+  blocks bound to that type); the new `Form` element (`action`, `resetOnSuccess`) submits the controls inside it by
+  name with a `submit` Button; publishing checks actions (`422 unknown_action`, `422 invalid_action_params`); on the
+  editor canvas triggers are inert ("Runs <label>"), in a draft preview only `previewSafe` actions run. Client half in
+  `@opencloudcms/client`: one `ActionRunner` (auth gate to `signInPath`, pending state that ignores double
+  clicks/submits, field errors, toasts, `opencloudcms:action` DOM events), `defineActionClient(name, { beforeRun,
+  onSuccess, onError })` mounted with `<OpenCloudCmsProvider actions>`, `useAction(name)` for custom components and a
+  `ui` adapter to theme confirm / toast / navigation. Built-in actions `sign-in`, `sign-out`, `navigate-back`.
+- **Page Access and page hooks.** Pages and detail templates have an Access setting (`access`: `public`, or `customer`
+  = "Requires sign-in"; `422 base_page_access` on a base page): the public by-path API answers `{ access: 'customer' }`
+  without content to visitors without a customer session (`no-store`, `Vary: Cookie, Authorization`) and the website
+  sends them to sign-in with `returnTo`. `createCmsPage({ pageHooks: definePageHooks({ beforeRender }) })` runs server
+  code before every published render (after Access and the detail entry): return `{ notFound: true }` or
+  `{ redirect }`.
+- **my-store page actions demo.** `src/actions`: `place-order` (product detail "Buy now" / "Mua ngay" button in
+  ProductTabs, product bound from the page; signed out → sign-in and back; the client half confirms, then opens
+  `/account/orders/<code>`; prices from the published product through the checkout's `priceOrder`; idempotent on the
+  request id, stored in a new unique private order field `requestId`) and `contact-submit` (the ContactModal form is
+  now a Form element; stores a private `contactMessage` entry; per-IP rate limit). The product detail page answers
+  404 for a product with `active: false` (a page hook), and `/account/welcome` is a CMS page set to "Requires
+  sign-in". Run `opencloudcms migrate:up` (migration `add_contact_message_and_order_request_id`) and `pnpm seed:pages
+  -- --force` on an existing database.
+
+- **my-store and `opencloudcms init` on the storefront SDK (`@opencloudcms/client`).** New projects get
+  `tsconfig.json` `paths` `@/*` → `./src/*` (app files import `@/blocks`, `@/locales`, `@/theme`), an
+  `app/providers.tsx` (`'use client'`, `<OpenCloudCmsProvider signInPath="/account/login">`) wrapping the site layout,
+  and a `tsconfig.server.json` that excludes the browser-only `src/actions/*.client.ts` and `src/actions/client.ts`.
+  my-store does the same: its account, login and order pages use `useCustomer`, `useSignIn`, `useSignOut`,
+  `useClient().auth` / `.account` / `.request`, `errorMessage` and `utils`, and the quick order reads products
+  through the generated `cms`; `app/(site)/account/client.ts` is gone. `/account/login` opened without `uid` now
+  redirects on the server to `/api/customer/auth/login?returnTo=…` (the `returnTo` query, through `safeReturnTo`,
+  default `/`). The store header has a sign-in entry: the code block `HeaderAccount` ("Header account" / "Tài khoản
+  (đầu trang)") in a new `StoreHeader` slot, showing a sign-in button that returns to the current page, or the
+  customer's name (linking to `/account`) and a sign-out button; `pnpm seed:pages -- --force` places it on an
+  existing database. New script `pnpm --filter my-store typecheck:next` (Next route types + `tsc -p tsconfig.json`).
+- **Storefront customers: sign-in, multi-client OAuth2, admin-managed sign-in methods and CORS** (spec 2026-11-30).
+  With `auth.storefront.enabled`, the embedded OAuth2/OIDC server serves customer clients next to the admin one, each
+  in its own account realm (`auth_customers`, migration `oauth2_0004_customers`): `opencloudcms-storefront` (the
+  site's BFF, `/api/customer/auth/login|callback|me|logout`, cookie `oc_customer`), `opencloudcms-storefront-mobile`
+  (PKCE, redirect URIs from `storefront.mobile.redirectUris`) and `opencloudcms-storefront-web` (PKCE, redirect URIs
+  from the CORS origins). Customers sign in with a phone number (E.164, default region `VN`) or email, by one-time
+  code or password; the first code sign-in creates the account. OTP is two pluggable parts, `otp.generator`
+  (`RandomOtpGenerator` by default, `FixedOtpGenerator` for development) and `otp.senders` per channel
+  (`ConsoleOtpSender` for development); production refuses to boot with the fake ones. `@CustomerAuth()` /
+  `@CurrentCustomer()` protect project routes (cookie or bearer; an admin session never passes, and a customer
+  credential never passes an admin route). Account routes (`/api/customer/account`: name, password set/change,
+  identifiers) and password reset (`/api/customer/auth/password-reset`). New admin pages Settings > Customer sign-in
+  (kinds and methods, with the number of customers left without a sign-in before saving) and Settings > CORS origins
+  (content and/or customer scope, redirect URIs; applied without restart), and the customers API
+  (`/api/admin/customers`). New permissions `customers.read`, `customers.manage`, `settings.customer-auth`,
+  `settings.cors` (Super Admin has them; give them to other groups as needed). Customer auth hooks
+  (`defineAuthHooks`: `beforeSignUp`, `afterSignUp`, `afterSignIn`, `afterSignOut`, `afterPasswordChange`) are passed
+  as `authHooks`. See "Customer sign-in" in `packages/oauth2/README.md`.
+- **Entry hooks: `afterCreate`, `afterUpdate`, `beforeTransition` / `afterTransition` and `ctx.actor`.** `after*`
+  run after commit with the stored draft; transition hooks cover review `submit`, `withdraw`, `reject`; every hook
+  gets `ctx.actor` (`admin`, `customer` or `system`). `PrivateEntriesService` calls take `{ customer: { id } }` to
+  act on a customer's behalf.
+- **my-store: customer sign-in, orders and account pages.** `/account/login` (only the methods the admin enabled),
+  `/account` (profile, quick order, orders, set/change password, sign out) and `/account/orders/<code>`; a
+  `StoreModule` with `POST /api/store/orders` (prices from the published products, server-generated `code`, written
+  through `PrivateEntriesService` with the customer) and `GET /api/store/orders[/:code]` (own orders only); `order`
+  gets a readOnly, indexed `customerId` (migration `20261201000605_add_order_customer_id`); `order.hooks.ts`
+  (`afterCreate`) and `auth.hooks.ts`. Development only: the example enables the storefront with the fixed code
+  `123456` printed in the server log, and leaves it off under `NODE_ENV=production` until real senders are plugged in.
 
 - **Collection lists, slug patterns and entry detail pages** (spec 2026-11-27). A `CollectionList` element puts a
   repeating list inside a block (the rest renders once): in the Block builder's "Data" category, with its content type,
@@ -32,6 +132,10 @@
 - Known remaining: `zod` 3.x (GHSA-mrhx-c7xc-m3w5, memory exhaustion on oversized constrained collections) has no 3.x fix; it needs the zod 4 migration.
 
 ### Fixed
+
+- **Ejected blocks with page actions stay inert in the editor.** "Export as TSX" (block eject) now wraps the render
+  of a block that has a `run` action or a `Form` in `ui.ActionScope mode="editor"` on the editor canvas, as the
+  composed renderer does (new export `ui.ActionScope` from `@opencloudcms/core/blocks`).
 
 - **Private files on S3/GCS can use their own bucket.** `assets.s3.privateBucket` / `assets.gcs.privateBucket`
   (optional) receive every private file (`put`, `get` and `delete` with `visibility: 'private'`). Without it private

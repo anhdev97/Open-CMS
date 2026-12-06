@@ -124,6 +124,7 @@ export async function runInit(dir: string, opts: InitOptions): Promise<InitResul
       'cross-env': '^10.1.0',
       '@opencloudcms/core': link(`${repo}/packages/core`),
       '@opencloudcms/schema': link(`${repo}/packages/schema`),
+      '@opencloudcms/client': link(`${repo}/packages/client`),
       // Share core's own copy of each, otherwise two Nest instances break DI. Not a checkout: plain ranges.
       ...Object.fromEntries(
         SHARED_WITH_CORE.map((n) => {
@@ -136,7 +137,7 @@ export async function runInit(dir: string, opts: InitOptions): Promise<InitResul
     linkRoot = commonAncestor(target, repo);
   } else {
     const v = `^${opts.cliVersion}`;
-    deps = { '@opencloudcms/core': v, '@opencloudcms/schema': v, ...RANGES, 'cross-env': '^10.1.0' };
+    deps = { '@opencloudcms/client': v, '@opencloudcms/core': v, '@opencloudcms/schema': v, ...RANGES, 'cross-env': '^10.1.0' };
     devDeps = { '@opencloudcms/cli': v, ...DEV_RANGES };
   }
 
@@ -148,6 +149,7 @@ export async function runInit(dir: string, opts: InitOptions): Promise<InitResul
     ['next-env.d.ts', t.nextEnvDts()],
     ['postcss.config.mjs', t.postcssConfig()],
     ['app/globals.css', t.globalsCss()],
+    ['app/providers.tsx', t.providersTsx()],
     ['app/(admin)/layout.tsx', t.adminLayoutTsx()],
     ['app/(admin)/admin/[[...slug]]/page.tsx', t.adminPageTsx()],
     ['app/(admin)/admin/AdminWithBlocks.tsx', t.adminWithBlocksTsx()],

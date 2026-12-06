@@ -1,8 +1,11 @@
 import 'reflect-metadata';
 import { OAuth2Server } from 'oauth2-mock-server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '../../src/config/schema';
+import { idpCookieKey, sealIdpState } from '../../src/idp/identity-provider';
 import { UserService } from '../../src/users/user.service';
 import { createTestApp, type TestApp } from '../support/app';
+import { startCustomerInteraction } from '../support/customer';
 import { CookieJar } from '../support/interaction';
 
 const auth = { rateLimit: { loginPerEmail: { limit: 1000 }, loginPerIp: { limit: 1000 } } };
@@ -230,5 +233,64 @@ describe('without idp.oidc configured', () => {
     } finally {
       await t.close();
     }
+  });
+});
+
+describe('IdP routes on a customer interaction (cross-realm)', () => {
+  const secret = 'ab'.repeat(32);
+  let t: TestApp;
+  let userId: string;
+  beforeAll(async () => {
+    t = await createTestApp(
+      {
+        OPENCLOUDCMS_SECRET: secret,
+        // Discovery is lazy and never reached: the realm check answers first.
+        OPENCLOUDCMS_IDP_OIDC_ISSUER: 'http://127.0.0.1:9/never',
+        OPENCLOUDCMS_IDP_OIDC_CLIENT_ID: 'opencloudcms-sso',
+        OPENCLOUDCMS_IDP_OIDC_CLIENT_SECRET: 'sso-secret',
+      },
+      { auth: { ...auth, storefront: { enabled: true } } },
+    );
+    userId = (await t.app.get(UserService).create({ email: 'user@x.com', name: 'User' })).id;
+  });
+  afterAll(async () => {
+    await t?.close();
+  });
+
+  it('start → 404, sets no oc_idp', async () => {
+    const c = await startCustomerInteraction(t.url);
+    const res = await c.cookies.fetch(`${t.url}/oauth2/interaction/${c.uid}/idp/oidc`);
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as any).error.code).toBe('not_found');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(cookieLine(res.headers.getSetCookie(), 'oc_idp') ?? '').not.toMatch(/^oc_idp=[^;]+;.*Max-Age=600/);
+  });
+
+  it('complete with a linked admin state for a customer interaction → 404, interaction not finished', async () => {
+    const c = await startCustomerInteraction(t.url);
+    const key = idpCookieKey(loadConfig({ OPENCLOUDCMS_SECRET: secret, OPENCLOUDCMS_PUBLIC_URL: t.url }).secret);
+    const sealed = sealIdpState(key, { phase: 'linked', uid: c.uid, provider: 'oidc', userId });
+    c.cookies.store(new Response(null, { headers: [['set-cookie', `oc_idp=${sealed}; Path=/oauth2`]] }), `${t.url}/oauth2/x`);
+    const res = await c.cookies.fetch(`${t.url}/oauth2/interaction/${c.uid}/idp/oidc/complete`);
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as any).error.code).toBe('not_found');
+    // The interaction is still open (not finished as the admin).
+    const details = await c.cookies.fetch(`${t.url}/oauth2/interaction/${c.uid}/customer/otp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: t.url },
+      body: JSON.stringify({ identifier: 'still-open@x.com' }),
+    });
+    expect(details.status).toBe(202);
+  });
+
+  it('an admin interaction still starts the IdP flow', async () => {
+    const jar = new CookieJar();
+    const login = await jar.fetch(`${t.url}/api/auth/login`);
+    const authRes = await jar.fetch(new URL(login.headers.get('location')!, t.url).toString());
+    const uid = new URL(authRes.headers.get('location')!, t.url).searchParams.get('uid')!;
+    const start = await jar.fetch(`${t.url}/oauth2/interaction/${uid}/idp/oidc`);
+    // Discovery against the dead issuer fails → login_failed, i.e. past the realm check.
+    expect(start.status).toBe(302);
+    expect(start.headers.get('location')).toBe('/admin/login?error=login_failed');
   });
 });

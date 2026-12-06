@@ -46,6 +46,7 @@ Fixed paths, none configurable: UI `/admin`, API `/api`, auth `/oauth2`, deliver
 | `web` | `{ enabled: true, dir: process.cwd(), dev: NODE_ENV !== 'production' }` | serve the project's Next app (admin at `/admin`, website at `/`) from Nest. `enabled: false` is API-only and never loads `next`; `/admin` is then 404, and the auth flow still redirects to `/admin/login`, so the host must serve its own UI there |
 | `cors.origins` | none | exact origins (no wildcard) allowed to read `/api/content/**` cross-origin |
 | `pages.blocks` | none | the project's block manifest (`blockManifest(blocks)` from `src/blocks`); publishing a page that uses another block fails with 422 `unknown_block`, and the `b.richText` values it lists are normalized on save. Absent: no check, no normalization on save, WARN at boot |
+| `actions` | none | page actions (`defineAction`, usually `src/actions/index.ts`): `POST /api/actions/:name`, see [Page actions](#page-actions) |
 | `env` | `process.env` | environment for the auth module (tests) |
 
 CORS applies to `GET`, `HEAD`, `OPTIONS` on `/api/content/**` only, without credentials. No other route
@@ -358,8 +359,11 @@ focus returned to the opener, page scroll locked, all closed on navigation). It 
 type ButtonAction =
   | { type: 'overlay'; op: 'open' | 'close' | 'toggle'; target?: string } // close without target: the overlay
                                                                            // containing the button, else the top one
-  | { type: 'scroll'; target: string };                                    // element id, smooth scroll
+  | { type: 'scroll'; target: string }                                     // element id, smooth scroll
+  | { type: 'run'; name: string; params?: Record<string, string | number | boolean | null> }; // a page action
 ```
+
+  `run` is described in [Page actions](#page-actions).
 
   Without `action` a button is the same link as before (byte-identical output). With one it renders
   `<button type="button">` and `href` is ignored. Targets match the overlay name regex; scroll targets
@@ -419,8 +423,8 @@ editors can change them through block fields. Unknown props on these elements ar
 | `Checkbox` | none | `name`; `value` (default `on`); `defaultChecked`, `required`, `disabled` | `label`, `help` |
 | `Switch` | none | `name`; `defaultChecked`, `disabled` | `label`, `help` |
 
-- **Form controls are UI only: they do not submit.** There is no form element, action or server endpoint yet; the
-  controls render native, labelled HTML with their `name` attributes so a later form phase can use them. `name`
+- **Form controls submit only inside a `Form` element** (see [Page actions](#page-actions)): elsewhere they render
+  native, labelled HTML with their `name` attributes and do nothing. `name`
   matches `^[A-Za-z][A-Za-z0-9_-]{0,63}$` (names may repeat). `options` is a static list of 1–100
   `{ value, label }` (`value` non-empty, ≤ 100 characters and unique; `label` a string or localized text).
 - **Button icons:** a Button takes `icon` (an `ICON_NAMES` entry), `iconPosition: 'start' | 'end'` (default
@@ -486,6 +490,156 @@ ignoring case and accents; Enter inserts the first match, `/` or Ctrl/Cmd+K focu
     // … shop2, shop3
   ] }] }
 ```
+
+### Page actions
+
+Developers define actions in code; admins attach them to a Button / Image / Box / Card (`action: { type: 'run' }`) or
+to a `Form` element in the builder and fill their params. A click or a submit then runs the action through one
+lifecycle: client checks, the server work, then what happens on success or error. Each action has two halves,
+because one file cannot hold server code and browser code:
+
+| Half | File | Runs | Registered with |
+|---|---|---|---|
+| server (`defineAction`, `@opencloudcms/core`) | `src/actions/<name>.action.ts`, collected in `src/actions/index.ts` | Nest, `POST /api/actions/:name` | `OpenCloudCmsModule.forRoot({ actions })` |
+| client (`defineActionClient`, `@opencloudcms/client`, optional) | `src/actions/<name>.client.ts`, collected in `src/actions/client.ts` | browser | `<OpenCloudCmsProvider actions={clientActions}>` |
+
+The browser never imports an action file: the builder and the runner read `GET /api/actions/manifest` (name, label,
+param descriptors, `hasInput`, `requireCustomer`, `previewSafe`; public, `Cache-Control: public, max-age=60`).
+`*.client.ts` and `client.ts` are browser-only: keep them out of `tsconfig.server.json` (`opencloudcms init` does).
+
+```ts
+// src/actions/place-order.action.ts
+import { ActionError, defineAction, p } from '@opencloudcms/core';
+
+export default defineAction('place-order', {
+  label: { 'en-US': 'Place order', 'vi-VN': 'Đặt hàng' },
+  params: { productId: p.entryRef('product', { required: true }), qty: p.number({ min: 1, max: 99, default: 1 }) },
+  requireCustomer: true,
+  rateLimit: { perCustomer: 10, perIp: 30, windowSec: 60 },
+  run: async ({ params }, ctx) => {
+    const product = (await ctx.entries.list('product', { status: 'published', filter: { 'documentId[in]': params.productId } })).data[0];
+    if (!product?.price) throw new ActionError('product_unavailable', 'This product is not available');
+    const { data } = await ctx.private.create('order', { /* priced from `product`, owner ctx.customer!.id */ });
+    return { code: data.code };
+  },
+});
+```
+
+`defineAction(name, spec)`: `name` matches `^[a-z][a-z0-9-]{1,47}$`; `sign-in`, `sign-out` and `navigate-back` are
+built-ins and reserved.
+
+| Spec | |
+|---|---|
+| `label` | localized text (`en-US` required), shown in the builder's action picker and the editor tooltip |
+| `params` | `{ [name]: p.* }`, what the admin fills in the builder (below). Unknown keys are refused |
+| `input` | a zod schema of the form data (async refinements allowed); omit for an action without a form (then any non-empty `input` is refused) |
+| `requireCustomer` | default `false`. Without a customer session the call answers `401 unauthenticated` with `signIn` (the storefront login path) |
+| `previewSafe` | default `false`. Whether the runner may really run it in a draft preview (otherwise a toast "Actions are disabled in preview") |
+| `rateLimit` | `{ perIp?, perCustomer?, windowSec }`, fixed windows keyed `action:<name>:ip:<ip>` / `action:<name>:cust:<id>`, `429 rate_limited` with `Retry-After` |
+| `run({ params, input }, ctx)` | the server work; its JSON result (≤ 64 KB) is the answer |
+
+**Params** (`p.*`) are stored in the page and sent by the browser, so the server re-validates every value as untrusted
+input before `run` sees it (an absent optional param is `undefined`, or its `default`):
+
+| | value | builder field |
+|---|---|---|
+| `p.text({ max? })` | string, at most `max` (default 1000) characters | text |
+| `p.number({ min?, max?, default? })` | finite number | number |
+| `p.boolean({ default? })` | boolean | switch |
+| `p.select(options)` | one of `options` | select |
+| `p.entryRef(apiId)` | the id of a **published** entry of `apiId` (checked in the database, in the request's locale) | entry picker, or "Current entry" |
+| `p.overlay()` | an overlay name | text |
+| `p.url()` | a same-site path (`/…`, never `//` or `\`) or an `https:` URL | text |
+
+Every kind takes `{ required?, label? }`. "Current entry" stores `'@entry'`: in a composed block bound to entries of
+that type it becomes the block's entry, in a code block on a detail template the page's route entry. Publishing a
+page refuses `'@entry'` anywhere else (`422 invalid_action_params`, as for other bad params), and `422 unknown_action`
+for an action that is not defined (`{ "force": true }` publishes anyway, as for unknown blocks).
+
+**`ctx`**: `customer` (`{ id }` from the `oc_customer` cookie or a customer bearer token, never an admin session, else
+`null`), `locale` (the page's locale when configured, else the default), `ip`, `userAgent`, `db`, `entries`
+(`EntriesService`), `private` (`PrivateEntriesService`), `page` (`{ documentId, path }` of the published page the
+trigger is on, `path: ''` for a detail template; `null` when unknown) and `requestId` (the request's idempotency id).
+Writes through `ctx.entries` / `ctx.private` run on behalf of the customer (or `system`): entry hooks see it as
+`ctx.actor`. **Reads through `ctx.private` are not scoped to the customer**: filter by your owner field yourself
+(`filter: { customerId: ctx.customer.id }`) before returning private entries. On a "Requires sign-in" page an action
+can still be called without a session: set `requireCustomer` when it needs one.
+
+**Errors.** Throw `new ActionError(code, message, issues?)` to refuse with a reason the visitor may see: `422 { error:
+{ code, message, issues } }`. Issues are `{ path, message }`; `path: ['input', '<field>']` is shown next to that form
+field. Anything else thrown answers `500 action_failed`, logged, its message never sent.
+
+**`POST /api/actions/:name`** body `{ id: <uuid>, params?, input?, page?: { documentId, locale } }` → `200 { ok: true,
+result }`. Order: unknown action `404 unknown_action` → customer → `requireCustomer` (`401 unauthenticated`, body
+also `signIn`) → rate limit (`429`) → `id`, page, params and input validated together (`422 validation_failed`,
+issues `['params', <name>]` / `['input', <field>]` / `['id']`) → `run`. `@Public()`: the admin guard never runs and an
+admin session never counts as a customer. A cookie request must come from the site's origin (the customer `Origin`
+check); the CORS scope "Customer API & sign-in" (Settings > CORS origins) also covers `/api/actions/**`, so a mobile
+app or another domain calls the same actions with a bearer token. Answers are `Cache-Control: no-store`.
+
+**Idempotency.** The runner creates a new UUID for every trigger (click or submit) and sends it as `id`; it never
+retries a request, and a second trigger while one is pending is ignored. So the same `ctx.requestId` reaches `run`
+again only when a caller passes `id` itself and reuses it (`client.actions.run(name, { id, … })` after a network
+error, an app or script that retries, two copies of one request racing). An action that creates something should make
+such a repeat answer the first result: keep `requestId` in a **unique** field of the created entry, look it up (scoped
+to the customer) before creating, and on a `409 unique_violation` whose issue path is `requestId` (two copies at once)
+read the winner. With this pattern a repeated `id` with different params returns the first result (nothing is re-run).
+examples/my-store `src/actions/place-order.action.ts` does exactly this (and retries once with a new order code when
+the conflict is on another unique field).
+
+**Rate limits.** There is no default limit. Give every public write action (`contact-submit`-like, no
+`requireCustomer`) a `perIp` limit: `perCustomer` alone never limits anonymous callers. Customer actions that create
+records (orders) take both, `perCustomer` for one account and `perIp` for many accounts from one address. Counters are
+per process (the same in-memory limiter as sign-in), so with several instances each counts on its own.
+
+**The `Form` element** (Block Builder, "Form" category): a container whose descendants' controls are collected by
+`name` and submitted as `input`. Props: `action` (a `run` action, required) and `resetOnSuccess` (default `true`).
+Only a Button with `submit: true` (allowed only inside a Form, without `href` / `action`) submits it. A Form cannot
+contain a Form. Native constraints (`required`, `type="email"`, `minLength`) run first.
+Values are typed: `number` inputs → number, Checkbox → boolean (with a `value` other than `on`: that value when
+ticked), Switch → boolean, several controls of one name → an array, empty or disabled → omitted. It renders a plain `<form data-ocms-action="<name>">`
+with a `<noscript>` hint: forms need JavaScript.
+
+**Lifecycle** (one runner, `ActionRunner` of `@opencloudcms/client`, for buttons, forms and `useAction`): trigger →
+collect `{ id, name, params, input, page }` → auth gate (a `requireCustomer` action with no session sends the
+visitor to the provider's `signInPath` with `returnTo` = this page, or opens a `sign-in` overlay when the page has one)
+→ client `beforeRun` (may change the request or cancel) → pending (trigger disabled, `aria-busy`, double triggers
+ignored) → the server → `onSuccess` / `onError` client hook, else the default (forms: reset and a success toast;
+buttons: nothing; errors: field errors next to the fields and an error toast) → settled. A `401` from the server
+(session expired since the page loaded) sends the visitor to sign in, no toast. Every phase dispatches a bubbling DOM
+event `opencloudcms:action` with `detail: { name, phase, ok?, code? }` on the trigger. See the
+`@opencloudcms/client` README for the client half.
+
+**Editor and preview.** On the editor canvas triggers do not run (they show "Runs <label>"). In a draft preview only
+`previewSafe` actions run; the built-ins `sign-in` and `navigate-back` always do.
+
+#### Page Access and page hooks
+
+- Page setting **Access** (page field `access`, shared across locales): `public` (default) or `customer` ("Requires
+  sign-in"), on standard pages and detail templates. A base page with `customer` is refused (`422
+  base_page_access`). The public by-path API answers a `customer` page to a request without a valid customer session
+  with `200 { access: 'customer' }` and no content; `createCmsPage` forwards the visitor's `oc_customer` cookie to the
+  loopback API and redirects such visitors to `/api/customer/auth/login?returnTo=<path>`. These answers are
+  `no-store`, `Vary: Cookie, Authorization`, and collection lists never return `customer` pages' content. That a page
+  exists at a path is not secret.
+- **Page hooks** (`@opencloudcms/core/blocks/next`), server code run for every published page render, after the
+  Access check and after a detail template's entry is resolved; never in the editor or a draft preview:
+
+```tsx
+// app/(site)/[[...path]]/page.tsx
+import { createCmsPage, definePageHooks } from '@opencloudcms/core/blocks/next';
+
+const pageHooks = definePageHooks({
+  beforeRender: ({ path, locale, page, entry, customer }) => {
+    if (page.detailApiId === 'product' && entry?.active === false) return { notFound: true };
+    // or return { redirect: '/somewhere' }; nothing renders the page
+  },
+});
+const cms = createCmsPage({ blocks, pageHooks });
+```
+
+  `customer` is the signed-in customer or `null` (always set on a `customer` page); with `pageHooks` every published
+  render asks the API for it once.
 
 ### Collection lists and detail pages
 

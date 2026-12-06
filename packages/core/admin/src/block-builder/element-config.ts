@@ -32,6 +32,8 @@ export interface PropDef {
   numeric?: boolean;
   /** Number options are seconds (Carousel `autoplay`). */
   seconds?: boolean;
+  /** `action` props: only "Run an action" (a Form's). */
+  runOnly?: boolean;
 }
 
 const spacing = (name: string): PropDef => ({ name, kind: 'spacing' });
@@ -78,7 +80,7 @@ export const ELEMENT_PROPS: Record<ComposedElement, readonly PropDef[]> = {
   ],
   Button: [
     select('variant', BUTTON_VARIANTS), select('size', ['sm', 'default', 'lg']), { name: 'icon', kind: 'icon', optional: true },
-    select('iconPosition', ['start', 'end']), bool('iconOnly'), ACTION,
+    select('iconPosition', ['start', 'end']), bool('iconOnly'), bool('submit'), ACTION,
   ],
   Badge: [select('variant', ['default', 'secondary', 'outline', 'destructive'])],
   Price: [{ name: 'showCurrency', kind: 'boolean' }],
@@ -121,6 +123,8 @@ export const ELEMENT_PROPS: Record<ComposedElement, readonly PropDef[]> = {
   Radio: [CONTROL_NAME, OPTIONS, select('orientation', ['vertical', 'horizontal']), DEFAULT_VALUE, REQUIRED, DISABLED],
   Checkbox: [CONTROL_NAME, { name: 'value', kind: 'text', optional: true, labelKey: 'checkboxValue' }, bool('defaultChecked'), REQUIRED, DISABLED],
   Switch: [CONTROL_NAME, bool('defaultChecked'), DISABLED],
+  // Page actions goal 6: the action it runs (run only) and whether it clears after a successful run.
+  Form: [{ ...ACTION, runOnly: true }, bool('resetOnSuccess')],
 };
 
 /** The item element of Accordion / Tabs (added with "Add item" / "Add tab", never from the palette). */
@@ -171,6 +175,14 @@ export const ELEMENT_DEFAULTS: Partial<Record<ComposedElement, Record<string, un
   Radio: { name: 'choice', options: OPTION_DEFAULTS, orientation: 'vertical', bind: { label: text('Choose') } },
   Checkbox: { name: 'agree', value: 'on', bind: { label: text('Checkbox') } },
   Switch: { name: 'enabled', bind: { label: text('Switch') } },
+  // A starting point: one field and the button that sends it (the action is picked in the panel).
+  Form: {
+    resetOnSuccess: true,
+    children: [
+      { type: 'Input', props: { name: 'email', type: 'email', required: true, bind: { label: text('Email') } } },
+      { type: 'Button', props: { submit: true, bind: { label: text('Send') } } },
+    ],
+  },
   // The key and the content type are filled when it is dropped (`fillListDefaults`); the item template is a Card.
   CollectionList: {
     limit: 12,
@@ -208,7 +220,7 @@ export const STYLE_SECTIONS: Record<ComposedElement, readonly StyleSection[]> = 
   Dropdown: PLAIN, Tooltip: PLAIN, Accordion: WIDE, AccordionItem: [], Tabs: WIDE, TabPanel: [], Carousel: WIDE,
   Icon: ['margin', 'textColor', 'visibility', 'span'],
   CollectionList: WIDE,
-  Input: WIDE, Textarea: WIDE, Select: WIDE, Combobox: WIDE, Radio: WIDE, Checkbox: WIDE, Switch: WIDE,
+  Input: WIDE, Textarea: WIDE, Select: WIDE, Combobox: WIDE, Radio: WIDE, Checkbox: WIDE, Switch: WIDE, Form: WIDE,
 };
 
 export const LAYOUT_ELEMENTS: readonly ComposedElement[] = ['Box', 'Stack', 'Columns', 'Grid', 'Card', 'Slot'];
@@ -216,15 +228,15 @@ export const LAYOUT_ELEMENTS: readonly ComposedElement[] = ['Box', 'Stack', 'Col
 export const REGION_ELEMENTS: readonly ComposedElement[] = ['Region', 'PageContent'];
 /** The "Interactive" palette category (spec §3). */
 export const INTERACTIVE_PALETTE: readonly ComposedElement[] = ['Dropdown', 'Tooltip', 'Accordion', 'Tabs', 'Carousel', 'Icon'];
-/** The "Form" palette category: the 7 form controls. */
-export const FORM_PALETTE: readonly ComposedElement[] = FORM_CONTROL_ELEMENTS;
+/** The "Form" palette category: the Form element and the 7 form controls. */
+export const FORM_PALETTE: readonly ComposedElement[] = ['Form', ...FORM_CONTROL_ELEMENTS];
 /** The "Data" palette category (hidden in a collection-bound block: one model per block). */
 export const DATA_PALETTE: readonly ComposedElement[] = ['CollectionList'];
 export const CONTENT_ELEMENTS: readonly ComposedElement[] = COMPOSED_ELEMENTS.filter(
   (e) =>
     !LAYOUT_ELEMENTS.includes(e) && !REGION_ELEMENTS.includes(e) && e !== 'Overlay'
     && !INTERACTIVE_PALETTE.includes(e) && !FORM_PALETTE.includes(e) && !ITEM_ELEMENTS.includes(e)
-    && !DATA_PALETTE.includes(e),
+    && !DATA_PALETTE.includes(e) && e !== 'Form',
 );
 
 /** Translated label, or `fallback` when the key is missing. */
@@ -328,7 +340,7 @@ function propField(p: PropDef, opts: BuilderConfigOptions): Field {
     case 'pattern':
       return { type: 'custom', label, render: opts.pattern, metadata: { pattern: p.pattern ?? 'anchor', required: p.pattern === 'name' } } as Field;
     case 'action':
-      return { type: 'custom', label, render: opts.action } as Field;
+      return { type: 'custom', label, render: opts.action, ...(p.runOnly ? { metadata: { runOnly: true } } : {}) } as Field;
     case 'regionLabel':
       return { type: 'custom', label, render: opts.regionLabel } as Field;
     case 'options':
@@ -374,6 +386,8 @@ export function slotRules(el: ComposedElement, collection: boolean): { allow?: s
   if (el === 'Overlay') add([...REGION_ELEMENTS, ...INTERACTIVE_CONTAINERS]);
   if (el === 'Dropdown') add(['Dropdown', ...REGION_ELEMENTS]);
   if (el === 'Tooltip') add(['Tooltip', 'Dropdown', ...FORM_CONTROL_ELEMENTS]);
+  // A Form may not contain a Form (deeper nesting is reported by the spec validation).
+  if (el === 'Form') add(['Form']);
   // Templates: refused when their root breaks a direct-child rule or they contain an element refused at any depth.
   const deep: string[] = [...(collection || el === 'CollectionList' ? IN_LIST_REFUSED : []), ...(el === 'Dropdown' ? ['Dropdown'] : [])];
   add(templatesRefused(out, deep));
@@ -390,6 +404,13 @@ export interface PaletteState {
 }
 
 type PaletteCategory = { title?: string; components: string[]; visible?: boolean };
+
+/** Whether item `id` sits inside a Form (at any depth) in the builder's Puck data. */
+export function insideForm(data: BuilderPuckData | null | undefined, id: unknown): boolean {
+  if (id === undefined || id === null) return false;
+  const index = indexPuck(data);
+  return pathOf(index, String(id)).slice(1).some((a) => index.get(a)?.item.type === 'Form');
+}
 
 /** Template component names offered in the palette. */
 function templateNames(collection: boolean): string[] {
@@ -452,6 +473,15 @@ function ownChange(
     if (props.filter !== undefined) out.filter = undefined;
     if (props.sort !== undefined) out.sort = undefined;
   }
+  // A submit Button sends its Form: no action, no link of its own.
+  if (el === 'Button' && props.submit === true) {
+    if (props.action !== undefined) out.action = undefined;
+    const bind = props.bind as Record<string, unknown> | undefined;
+    if (bind && bind.href !== undefined) {
+      const { href: _href, ...rest } = bind;
+      out.bind = rest;
+    }
+  }
   // An emptied optional select / text drops the prop (the schema refuses empty values).
   for (const p of ELEMENT_PROPS[el]) if (p.optional && props[p.name] === '') out[p.name] = undefined;
   // A default value that is no longer one of the options is dropped.
@@ -477,7 +507,16 @@ export function buildBuilderConfig(opts: BuilderConfigOptions): Config {
       inline: true,
       // `count` (legacy Columns) is a field only while the node still has it.
       ...(opts.collection && REGION_ELEMENTS.includes(el) ? { permissions: { insert: false } } : {}),
-      resolveFields: (data: { props: Record<string, unknown> }, params: { fields: Record<string, Field> }) => {
+      resolveFields: (data: { props: Record<string, unknown> }, params: { fields: Record<string, Field>; appState?: { data?: unknown } }) => {
+        // Button: "Sends the form" only inside a Form; a submit Button has no action of its own.
+        if (el === 'Button') {
+          const { submit, action, ...rest } = params.fields;
+          // A stray submit Button (outside a Form) keeps the toggle so it can be turned off; the builder also clears it.
+          if (data.props.submit !== true && !insideForm(params.appState?.data as BuilderPuckData | undefined, data.props.id)) {
+            return { ...rest, ...(action ? { action } : {}) };
+          }
+          return data.props.submit === true ? { ...rest, submit } : { ...rest, submit, ...(action ? { action } : {}) };
+        }
         // Overlay `side` applies to a drawer only.
         if (el === 'Overlay' && data.props.variant !== 'drawer') {
           const { side: _side, ...rest } = params.fields;

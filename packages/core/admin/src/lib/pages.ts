@@ -19,6 +19,8 @@ export interface PageEntry {
   isDefault?: boolean | null;
   /** Detail templates: the content type whose entries they render. */
   detailApiId?: string | null;
+  /** Pages and detail templates: `customer` = requires sign-in (page-actions goal 10). Absent before 0010. */
+  access?: 'public' | 'customer' | null;
   /** Pages: the base page choice (`null` = the default base page). */
   layout?: PageLayout;
   [k: string]: unknown;

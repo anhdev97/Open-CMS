@@ -29,6 +29,7 @@ import { t } from '../i18n';
 import { useLocale } from '../i18n/hooks';
 import { api } from '../lib/api';
 import { ApiError } from '../lib/api-error';
+import { actionIssueNames } from '../lib/actions';
 import { useCan } from '../lib/can';
 import { pickEditorLocale } from '../lib/locales';
 import { useAdminNavigate, useAdminParams } from '../lib/nav';
@@ -176,7 +177,7 @@ function Editor({ documentId, locale, defaultLocale, locales, entry, theme, base
   const canPublish = !migration && (can('content.update') || can('content.publish'));
 
   const [initial, setInitial] = useState<PuckData>(() =>
-    toEditorData({ title: entry.title, path: entry.path, seo: entry.seo as PageSeo | null, layout: entry.layout ?? null }, missing ? EMPTY : stored.data, kind),
+    toEditorData({ title: entry.title, path: entry.path, seo: entry.seo as PageSeo | null, layout: entry.layout ?? null, access: entry.access }, missing ? EMPTY : stored.data, kind),
   );
   const [puckKey, setPuckKey] = useState(0);
   const [offerCopy, setOfferCopy] = useState(missing && stored.status === 'ok');
@@ -383,6 +384,11 @@ function Editor({ documentId, locale, defaultLocale, locales, entry, theme, base
       if (e instanceof ApiError && e.code === 'unknown_block') {
         const names = e.issues.map((i) => (i as { path?: unknown[] }).path?.[0]).filter(Boolean).join(', ');
         toast.error(t('pageEditor.publishUnknownBlocks', { names }));
+      } else if (e instanceof ApiError && e.code === 'unknown_action') {
+        const names = e.issues.map((i) => (i as { path?: unknown[] }).path?.[0]).filter(Boolean).join(', ');
+        toast.error(t('pageEditor.publishUnknownActions', { names }));
+      } else if (e instanceof ApiError && e.code === 'invalid_action_params') {
+        toast.error(t('pageEditor.publishInvalidActions', { names: actionIssueNames(e.issues) }));
       } else toast.error(errorMessage(e));
     } finally {
       setPublishing(false);
@@ -390,8 +396,8 @@ function Editor({ documentId, locale, defaultLocale, locales, entry, theme, base
   }, [autosave, documentId, locale, kind]);
 
   const copyFromDefault = () => {
-    const { title, path, seo, layout: own } = fromEditorData(latest.current, registry, storedSeo, kind);
-    const next = toEditorData({ title, path, seo, layout: own ?? null }, stored.data, kind);
+    const { title, path, seo, layout: own, access } = fromEditorData(latest.current, registry, storedSeo, kind);
+    const next = toEditorData({ title, path, seo, layout: own ?? null, access }, stored.data, kind);
     setOfferCopy(false);
     setInitial(next);
     setPuckKey((k) => k + 1);

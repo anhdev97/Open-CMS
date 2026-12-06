@@ -1,6 +1,6 @@
 import { Inject, Injectable, type NestMiddleware } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
-import { OPENCLOUDCMS_OPTIONS, type ResolvedOpenCloudCmsOptions } from '../options';
+import { CORS_ALLOWED_HEADERS, CorsOriginsService } from '@opencloudcms/oauth2';
 import { ContentRegistry } from '../registry.service';
 
 /** `/api/content/<segment>` routes that are not content types (`@opencloudcms/assets`' public asset lookup). */
@@ -18,25 +18,28 @@ function contentSegment(url: string): string | null {
 }
 
 /**
- * CORS for the public delivery API only: exact origins from `cors.origins`, read-only methods, no credentials.
+ * CORS for the public delivery API only: origins allowed with content scope by `CorsOriginsService` (the
+ * admin-managed ones and `cors.origins` from code config, spec goal 14), read-only methods, no credentials, always
+ * `Vary: Origin`.
  * Only routes the public API serves get CORS headers and a 204 preflight: for an unknown or private apiId the
  * preflight answers the same 404 as a GET (and no CORS headers), so a private type cannot be told from a missing one.
  */
 @Injectable()
 export class ContentCorsMiddleware implements NestMiddleware {
-  private readonly origins: ReadonlySet<string>;
-
   constructor(
-    @Inject(OPENCLOUDCMS_OPTIONS) options: ResolvedOpenCloudCmsOptions,
     @Inject(ContentRegistry) private readonly registry: ContentRegistry,
-  ) {
-    this.origins = new Set(options.cors?.origins ?? []);
-  }
+    @Inject(CorsOriginsService) private readonly corsOrigins: CorsOriginsService,
+  ) {}
 
   use(req: Request, res: Response, next: NextFunction): void {
-    const origin = req.headers.origin;
-    // The response depends on Origin whenever CORS is configured, so shared caches must key on it.
-    if (this.origins.size > 0) res.vary('Origin');
+    this.handle(req, res, next).catch(next);
+  }
+
+  private async handle(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const raw = req.headers.origin;
+    const origin = Array.isArray(raw) ? raw[0] : raw;
+    // The admin can allow an origin at any time, so the response always depends on Origin: shared caches key on it.
+    res.vary('Origin');
     const segment = contentSegment(req.originalUrl ?? req.url);
     const served = segment !== null && (NON_TYPE_SEGMENTS.has(segment) || this.registry.isPublic(segment));
     if (!served) {
@@ -48,10 +51,10 @@ export class ContentCorsMiddleware implements NestMiddleware {
       next();
       return;
     }
-    if (origin && this.origins.has(origin)) {
+    if (origin && (await this.corsOrigins.allows(origin, 'content'))) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Allow-Headers', CORS_ALLOWED_HEADERS);
       res.setHeader('Access-Control-Max-Age', '600');
     }
     if (req.method === 'OPTIONS') {

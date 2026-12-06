@@ -902,8 +902,12 @@ describe('examples/my-store storefront', () => {
     expect(out).toContain('data-ocms-dropdown');
   });
 
-  it('ContactModal: a contact form layout (name, email, tel, topic, message, newsletter, Send) that does not submit', async () => {
+  it('ContactModal: a contact Form (name, email, tel, topic, message, newsletter, Send) running contact-submit', async () => {
     const s = await spec('ContactModal');
+    const [form] = one(s.tree, 'Form');
+    expect(form.props).toEqual({ action: { type: 'run', name: 'contact-submit' }, resetOnSuccess: true });
+    // Every control is inside the Form (collected by name when it submits).
+    expect(nodes(form).filter((n) => ['Input', 'Select', 'Textarea', 'Checkbox'].includes(n.el))).toHaveLength(6);
     const controls = nodes(s.tree).filter((n) => ['Input', 'Select', 'Textarea', 'Checkbox'].includes(n.el));
     expect(controls.map((n) => [n.el, n.props?.name, n.props?.type])).toEqual([
       ['Input', 'name', 'text'],
@@ -915,10 +919,10 @@ describe('examples/my-store storefront', () => {
     ]);
     const send = (await buttons('ContactModal')).find((b) => b.bind?.label && 'name' in b.bind.label && b.bind.label.name === 'sendLabel');
     expect(send).toBeDefined();
+    // The Form's submit button: no action or link of its own (the Form runs the action).
+    expect(send!.props?.submit).toBe(true);
     expect(send!.props?.action).toBeUndefined();
     expect(send!.bind?.href).toBeUndefined();
-    // Inert (layout only): no hover style, so it does not look clickable.
-    expect(send!.style?.hover).toBeUndefined();
     const out = render(defineComposedBlock(s), { ...defaults(s), name: 'lien-he', _locale: 'vi-VN' });
     expect(out).toContain('name="name"');
     expect(out).toMatch(/type="email"[^>]*name="email"|name="email"[^>]*type="email"/);
@@ -927,7 +931,17 @@ describe('examples/my-store storefront', () => {
     expect(out).toMatch(/<textarea[^>]*name="message"/);
     expect(out).toMatch(/type="checkbox"[^>]*name="newsletter"|name="newsletter"[^>]*type="checkbox"/);
     expect(out).toContain('Đơn hàng');
-    expect(out).not.toContain('<form');
+    expect(out).toMatch(/<form[^>]*data-ocms-action="contact-submit"/);
+    expect(out).toMatch(/<button type="submit"[^>]*>Gửi|<button type="submit"[^>]*>[^<]*Send/);
+  });
+
+  it('ProductTabs: a Buy button running place-order for the bound product', async () => {
+    const s = await spec('ProductTabs');
+    const buy = (await buttons('ProductTabs')).find((b) => b.bind?.label && 'name' in b.bind.label && b.bind.label.name === 'buyLabel');
+    expect(buy?.props?.action).toEqual({ type: 'run', name: 'place-order', params: { productId: '@entry' } });
+    expect(s.fields.buyLabel).toMatchObject({ kind: 'text', default: 'Buy now' });
+    const out = render(defineComposedBlock(s), { ...defaults(s), entry: { documentId: '11111111-1111-4111-8111-111111111111', name: 'Shirt' } });
+    expect(out).toContain('Buy now');
   });
 
   it('HomeBanner: a Carousel of 3 slides with autoplay; all slides in the server HTML', async () => {

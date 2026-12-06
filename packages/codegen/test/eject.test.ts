@@ -197,6 +197,51 @@ describe('printEjectedBlockTsx', () => {
     expect(coll).toMatchObject({ baseFilter: { active: 'true', stock: '3' }, defaultSort: 'createdAt:desc', lockLimit: true, limit: 8, sortable: true });
   });
 
+  it('an entryRef param bound to the current entry ejects as h.action(…, entry) (resolved like the renderer)', () => {
+    const run = { type: 'run', name: 'add-to-cart', params: { product: '@entry', qty: 1 } };
+    const spec: ComposedBlockSpec = {
+      ...singleSpec,
+      fields: {},
+      tree: {
+        el: 'Stack',
+        children: [
+          { el: 'Card', props: { action: run }, children: [{ el: 'Heading', bind: { text: { from: 'entry', path: 'name' } } }] },
+          { el: 'Button', props: { label: 'Buy', action: run } },
+        ],
+      },
+    };
+    const { source } = same(spec, [{ entry: { documentId: 'd1', name: 'A' }, _locale: 'en-US' }]);
+    expect(source).toContain("action={h.action({ type: 'run', name: 'add-to-cart', params: { product: '@entry', qty: 1 } }, entry)}");
+    expect(blocks.composedHelpers.action(run as never, { documentId: 'd1' })).toEqual({ ...run, params: { product: 'd1', qty: 1 } });
+    // Without the binding the literal is kept as before.
+    expect(printEjectedBlockTsx({ ...spec, tree: { el: 'Button', props: { label: 'Go', action: { type: 'run', name: 'sign-in' } } } })).toContain("action={{ type: 'run', name: 'sign-in' }}");
+  });
+
+  it('ejects a Form (action, resetOnSuccess, locale, style) and submit Buttons; renders identically', () => {
+    const spec: ComposedBlockSpec = {
+      ...singleSpec,
+      fields: {},
+      binding: undefined,
+      tree: {
+        el: 'Form',
+        props: { action: { type: 'run', name: 'contact-submit' }, resetOnSuccess: false, anchorId: 'contact' },
+        style: { margin: { t: '4', r: '0', b: '4', l: '0' } },
+        children: [
+          { el: 'Input', props: { name: 'email', type: 'email', required: true }, bind: { label: { from: 'const', value: 'Email' } } },
+          { el: 'Button', props: { label: 'Send', submit: true } },
+        ],
+      },
+    };
+    const { source } = same(spec, [{ _locale: 'en-US' }, { _locale: 'vi-VN' }]);
+    expect(source).toContain('<ui.Form');
+    expect(source).toContain("action={{ type: 'run', name: 'contact-submit' }}");
+    expect(source).toContain('resetOnSuccess={false}');
+    expect(source).toMatch(/<ui\.Button[^>]*\bsubmit\b/);
+    const out = html(loadEjected(source), { _locale: 'en-US' });
+    expect(out).toMatch(/^<form id="contact"[^>]*data-reset-on-success="false"[^>]*method="post"/);
+    expect(out).toContain('<button type="submit"');
+  });
+
   it('single: renders identically (entry, missing entry, editor placeholder, locales)', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { source } = same(singleSpec, [
@@ -386,6 +431,13 @@ describe('printEjectedBlockTsx: my-store composed blocks', () => {
       expect((source.match(/ style=\{/g) ?? []).length).toBe(styled(spec.tree));
     });
   }
+
+  it('blocks with run actions or a Form keep the editor scope (inert triggers on the canvas); others do not', () => {
+    for (const name of ['product-tabs', 'contact-modal']) {
+      expect(printEjectedBlockTsx(loadSpec(name))).toContain('h.editor(props) ? <ui.ActionScope mode="editor">{out}</ui.ActionScope> : out;');
+    }
+    expect(printEjectedBlockTsx(loadSpec('store-hero'))).not.toContain('ActionScope');
+  });
 });
 
 const layoutSpec: ComposedBlockSpec = {

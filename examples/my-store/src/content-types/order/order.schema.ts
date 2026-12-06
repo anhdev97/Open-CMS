@@ -20,5 +20,12 @@ export default defineContentType({
     total: f.money({ id: 'fld_order_total', readOnly: true }),
     // Asset fields of a private type store private files (no /media URL, permission-checked download).
     invoice: f.asset({ id: 'fld_order_invoice', accept: ['application/pdf'] }),
+    // The storefront customer who placed the order (src/store/orders.controller.ts sets it from the signed-in
+    // customer, never from the request). Indexed: GET /api/store/orders filters on it.
+    customerId: f.text({ id: 'fld_order_customer', readOnly: true, indexed: true }),
+    // The page action request id (`ctx.requestId`) of an order placed by the `place-order` action
+    // (src/actions/place-order.action.ts): a retry of the same click finds this order instead of making another.
+    // Unique, so two concurrent retries cannot both insert. Empty for orders made elsewhere.
+    requestId: f.text({ id: 'fld_order_request', readOnly: true, unique: true }),
   },
 });

@@ -101,7 +101,7 @@ export class WorkflowService {
   }
 
   /** submit / withdraw / reject. */
-  async transition(def: ContentTypeDefinition, documentId: string, action: Exclude<WorkflowAction, 'publish' | 'approve'>, user: Actor, note?: unknown) {
+  async transition(def: ContentTypeDefinition, documentId: string, action: Exclude<WorkflowAction, 'publish' | 'approve'>, user: Actor, note?: unknown, guard?: (trx: Kysely<any>) => Promise<void>) {
     if (action === 'withdraw' && !has(user, 'content.submit') && !has(user, 'content.publish')) {
       throw new AuthError('forbidden', 403, 'Missing permission: content.publish');
     }
@@ -129,15 +129,17 @@ export class WorkflowService {
       const row = await this.lock(trx, def, documentId);
       const next = nextState(row.state, action);
       if (next === null || next === 'cleared') throw invalid(action, row.state);
+      if (action === 'withdraw' && row.submitted_by !== user.id && !has(user, 'content.publish')) {
+        throw new AuthError('forbidden', 403, 'Missing permission: content.publish');
+      }
+      // Every check passed and the row is locked: the caller's guard (beforeTransition hooks) may still refuse.
+      await guard?.(trx);
       const where = (q: any) => q.where('api_id', '=', def.apiId).where('document_id', '=', documentId);
       if (action === 'submit') {
         await where(
           trx.updateTable(T).set({ state: next, submitted_by: user.id, submitted_at: sql`now()`, reviewed_by: null, reviewed_at: null, note: null }),
         ).execute();
       } else if (action === 'withdraw') {
-        if (row.submitted_by !== user.id && !has(user, 'content.publish')) {
-          throw new AuthError('forbidden', 403, 'Missing permission: content.publish');
-        }
         await where(trx.updateTable(T).set({ state: next, note: null })).execute();
       } else {
         await where(trx.updateTable(T).set({ state: next, reviewed_by: user.id, reviewed_at: sql`now()`, note: text })).execute();

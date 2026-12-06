@@ -1,8 +1,8 @@
-import { Inject, Injectable } from '@nestjs/common';
 import type * as openid from 'openid-client';
 import type { OAuth2Config } from '../config/schema';
-import { ADMIN_CLIENT_ID, OAUTH2_CONFIG } from '../constants';
-import { ADMIN_SCOPES, adminClientSecret, issuerFor } from '../provider/provider.factory';
+import { ADMIN_CLIENT_ID, CUSTOMER_SCOPES, STOREFRONT_CLIENT_ID } from '../constants';
+import { ADMIN_SCOPES, issuerFor } from '../provider/provider.factory';
+import { deriveKey, type KeyPurpose } from '../security/crypto';
 
 export type OpenidClientModule = typeof openid;
 
@@ -15,7 +15,37 @@ export interface TokenSet {
   expiresIn?: number;
   /** `sub` of the validated ID token (code exchange only). */
   sub?: string;
+  /** `amr` of the validated ID token (code exchange only; customer interactions set it, Ruling R2). */
+  amr?: string[];
 }
+
+/**
+ * Which confidential client a BFF is. The secret is `deriveKey(OPENCLOUDCMS_SECRET, secretLabel)` as base64url,
+ * the same derivation the provider uses for the client's static metadata.
+ */
+export interface OidcClientOptions {
+  clientId: string;
+  secretLabel: KeyPurpose;
+  /** Callback path on the public origin, e.g. `/api/auth/callback`. */
+  redirectPath: string;
+  scopes: readonly string[];
+}
+
+/** `opencloudcms-admin` (secret label as `adminClientSecret`). */
+export const ADMIN_OIDC_CLIENT: OidcClientOptions = {
+  clientId: ADMIN_CLIENT_ID,
+  secretLabel: 'client-secret',
+  redirectPath: '/api/auth/callback',
+  scopes: ADMIN_SCOPES,
+};
+
+/** `opencloudcms-storefront`, the site's customer BFF (secret label as `storefrontClientSecret`). */
+export const STOREFRONT_OIDC_CLIENT: OidcClientOptions = {
+  clientId: STOREFRONT_CLIENT_ID,
+  secretLabel: 'client-secret-storefront',
+  redirectPath: '/api/customer/auth/callback',
+  scopes: CUSTOMER_SCOPES,
+};
 
 let cachedModule: OpenidClientModule | undefined;
 // A real dynamic import that tsc (module: commonjs) does not rewrite into require().
@@ -61,15 +91,24 @@ export function internalFetch(
   };
 }
 
-/** The BFF as a confidential OIDC client (`opencloudcms-admin`) of its own provider (spec D2, §6.3). */
-@Injectable()
+/**
+ * A BFF as a confidential OIDC client of its own provider (spec D2, §6.3): `opencloudcms-admin` (the default,
+ * registered under this class token) or `opencloudcms-storefront` (CUSTOMER_OIDC_CLIENT).
+ */
 export class OidcClient {
   private config?: Promise<openid.Configuration>;
 
-  constructor(@Inject(OAUTH2_CONFIG) private readonly cfg: OAuth2Config) {}
+  constructor(
+    private readonly cfg: OAuth2Config,
+    private readonly client: OidcClientOptions = ADMIN_OIDC_CLIENT,
+  ) {}
+
+  get clientId(): string {
+    return this.client.clientId;
+  }
 
   get redirectUri(): string {
-    return `${this.cfg.publicUrl}/api/auth/callback`;
+    return `${this.cfg.publicUrl}${this.client.redirectPath}`;
   }
 
   /** Lazy discovery at `${publicUrl}/oauth2`, cached; a failed discovery is retried on the next call. */
@@ -88,9 +127,9 @@ export class OidcClient {
     const insecure = new URL(this.cfg.publicUrl).protocol === 'http:';
     return client.discovery(
       new URL(issuerFor(this.cfg)),
-      ADMIN_CLIENT_ID,
+      this.client.clientId,
       { redirect_uris: [this.redirectUri], response_types: ['code'], id_token_signed_response_alg: 'ES256' },
-      client.ClientSecretBasic(adminClientSecret(this.cfg)),
+      client.ClientSecretBasic(deriveKey(this.cfg.secret, this.client.secretLabel).toString('base64url')),
       {
         // openid-client refuses http issuers unless asked; only for an http publicUrl (dev/tests).
         execute: insecure ? [client.allowInsecureRequests] : [],
@@ -101,15 +140,15 @@ export class OidcClient {
 
   /**
    * Authorization URL as the browser sees it (public origin). Always `prompt=login` (C1): the BFF session
-   * is the only authentication the admin client accepts, so a surviving provider session must never
-   * re-authenticate a browser whose BFF session was logged out or expired.
+   * is the only authentication a BFF client accepts, so a surviving provider session (of this or the other
+   * realm) must never re-authenticate a browser whose BFF session was logged out or expired.
    */
   async buildLoginUrl(p: { state: string; nonce: string; codeChallenge: string; loginHint?: string }): Promise<URL> {
     const client = await loadOpenidClient();
     const params: Record<string, string> = {
       redirect_uri: this.redirectUri,
       response_type: 'code',
-      scope: ADMIN_SCOPES.join(' '),
+      scope: this.client.scopes.join(' '),
       state: p.state,
       nonce: p.nonce,
       code_challenge: p.codeChallenge,
@@ -129,9 +168,11 @@ export class OidcClient {
       expectedNonce: p.nonce,
       idTokenExpected: true,
     });
-    const sub = res.claims()?.sub;
+    const claims = res.claims();
+    const sub = claims?.sub;
     if (!sub) throw new Error('ID token without sub');
-    return { ...toTokenSet(res), sub };
+    const amr = Array.isArray(claims?.amr) ? claims.amr.filter((v): v is string => typeof v === 'string') : undefined;
+    return { ...toTokenSet(res), sub, ...(amr ? { amr } : {}) };
   }
 
   async refresh(refreshToken: string): Promise<TokenSet> {

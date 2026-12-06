@@ -48,20 +48,35 @@ export class InteractionService {
     return interaction;
   }
 
+  /** The client id of the interaction bound to this browser (same checks as `details`). */
+  async clientIdOf(req: unknown, res: unknown, uid: string): Promise<string> {
+    const interaction = await this.details(req, res, uid);
+    const clientId = interaction.params?.client_id;
+    return typeof clientId === 'string' ? clientId : '';
+  }
+
   /**
    * Records a successful login for `uid` and returns the provider's resume URL
    * (`<issuer>/auth/<uid>`). The redirect is NOT written to `res`; the SPA navigates to it. The
    * opencloudcms-admin grant (4 scopes) is created by `loadExistingGrant` on resume, so no consent
    * prompt follows.
    */
-  async finishLogin(req: unknown, res: unknown, uid: string, userId: string): Promise<{ redirectTo: string }> {
+  async finishLogin(
+    req: unknown,
+    res: unknown,
+    uid: string,
+    userId: string,
+    opts: { amr?: string[] } = {},
+  ): Promise<{ redirectTo: string }> {
     await this.details(req, res, uid);
+    // Admin logins pass no amr, so their result stays `{ login: { accountId } }` (Ruling R2 is customer-only).
+    const login = opts.amr ? { accountId: userId, amr: opts.amr } : { accountId: userId };
     let redirectTo: string;
     try {
       redirectTo = await this.providers.provider.interactionResult(
         req,
         res,
-        { login: { accountId: userId } },
+        { login },
         { mergeWithLastSubmission: false },
       );
     } catch (e) {

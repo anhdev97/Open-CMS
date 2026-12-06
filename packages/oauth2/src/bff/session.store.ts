@@ -1,16 +1,14 @@
 import { randomBytes } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
 import { sql, type Kysely, type Selectable } from 'kysely';
 import type { OAuth2Config } from '../config/schema';
-import { AUTH_SETTINGS, OAUTH2_CONFIG, OAUTH2_DB } from '../constants';
 import type { AuthSessionsTable, AuthTables } from '../db/types';
 import { deriveKey, open, seal, sha256 } from '../security/crypto';
-import type { AuthSettingsProvider } from '../settings/settings.provider';
 import type { TokenSet } from './oidc-client';
 
 /** A BFF session with its tokens opened. Expiry is NOT checked here (the guard does that). */
 export interface SessionRow {
   idHash: string;
+  /** The session's owner: `user_id` (admin) or `customer_id` (customer), per the store's `ownerColumn`. */
   userId: string;
   accessToken: string;
   refreshToken?: string;
@@ -29,19 +27,47 @@ const TOUCH_INTERVAL_MS = 60_000;
 /** How long a claimed refresh lease is valid (R18). */
 export const REFRESH_LEASE_SEC = 10;
 
-/** Server-side store of BFF sessions (`auth_sessions`, spec §4). The browser only holds the cookie value. */
-@Injectable()
+/** Session lifetimes of one realm: admin reads them from the auth settings, customers from `storefront.ttl`. */
+export interface SessionTtlSource {
+  getTtls(): Promise<{ sessionIdle: number; sessionAbsolute: number }>;
+}
+
+/** Which table a store keeps its sessions in; both tables have the same columns apart from the owner column. */
+export type SessionTable =
+  | { table: 'auth_sessions'; ownerColumn: 'user_id' }
+  | { table: 'auth_customer_sessions'; ownerColumn: 'customer_id' };
+
+export const ADMIN_SESSION_TABLE: SessionTable = { table: 'auth_sessions', ownerColumn: 'user_id' };
+export const CUSTOMER_SESSION_TABLE: SessionTable = { table: 'auth_customer_sessions', ownerColumn: 'customer_id' };
+
+/** A row of either session table, the owner column read generically. */
+type AnySessionRow = Omit<Selectable<AuthSessionsTable>, 'user_id'>;
+
+/**
+ * Server-side store of BFF sessions (`auth_sessions` for admin, spec §4; `auth_customer_sessions` for the
+ * site's customers). The browser only holds the cookie value. Registered through factories: the admin store
+ * under its class token (and ADMIN_SESSIONS), the customer store under CUSTOMER_SESSIONS.
+ */
 export class SessionStore {
   private readonly key: Buffer;
+  /** Queries name the table at runtime; both tables share their columns, so the builder is typed loosely. */
+  private readonly db: Kysely<any>;
+  private readonly table: SessionTable['table'];
+  private readonly ownerColumn: SessionTable['ownerColumn'];
 
   constructor(
-    @Inject(OAUTH2_DB) private readonly db: Kysely<AuthTables>,
-    @Inject(OAUTH2_CONFIG) cfg: OAuth2Config,
-    @Inject(AUTH_SETTINGS) private readonly settings: AuthSettingsProvider,
+    db: Kysely<AuthTables>,
+    cfg: OAuth2Config,
+    private readonly settings: SessionTtlSource,
+    where: SessionTable = ADMIN_SESSION_TABLE,
   ) {
+    this.db = db as Kysely<any>;
     this.key = deriveKey(cfg.secret, 'token');
+    this.table = where.table;
+    this.ownerColumn = where.ownerColumn;
   }
 
+  /** `userId` is the owner: an admin user id or a customer id, per the store's table. */
   async create(
     userId: string,
     tokens: TokenSet,
@@ -52,10 +78,10 @@ export class SessionStore {
     const idHash = sha256(cookieValue);
     const now = new Date();
     await this.db
-      .insertInto('auth_sessions')
+      .insertInto(this.table)
       .values({
         id_hash: idHash,
-        user_id: userId,
+        [this.ownerColumn]: userId,
         access_token_enc: seal(this.key, tokens.accessToken),
         refresh_token_enc: tokens.refreshToken ? seal(this.key, tokens.refreshToken) : null,
         id_token_enc: tokens.idToken ? seal(this.key, tokens.idToken) : null,
@@ -78,7 +104,7 @@ export class SessionStore {
 
   /** Same as get(), by `sha256(cookie)`. */
   async getByHash(idHash: string): Promise<SessionRow | undefined> {
-    const row = await this.db.selectFrom('auth_sessions').selectAll().where('id_hash', '=', idHash).executeTakeFirst();
+    const row = await this.db.selectFrom(this.table).selectAll().where('id_hash', '=', idHash).executeTakeFirst();
     return row ? this.toRow(row) : undefined;
   }
 
@@ -89,7 +115,7 @@ export class SessionStore {
    */
   async claimRefresh(idHash: string): Promise<SessionRow | undefined> {
     const row = await this.db
-      .updateTable('auth_sessions')
+      .updateTable(this.table)
       .set({ refresh_lease_until: sql<Date>`now() + make_interval(secs => ${REFRESH_LEASE_SEC})` })
       .where('id_hash', '=', idHash)
       .where((eb) => eb.or([eb('refresh_lease_until', 'is', null), eb('refresh_lease_until', '<', sql<Date>`now()`)]))
@@ -105,7 +131,7 @@ export class SessionStore {
   async completeRefresh(idHash: string, tokens: TokenSet): Promise<void> {
     const now = new Date();
     await this.db
-      .updateTable('auth_sessions')
+      .updateTable(this.table)
       .set({
         access_token_enc: seal(this.key, tokens.accessToken),
         access_expires_at: accessExpiry(now, tokens),
@@ -119,7 +145,7 @@ export class SessionStore {
 
   /** Releases the lease without changing tokens (refresh failed or turned out unnecessary). */
   async releaseRefresh(idHash: string): Promise<void> {
-    await this.db.updateTable('auth_sessions').set({ refresh_lease_until: null }).where('id_hash', '=', idHash).execute();
+    await this.db.updateTable(this.table).set({ refresh_lease_until: null }).where('id_hash', '=', idHash).execute();
   }
 
   /** Slides the idle expiry to min(now + idle, absolute); a no-op if last seen < 60 s before `now`. */
@@ -127,7 +153,7 @@ export class SessionStore {
     const ttl = await this.settings.getTtls();
     const idle = new Date(now.getTime() + ttl.sessionIdle * 1000);
     await this.db
-      .updateTable('auth_sessions')
+      .updateTable(this.table)
       .set({
         last_seen_at: now,
         idle_expires_at: sql<Date>`least(${idle}::timestamptz, absolute_expires_at)`,
@@ -153,15 +179,23 @@ export class SessionStore {
     return row?.grant_id ?? undefined;
   }
 
-  async delete(idHash: string): Promise<void> {
-    await this.db.deleteFrom('auth_sessions').where('id_hash', '=', idHash).execute();
+  /** Deletes every session of `ownerId` (a user or customer id, per the store's table), except `exceptIdHash`. */
+  async deleteByOwner(ownerId: string, exceptIdHash?: string): Promise<void> {
+    let q = this.db.deleteFrom(this.table).where(this.ownerColumn, '=', ownerId);
+    if (exceptIdHash) q = q.where('id_hash', '<>', exceptIdHash);
+    await q.execute();
   }
 
-  private toRow(r: Selectable<AuthSessionsTable>): SessionRow {
+  async delete(idHash: string): Promise<void> {
+    await this.db.deleteFrom(this.table).where('id_hash', '=', idHash).execute();
+  }
+
+  private toRow(raw: unknown): SessionRow {
+    const r = raw as AnySessionRow;
     const opt = (v: string | null) => (v ? open(this.key, v) : undefined);
     return {
       idHash: r.id_hash,
-      userId: r.user_id,
+      userId: (raw as Record<string, string>)[this.ownerColumn]!,
       accessToken: opt(r.access_token_enc) ?? '',
       refreshToken: opt(r.refresh_token_enc),
       idToken: opt(r.id_token_enc) ?? '',

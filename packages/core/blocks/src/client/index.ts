@@ -3,6 +3,8 @@ export { isOverlayOpen, openOverlay, closeOverlay, toggleOverlay, closeAllOverla
 export { useOverlay } from './useOverlay';
 export { OverlayTrigger } from './OverlayTrigger';
 export { ActionButton } from './ActionButton';
+export { ActionScope, useActionScope, type ActionMode, type ActionPage, type ActionScopeValue } from './action-scope';
+export { Form, collectFormInput, type FormProps } from './Form';
 export { closeAllDropdowns } from './dropdown-store';
 export { Dropdown, type DropdownProps, type DropdownDisplay, type DropdownPlacement } from './Dropdown';
 export { Tabs, type TabsProps, type TabsPanel, type TabsVariant, type TabsAlign } from './Tabs';

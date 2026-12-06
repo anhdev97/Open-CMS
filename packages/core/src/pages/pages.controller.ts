@@ -1,5 +1,7 @@
-import { BadRequestException, Body, Controller, Get, Header, Inject, Param, ParseUUIDPipe, Put, Query } from '@nestjs/common';
-import { RequirePermission } from '@opencloudcms/oauth2';
+import { BadRequestException, Body, Controller, Get, Header, Inject, Param, ParseUUIDPipe, Put, Query, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { CustomerAuthenticator, RequirePermission } from '@opencloudcms/oauth2';
+import { hasCustomer, isCustomerPage, perVisitor } from './access';
 import { PagesService } from './pages.service';
 
 /**
@@ -8,11 +10,27 @@ import { PagesService } from './pages.service';
  */
 @Controller('api/content/opencloudcmsPage')
 export class PublicPagesController {
-  constructor(@Inject(PagesService) private readonly pages: PagesService) {}
+  constructor(
+    @Inject(PagesService) private readonly pages: PagesService,
+    @Inject(CustomerAuthenticator) private readonly customers: CustomerAuthenticator,
+  ) {}
 
+  /**
+   * A `customer` page (or detail template) without a valid customer session: `200 { access: 'customer' }`, no
+   * content and no route entry (the website redirects to sign-in). With one: the whole answer. Both `no-store`,
+   * `Vary: Cookie, Authorization`. Public pages: unchanged, no customer lookup.
+   */
   @Get('by-path')
-  byPath(@Query('path') path?: string, @Query('locale') locale?: string) {
-    return this.pages.byPath('published', path, locale);
+  async byPath(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Query('path') path?: string,
+    @Query('locale') locale?: string,
+  ) {
+    const r = await this.pages.byPath('published', path, locale);
+    if (!isCustomerPage(r.data)) return r;
+    perVisitor(res);
+    return (await hasCustomer(this.customers, req, res)) ? r : { access: 'customer' as const };
   }
 
   /** `{ data: { [apiId]: { path, slugField? } } }`: detail paths of the content types the public API serves. */

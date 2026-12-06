@@ -8,7 +8,8 @@
 // popup) and hides the footer.
 // Builder components (spec 2026-11-26): the header has a two-level "Shop" menu (Dropdown) whose links go to the
 // category pages `/shop/ao`, `/shop/quan`, `/shop/phu-kien`; the home page adds a banner carousel (HomeBanner) and an
-// FAQ (Faq). Placeholder copy only.
+// FAQ (Faq). Placeholder copy only. StoreHeader's slot holds HeaderAccount (src/blocks/header-account): "Sign in" /
+// the customer's name and "Sign out" ("Đăng nhập" / "Đăng xuất" in vi-VN) at the right of the header on every page.
 // Collection lists and detail pages (spec 2026-11-27): `product` has a detail page `/products/{slug}`, so the seed
 // creates one template page, "Product detail" (ProductTabs without a picked entry: it shows the product of the URL,
 // then ProductStrip, whose cards link there), instead of a page per product: products added later get a page too.
@@ -17,6 +18,9 @@
 // Without any product yet it first publishes three sample products (two on sale, one not), each with a photo uploaded to
 // the media library (scripts/seed-assets/*.webp, crops of public/files/store-editorial.webp). With --force, sample
 // products (by slug) that have no image yet get theirs too.
+// Page actions (spec 2026-11-30): the template's ProductTabs has a "Buy now" ("Mua ngay") button running `place-order`
+// for the product of the URL, the ContactModal's form runs `contact-submit`, and `/account/welcome` (Access "Requires
+// sign-in") is only shown to signed-in customers. The module below registers src/actions so publishing them passes.
 // Run after `opencloudcms migrate:up`:  pnpm seed:pages
 // A page that already exists at one of these paths (in the default locale), or a base page titled "Store", is left
 // untouched, unless --force (`pnpm seed:pages -- --force`): then its content, title, SEO and layout are replaced, it
@@ -42,6 +46,8 @@ async function main() {
   const { default: config } = await import('../opencloudcms.config');
   const { default: blocks } = await import('../src/blocks');
   const { contentTypes } = await import('../src/generated');
+  // Pages use page actions (the product page's Buy button, the contact form): publishing checks them.
+  const { actions } = await import('../src/actions');
 
   @Module({
     imports: [
@@ -52,6 +58,7 @@ async function main() {
         web: { enabled: false },
         schemaEditable: false,
         pages: { blocks: blockManifest(blocks) },
+        actions,
         // Same media storage as src/app.module.ts, so seeded photos are served at /media.
         assets: { provider: 'local', local: { root: path.join(root, 'assets'), publicBaseUrl: '/media' } },
       }),
@@ -142,7 +149,11 @@ async function main() {
 
     // The base page "Store": the frame every page below sits in (none sets `layout.baseId`, so the default base).
     const pagesService = app.get(PagesService);
-    type Nav = { nav: [string, string, string]; shop: [string, string, string]; contact: string; menu: string };
+    type Nav = {
+      nav: [string, string, string]; shop: [string, string, string]; contact: string; menu: string;
+      /** Labels of the HeaderAccount block in StoreHeader's slot (sign in / sign out). */
+      account: { signInLabel: string; signOutLabel: string };
+    };
     /** Labels of the two-level menu, the same in the header and in the drawer (links: the block defaults). */
     const navLabels = (h: Nav) => ({
       nav1Label: h.nav[0], nav2Label: h.nav[1], nav3Label: h.nav[2], shop1Label: h.shop[0], shop2Label: h.shop[1], shop3Label: h.shop[2],
@@ -151,7 +162,8 @@ async function main() {
       content(
         item('StoreFrame', {
           region__header: [
-            item('StoreHeader', { ...navLabels(header), contactLabel: header.contact, menuLabel: header.menu }),
+            // The header's account entry (sign in / the customer's name + sign out): HeaderAccount in its slot.
+            item('StoreHeader', { ...navLabels(header), contactLabel: header.contact, menuLabel: header.menu, slot: [item('HeaderAccount', header.account)] }),
             // Overlays take no space: the ☰ button toggles the drawer, the Contact buttons open the popup.
             item('MobileMenu', { name: 'menu-mobile', title: menu, ...navLabels(header) }),
             item('ContactModal', { name: 'lien-he', ...modal }),
@@ -165,7 +177,7 @@ async function main() {
       body: 'Có câu hỏi về đơn hàng, kích cỡ hay đổi trả? Hãy viết hoặc gọi cho chúng mình, chúng mình trả lời trong một ngày.',
       phone: '028 1234 5678',
       closeLabel: 'Đóng',
-      // The contact form layout (UI only: it does not send yet).
+      // The contact form: a Form element running the `contact-submit` page action (src/actions).
       nameLabel: 'Họ tên',
       emailLabel: 'Email',
       phoneLabel: 'Số điện thoại',
@@ -179,12 +191,20 @@ async function main() {
     const base = {
       kind: 'base',
       title: 'Store',
-      content: frame({ nav: ['Home', 'Shop', 'About'], shop: ['Tops', 'Trousers', 'Accessories'], contact: 'Contact', menu: '☰ Menu' }, {}, 'Menu', {}),
+      content: frame(
+        { nav: ['Home', 'Shop', 'About'], shop: ['Tops', 'Trousers', 'Accessories'], contact: 'Contact', menu: '☰ Menu', account: { signInLabel: 'Sign in', signOutLabel: 'Sign out' } },
+        {},
+        'Menu',
+        {},
+      ),
       translations: {
         'vi-VN': {
           title: 'Cửa hàng',
           content: frame(
-            { nav: ['Trang chủ', 'Cửa hàng', 'Giới thiệu'], shop: ['Áo', 'Quần', 'Phụ kiện'], contact: 'Liên hệ', menu: '☰ Danh mục' },
+            {
+              nav: ['Trang chủ', 'Cửa hàng', 'Giới thiệu'], shop: ['Áo', 'Quần', 'Phụ kiện'], contact: 'Liên hệ', menu: '☰ Danh mục',
+              account: { signInLabel: 'Đăng nhập', signOutLabel: 'Đăng xuất' },
+            },
             viModal,
             'Danh mục',
             {
@@ -252,6 +272,8 @@ async function main() {
       a4: 'Giặt ở 30 °C, phơi trong bóng râm và ủi khi vải còn hơi ẩm.',
     };
     const viTabs = {
+      // The button running the `place-order` page action for the product of the page (en-US: "Buy now").
+      buyLabel: 'Mua ngay',
       badge: 'Miễn phí giao hàng',
       badgeTip: 'Miễn phí giao hàng toàn Việt Nam cho đơn từ 500.000 ₫.',
       descriptionTab: 'Mô tả',
@@ -414,6 +436,30 @@ async function main() {
           item('Heading', { text: 'About my-store', level: 1 }),
           item('Text', { content: '<p>my-store is the example project of OpenCloudCMS. Edit this page in the admin under Pages.</p>' }),
         ),
+      },
+      {
+        // Access "Requires sign-in" (page-actions goal 10): signed-out visitors are sent to /account/login and come
+        // back here. /account itself is a hand-written Next route (app/(site)/account), which a CMS page cannot shadow.
+        title: 'Members',
+        path: '/account/welcome',
+        access: 'customer',
+        seo: { title: 'Members - my-store' },
+        content: content(
+          item('Heading', { text: 'Welcome back', level: 1 }),
+          item('Text', { content: '<p>Only signed-in customers see this page. Your orders and details are on your account page.</p>' }),
+          item('ButtonGroup', { align: 'left', buttons: [{ label: 'Your account', link: { kind: 'url', href: '/account' }, variant: 'default' }] }),
+        ),
+        translations: {
+          'vi-VN': {
+            title: 'Thành viên',
+            seo: { title: 'Thành viên - my-store' },
+            content: content(
+              item('Heading', { text: 'Chào mừng bạn quay lại', level: 1 }),
+              item('Text', { content: '<p>Chỉ khách hàng đã đăng nhập mới xem được trang này. Đơn hàng và thông tin của bạn ở trang tài khoản.</p>' }),
+              item('ButtonGroup', { align: 'left', buttons: [{ label: 'Tài khoản của bạn', link: { kind: 'url', href: '/account' }, variant: 'default' }] }),
+            ),
+          },
+        },
       },
       {
         title: 'Landing',

@@ -85,7 +85,7 @@ describe('HTTP layer owned by core', () => {
       expect(res.headers.get('access-control-allow-origin')).toBe(ALLOWED);
       expect(res.headers.get('vary')).toMatch(/Origin/i);
       expect(res.headers.get('access-control-allow-methods')).toBe('GET, HEAD, OPTIONS');
-      expect(res.headers.get('access-control-allow-headers')).toBe('Content-Type');
+      expect(res.headers.get('access-control-allow-headers')).toBe('Authorization, Content-Type');
       expect(res.headers.get('access-control-max-age')).toBe('600');
       expect(res.headers.get('access-control-allow-credentials')).toBeNull();
     });
@@ -123,6 +123,63 @@ describe('HTTP layer owned by core', () => {
     it('adds no CORS headers outside /api/content', async () => {
       const res = await call('/api/admin/content-types', { method: 'OPTIONS', headers: { origin: ALLOWED } });
       expect(res.headers.get('access-control-allow-origin')).toBeNull();
+    });
+  });
+
+  describe('CORS origins managed in the admin (oauth2 auth_cors_origins)', () => {
+    const PUBLIC = '/api/content/opencloudcmsPage';
+    const addOrigin = async (body: Record<string, unknown>) => {
+      const res = await postJson('/api/admin/cors-origins', JSON.stringify(body));
+      expect(res.status).toBe(201);
+      return (await res.json()).data as { id: string };
+    };
+    const remove = (id: string) => call(`/api/admin/cors-origins/${id}`, { method: 'DELETE', headers: { cookie, origin: t.url } });
+
+    it('/api/content honours a DB origin with content scope, not one with customer scope only', async () => {
+      const content = await addOrigin({ origin: 'https://content.example', allowContent: true });
+      const customer = await addOrigin({ origin: 'https://shop.example', allowCustomer: true });
+      const get = await call(PUBLIC, { headers: { origin: 'https://content.example' } });
+      expect(get.headers.get('access-control-allow-origin')).toBe('https://content.example');
+      expect(get.headers.get('access-control-allow-methods')).toBe('GET, HEAD, OPTIONS');
+      expect(get.headers.get('access-control-allow-credentials')).toBeNull();
+      const pre = await call(PUBLIC, { method: 'OPTIONS', headers: { origin: 'https://shop.example' } });
+      expect(pre.status).toBe(204);
+      expect(pre.headers.get('access-control-allow-origin')).toBeNull();
+      // Config origins stay valid next to DB ones.
+      expect((await call(PUBLIC, { headers: { origin: ALLOWED } })).headers.get('access-control-allow-origin')).toBe(ALLOWED);
+      expect((await remove(content.id)).status).toBe(204);
+      expect((await remove(customer.id)).status).toBe(204);
+      // Immediately after the instance's own write.
+      expect((await call(PUBLIC, { headers: { origin: 'https://content.example' } })).headers.get('access-control-allow-origin')).toBeNull();
+    });
+
+    it('lists the code-config origins read-only next to the stored ones', async () => {
+      const res = await call('/api/admin/cors-origins', { headers: { cookie } });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: [], config: [ALLOWED] });
+    });
+
+    it('/api/store/** gets the customer scope: preflight 204 with customer methods; others get no CORS', async () => {
+      const shop = await addOrigin({ origin: 'https://store.example', allowCustomer: true });
+      const content = await addOrigin({ origin: 'https://reader.example', allowContent: true });
+      const pre = await call('/api/store/orders', {
+        method: 'OPTIONS',
+        headers: { origin: 'https://store.example', 'access-control-request-method': 'POST' },
+      });
+      expect(pre.status).toBe(204);
+      expect(pre.headers.get('access-control-allow-origin')).toBe('https://store.example');
+      expect(pre.headers.get('access-control-allow-methods')).toBe('GET, POST, PATCH, DELETE, OPTIONS');
+      expect(pre.headers.get('access-control-allow-headers')).toBe('Authorization, Content-Type');
+      expect(pre.headers.get('access-control-allow-credentials')).toBeNull();
+      expect(pre.headers.get('vary')).toMatch(/Origin/i);
+      for (const origin of ['https://reader.example', ALLOWED]) {
+        const other = await call('/api/store/orders', { method: 'OPTIONS', headers: { origin } });
+        expect(other.status).toBe(204);
+        expect(other.headers.get('access-control-allow-origin')).toBeNull();
+        expect(other.headers.get('vary')).toMatch(/Origin/i);
+      }
+      await remove(shop.id);
+      await remove(content.id);
     });
   });
 });

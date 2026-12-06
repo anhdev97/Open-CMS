@@ -2,12 +2,13 @@
 // reserved props, the missing-field warning, detail links and the single/collection/list wrappers. Ejected blocks import them from
 // `@opencloudcms/core/blocks` so they render exactly like the composed block they came from.
 // Isomorphic: no hooks, no browser or Node globals.
-import { Fragment, type ReactNode } from 'react';
-import { localizedText, OVERLAY_NAME_RE, parseDetailPath, SLUG_RE, type Locale, type LocalizedText, type NodeStyle } from '@opencloudcms/schema';
+import { Fragment, type CSSProperties, type ReactNode } from 'react';
+import { localizedText, OVERLAY_NAME_RE, parseDetailPath, resolveActionEntry, SLUG_RE, type ButtonAction, type Locale, type LocalizedText, type NodeStyle } from '@opencloudcms/schema';
 import { Grid, Stack } from '../ui/layout';
 import { Text } from '../ui/content';
 import { Carousel } from '../client/Carousel';
 import { safeHref } from '../ui/href';
+import { styleAttr, styleProps } from '../ui/style';
 import { LIST_LAYOUT_SUFFIX } from '../define';
 import type { DetailPaths } from '../types';
 import { entryUrl, isPresent, readDate, readEntryImage, readEntryMoney, readHref, readText } from './values';
@@ -241,4 +242,17 @@ export const composedHelpers = {
   collection,
   list,
   overlayName,
+  /** `className` and `style` of a block-level element's node style (the Form element, as the renderer draws it). */
+  blockStyle: (style: NodeStyle | undefined): { className?: string; style?: CSSProperties } => {
+    const sp = styleProps(style, 'block');
+    return { className: sp.className || undefined, style: styleAttr(sp) };
+  },
+  /**
+   * `action` with its current-entry params (`CURRENT_ENTRY`) set to `entry`'s documentId; without an entry they stay
+   * bound (the trigger sends the page's entry or drops them), as in the renderer.
+   */
+  action: (a: ButtonAction, entry: object | null | undefined): ButtonAction => {
+    const id = isObj(entry) ? entry.documentId : undefined;
+    return typeof id === 'string' ? resolveActionEntry(a, id) : a;
+  },
 };

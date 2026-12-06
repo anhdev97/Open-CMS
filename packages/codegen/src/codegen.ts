@@ -160,6 +160,14 @@ function renderValidators(defs: ContentTypeDefinition[]): string {
   return out.join('\n');
 }
 
+function renderClient(defs: ContentTypeDefinition[]): string {
+  const pub = defs.filter((d) => !d.private);
+  const names = pub.map((d) => pascal(d.apiId));
+  const imp = names.length ? `import type { ${names.join(', ')} } from './types';\n` : '';
+  const map = pub.map((d) => `${d.apiId}: ${pascal(d.apiId)}`).join('; ');
+  return `${HEADER}import { createContentApi } from '@opencloudcms/client';\n${imp}\n/** Typed storefront content client (public content types only). */\nexport const cms = createContentApi<{ ${map} }>();\n`;
+}
+
 function renderIndex(): string {
   return `${HEADER}export * from './types';\nexport * from './tables';\nexport * from './registry';\nexport * from './validators';\n`;
 }
@@ -176,6 +184,7 @@ export function generateCode(defs: ContentTypeDefinition[], generatedDir: string
     { path: path.join(generatedDir, 'tables.ts'), content: renderTables(sorted) },
     { path: path.join(generatedDir, 'registry.ts'), content: renderRegistry(sorted) },
     { path: path.join(generatedDir, 'validators.ts'), content: renderValidators(sorted) },
+    { path: path.join(generatedDir, 'client.ts'), content: renderClient(sorted) },
     { path: path.join(generatedDir, 'index.ts'), content: renderIndex() },
   ];
 }

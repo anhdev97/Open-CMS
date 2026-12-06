@@ -91,7 +91,88 @@ export interface AuthAuditEventsTable {
   actor_id: string | null;
   ip: string | null;
   user_agent: string | null;
+  customer_id: string | null;
   meta: ColumnType<Record<string, unknown>, string | Record<string, unknown> | undefined, string | Record<string, unknown>>;
+}
+
+export interface AuthCustomersTable {
+  id: Generated<string>;
+  name: string | null;
+  password_hash: string | null;
+  status: Generated<string>; // 'active' | 'disabled'
+  last_login_at: NullableTimestamp;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface AuthCustomerIdentifiersTable {
+  id: Generated<string>;
+  customer_id: string;
+  kind: 'email' | 'phone';
+  /** Normalized (lower-cased email / E.164 phone). */
+  value: string;
+  verified_at: NullableTimestamp;
+  created_at: Timestamp;
+}
+
+export interface AuthCustomerOtpsTable {
+  id: Generated<string>;
+  purpose: 'login' | 'reset' | 'verify';
+  kind: 'email' | 'phone';
+  value: string;
+  code_hash: string;
+  attempts: Generated<number>;
+  expires_at: Date | string;
+  consumed_at: NullableTimestamp;
+  created_at: Timestamp;
+  ip: string | null;
+}
+
+export interface AuthCustomerSessionsTable {
+  id_hash: string;
+  customer_id: string;
+  access_token_enc: string | null;
+  refresh_token_enc: string | null;
+  id_token_enc: string | null;
+  access_expires_at: NullableTimestamp;
+  idle_expires_at: Date | string;
+  absolute_expires_at: Date | string;
+  created_at: Timestamp;
+  last_seen_at: Timestamp;
+  ip: string | null;
+  user_agent: string | null;
+  refresh_lease_until: NullableTimestamp;
+}
+
+export interface CustomerKindMethods {
+  enabled: boolean;
+  otp: boolean;
+  password: boolean;
+}
+
+export interface CustomerMethods {
+  email: CustomerKindMethods;
+  phone: CustomerKindMethods;
+}
+
+export interface AuthCustomerSettingsTable {
+  /** Always 1. */
+  id: number;
+  methods: Json<CustomerMethods>;
+  updated_at: Timestamp;
+  updated_by: string | null;
+}
+
+export interface AuthCorsOriginsTable {
+  id: Generated<string>;
+  /** Normalized: lower-case, no trailing slash. */
+  origin: string;
+  label: Generated<string>;
+  allow_content: Generated<boolean>;
+  allow_customer: Generated<boolean>;
+  redirect_uris: Generated<string[]>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
 }
 
 export interface AuthTables {
@@ -104,4 +185,10 @@ export interface AuthTables {
   auth_sessions: AuthSessionsTable;
   auth_signing_keys: AuthSigningKeysTable;
   auth_audit_events: AuthAuditEventsTable;
+  auth_customers: AuthCustomersTable;
+  auth_customer_identifiers: AuthCustomerIdentifiersTable;
+  auth_customer_otps: AuthCustomerOtpsTable;
+  auth_customer_sessions: AuthCustomerSessionsTable;
+  auth_customer_settings: AuthCustomerSettingsTable;
+  auth_cors_origins: AuthCorsOriginsTable;
 }

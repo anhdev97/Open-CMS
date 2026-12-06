@@ -23,6 +23,8 @@ const ROUTE_PERMISSIONS: Partial<Record<RouteId, Permission>> = {
   settingsContentTypeEdit: 'settings.content-types',
   settingsContentGroups: 'settings.content-types',
   settingsLanguages: 'settings.languages',
+  settingsCustomerSignIn: 'settings.customer-auth',
+  settingsCors: 'settings.cors',
   settingsBlocks: 'settings.content-types',
   settingsTheme: 'settings.content-types',
   blockEditor: 'settings.content-types',

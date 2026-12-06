@@ -59,7 +59,7 @@ import { bindListPlaceholders, expandTemplates } from '../block-builder/template
 import { ListField } from '../block-builder/ListField';
 import { bindScope, detailPathsOf, detailTypesOf, fillListDefaults, listSampleBinding, puckLists, treeLists } from '../block-builder/collection-list';
 import { LIST_KEY_PROP } from '../block-builder/tree-puck';
-import { hoistOverlay, isEmptyTree, keepOverlayRoot, puckRegionNames, puckToTree, treeToPuck, type BuilderPuckData } from '../block-builder/tree-puck';
+import { dropStraySubmit, hoistOverlay, isEmptyTree, keepOverlayRoot, puckRegionNames, puckToTree, treeToPuck, type BuilderPuckData } from '../block-builder/tree-puck';
 
 const READ_ONLY = { drag: false, duplicate: false, delete: false, edit: false, insert: false };
 const SAMPLE_DEBOUNCE_MS = 300;
@@ -330,7 +330,9 @@ function Builder({ meta, types: allTypes, detail, theme, startKind = 'block' }: 
     // New CollectionLists get a free key (`list`, `list2`, …) and a content type.
     const filled = fillListDefaults(prev, placed ?? next, listDefaults.current.fields, listDefaults.current.apiId) ?? placed;
     // A list that got its content type: the "List with heading" placeholder texts bind to the type's fields.
-    const fixed = bindListPlaceholders(prev, filled ?? next, listDefaults.current.types) ?? filled;
+    const bound = bindListPlaceholders(prev, filled ?? next, listDefaults.current.types) ?? filled;
+    // A submit Button moved out of its Form becomes a plain Button again.
+    const fixed = dropStraySubmit(bound ?? next) ?? bound;
     latest.current = fixed ?? next;
     setTree(puckToTree(latest.current));
     if (fixed) queueMicrotask(() => getPuck.current?.().dispatch({ type: 'setData', data: fixed as unknown as Data }));

@@ -26,7 +26,7 @@ schema files ──► validate ──► diff with migrations/_snapshot.json �
 | Layer | What | Who owns it |
 |---|---|---|
 | **Core** (`packages/*`) | `@opencloudcms/schema`: DSL, field registry, physical mapping · `@opencloudcms/codegen`: diff engine, migration + code generator · `@opencloudcms/db`: system migrations, migrator · `@opencloudcms/core`: NestJS module (content engine, APIs, builder) and the admin UI as Next App Router modules (`@opencloudcms/core/admin`), served at `/admin` by a Next app embedded in the Nest process · `@opencloudcms/oauth2`: login and user management · `@opencloudcms/cli`: the `opencloudcms` command, incl. `opencloudcms init` | this repo, published to npm |
-| **Implementation** (`examples/my-store`) | `src/content-types/**/*.schema.ts` (source of truth), `src/generated/*` (generated, never edit), `src/extensions/*` (your hooks, never overwritten), `migrations/*` | your project |
+| **Implementation** (`examples/my-store`) | `src/content-types/**/*.schema.ts` (source of truth), `src/generated/*` (generated, never edit), `src/extensions/*` (your entry and auth hooks, never overwritten), `migrations/*` | your project |
 
 ## Quick start
 
@@ -186,6 +186,8 @@ In production, set `schemaEditable: false`: schema changes go through git and `o
 | `GET/PUT /api/admin/locales` | website languages (`src/locales.ts`; `PUT` only with `schemaEditable`) |
 | `GET/PUT /api/admin/content-groups` | sidebar groups of content types (`src/content-groups.ts`; `PUT` only with `schemaEditable`) |
 | `PATCH /api/auth/me` `{ locale }` | admin language of the signed-in user (`null` = follow the browser) |
+| `GET /api/admin/customers` · `PATCH …/:id` · `GET/PUT /api/admin/customer-auth/settings` · `/api/admin/cors-origins` | storefront customers, sign-in methods, CORS origins ([Storefront customers](#storefront-customers)) |
+| `/api/customer/**` · `/oauth2/interaction/:uid/customer/*` | customer sign-in and account ([`packages/oauth2/README.md`](packages/oauth2/README.md#customer-endpoints)) |
 
 A `locale` or `fallback` that is not enabled in `locales` answers 400 `locale_not_enabled`.
 Filtering and sorting are only allowed on `indexed`/`unique` fields, so every storefront query hits an index.
@@ -306,7 +308,8 @@ and references leave them out, entries are never published (no review, locales o
 fields are written only by server code through the injectable `PrivateEntriesService`, and their asset fields store
 **private files**: no `/media` URL, sniffed against the field's `accept`, downloadable only by signed-in users with
 `content.read`, deleted with the entry. `examples/my-store` has a private `order` type (`code`, `orderStatus`,
-readOnly `items` and `total`, a PDF `invoice`): `pnpm --filter my-store seed:orders` creates two orders with a
+readOnly `items`, `total` and `customerId`, a PDF `invoice`), placed by signed-in shoppers through
+`POST /api/store/orders` (see [Storefront customers](#storefront-customers)): `pnpm --filter my-store seed:orders` creates two orders with a
 generated placeholder invoice (`-- --force` recreates them). Code that lists content for the public (webhooks,
 search, a sitemap, a custom renderer) must skip private types. Details:
 [`packages/core/README.md`](packages/core/README.md#private-content-types).
@@ -383,6 +386,8 @@ union of the groups' permissions, recomputed on every request. The permissions a
 | `content.submit` | submit for review / withdraw (`review: true` types) |
 | `content.publish` | approve & publish, reject, unpublish, edit while In review, publish directly (any type) |
 | `settings.users` · `settings.groups` · `settings.content-types` · `settings.languages` | the Settings pages |
+| `settings.customer-auth` · `settings.cors` | Settings > Customer sign-in, Settings > CORS origins |
+| `customers.read` · `customers.manage` | the customers API (list, read / disable, rename) |
 
 Seed groups: **Super Admin** (`super-admin`, a system group that always has every permission and cannot be
 edited or deleted; the last active Super Admin cannot be removed), **Contenter** (`content.read/create/update/
@@ -397,6 +402,77 @@ Draft → **Submit** (`content.submit`) → In review (locked for the submitter,
 shown to the author until the next submit). A `content.publish` holder can also publish a draft directly.
 Without `review`, `content.update` is enough to publish. The admin shows a Status column, a "Pending review"
 filter and a pending count on the home page for reviewers.
+
+## Storefront customers
+
+A storefront's shoppers are **customers**, a separate account realm from admin users: a customer session never
+works on an admin route, and an admin session never works on a customer route. The embedded OAuth2/OIDC server
+serves several clients: the admin, the site's own BFF (`opencloudcms-storefront`, cookie `oc_customer`), mobile apps
+(`opencloudcms-storefront-mobile`, PKCE + bearer tokens) and browser storefronts on another domain
+(`opencloudcms-storefront-web`). Customers sign in with a **phone number or email**, by **one-time code or
+password**; the first code sign-in of an unknown identifier creates the account. The admin chooses which kinds and
+methods are on (Settings > Customer sign-in) and which other origins may call the API (Settings > CORS origins).
+
+```ts
+// src/app.module.ts
+OpenCloudCmsModule.forRoot({
+  // ...
+  auth: { storefront: { enabled: true } },     // login page: /account/login (storefront.loginPath)
+  authHooks: [authHooks],                      // src/extensions/auth.hooks.ts
+  otp: {                                       // dev: fixed code 123456, printed in the server log
+    generator: new FixedOtpGenerator('123456'),
+    senders: { sms: new ConsoleOtpSender(), email: new ConsoleOtpSender() },
+  },
+});
+```
+
+OTP creation (`generator`) and delivery (`senders`, one per channel: plug in your SMS gateway and mailer) are separate.
+With `NODE_ENV=production` the app refuses to boot with `FixedOtpGenerator`, or with an enabled kind whose channel has
+no sender or a `ConsoleOtpSender`.
+
+Project routes for customers go under `/api/store/**` (`/api/customer/**` belongs to the framework; customer-scope
+CORS for project routes covers `/api/store/**` only, so keep them there if another origin calls them) and use
+`@CustomerAuth()` + `@CurrentCustomer()`; write private entries on the customer's behalf with
+`PrivateEntriesService.create(apiId, data, { customer: { id } })` (the entry hooks then see
+`ctx.actor = { kind: 'customer', id }`).
+
+`examples/my-store` has the whole flow: `/account/login` (shows only the enabled methods), `/account` (orders, quick
+order, set/change password, sign out), `/account/orders/<code>`, `POST/GET /api/store/orders` (`src/store`: prices
+read from the published products, `customerId` from the signed-in customer, others' orders are 404), an
+`order.hooks.ts` with `afterCreate` and an `auth.hooks.ts`. Its storefront (with the fixed code `123456` and
+console senders) is on only when `OPENCLOUDCMS_DEV_OTP=1` is set, which `pnpm --filter my-store dev` does, and never
+with `NODE_ENV=production` (`src/dev-otp.ts`); started any other way, `/api/customer/**` answers 404. Run it, open
+`/account`, sign in with `0912345678` and the code `123456` from the server log, place an order, and find it in the
+admin's Order list with its `customerId`. On `/account`, add an email (a code is sent to it too), set a password, and
+sign in again with that email and the password. Details: [`packages/oauth2/README.md`](packages/oauth2/README.md#customer-sign-in-storefront).
+
+## Storefront code
+
+Website code that calls the backend uses one SDK, [`@opencloudcms/client`](packages/client/README.md), imported from
+that single path everywhere (server components get a server build through the `react-server` condition, the NestJS
+server a CommonJS build):
+
+- **Client components** — `app/providers.tsx` (`'use client'`) wraps the site in
+  `<OpenCloudCmsProvider signInPath="/account/login">`; components use `useCustomer()` (`{ customer, loading,
+  refresh }`), `useSignIn()`, `useSignOut()` and `useClient()` (`.auth`, `.account`, `.request` for project routes
+  such as `/api/store/orders`). Errors are `ApiError`s; `errorMessage(err, locale)` gives en-US / vi-VN texts.
+- **Server components** — `getCustomer()`, `requireCustomer()`, `serverClient()` (forwards the request's cookie) and
+  `publicClient()` (cacheable).
+- **Content** — `opencloudcms generate` writes `src/generated/client.ts` with a typed `cms`
+  (`cms.product.bySlug('x')` → `Product | null`), usable on both sides.
+- **Utilities** — `utils.formatMoney`, `utils.formatDate`, `utils.normalizeIdentifier`, `utils.safeReturnTo`,
+  `utils.buildQuery`.
+- **Imports** — `tsconfig.json` maps `@/*` to `src/*`, so Next-compiled files (`app/**`) import `@/blocks`,
+  `@/generated/client`, `@/locales`, `@/theme` instead of `../../../src/…`. Code compiled by the NestJS server
+  (`src/**`) keeps relative imports (`tsc` does not rewrite `paths`); browser-only files under `src/`
+  (`src/actions/*.client.ts`, `src/actions/client.ts`) are excluded from `tsconfig.server.json`.
+
+`opencloudcms init` sets all of this up. In `examples/my-store` the account pages (`app/(site)/account`) are built on
+the SDK, `/account/login` opened without an interaction redirects to the sign-in on the server, and the store header
+has an account entry: the code block `HeaderAccount` (`src/blocks/header-account`, placed in `StoreHeader`'s slot by
+`pnpm seed:pages`; re-run it with `-- --force` on an existing database) shows "Sign in" (vi-VN "Đăng nhập") and
+brings the shopper back to the page they were on, or their name with "Sign out" once signed in. A code block whose
+render needs hooks delegates to a `'use client'` component, as `header-account.block.tsx` does with `AccountMenu`.
 
 ## Breaking changes
 
@@ -441,6 +517,42 @@ export default defineHooks('product', {
   afterPublish:  async (doc) => { /* revalidateTag('product'), search indexing, webhooks */ },
 });
 ```
+
+All `EntryHooks` members (each is optional, receives a `ctx`):
+
+| Hook | When |
+| --- | --- |
+| `beforeCreate(data, ctx)` / `beforeUpdate(data, ctx)` | Before the write; may return modified data |
+| `afterCreate(entry, ctx)` / `afterUpdate(entry, ctx)` | After the write is committed, with the stored draft |
+| `beforePublish(doc, ctx)` / `afterPublish(doc, ctx)` | Around publishing (and review approval) |
+| `inPublishTransaction(documentId, ctx)` | Inside the publish transaction; `ctx.db` is that transaction |
+| `beforeUnpublish(documentId, ctx)` / `afterUnpublish(documentId, ctx)` | Around unpublishing |
+| `beforeDelete(documentId, ctx)` / `afterDelete(documentId, ctx)` | Around deleting |
+| `beforeTransition(documentId, action, ctx)` / `afterTransition(documentId, action, ctx)` | Review `submit`, `withdraw`, `reject` (`approve` runs the publish hooks); `before` runs in the transition transaction (`ctx.db`) once the transition is allowed, `after` runs after commit |
+
+`ctx.actor` says who caused the change: `{ kind: 'admin', id }`, `{ kind: 'customer', id }` or `{ kind: 'system' }`
+(code calling the service without a user).
+
+Error semantics: a `before*` hook that throws aborts the operation and nothing is written (the thrown error becomes
+the response, so throw an HTTP exception such as `ConflictException` to choose the status). An `after*` hook that
+throws propagates as the request error even though the change is already committed.
+
+Customer account events have their own hooks, registered with `authHooks: [...]` on `OpenCloudCmsModule.forRoot`:
+
+```ts
+// src/extensions/auth.hooks.ts
+export default defineAuthHooks({
+  beforeSignUp: async (input, ctx) => { /* return a modified input, or throw new AuthHookError(code, message) */ },
+  afterSignUp: async (customer, ctx) => { /* welcome email, CRM */ },
+  afterSignIn: async (customer, ctx) => { /* ctx.method: 'otp' | 'password', ctx.clientId */ },
+  afterSignOut: async (customer, ctx) => {},
+  afterPasswordChange: async (customer, ctx) => { /* ctx.reason: 'set' | 'change' | 'reset' */ },
+});
+```
+
+They run after the change is committed with `ctx = { db, ip?, userAgent? }`. `afterSignIn` also fires when a mobile or
+web client exchanges a code obtained by silent SSO (no sign-in page shown). Details:
+[`packages/oauth2/README.md`](packages/oauth2/README.md#customer-auth-hooks).
 
 ## Roadmap
 

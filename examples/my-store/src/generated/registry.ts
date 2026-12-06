@@ -53,6 +53,96 @@ export const brandDefinition: ContentTypeDefinition = {
   "group": "shop"
 };
 
+export const contactMessageDefinition: ContentTypeDefinition = {
+  "id": "ct_contactmsg01",
+  "apiId": "contactMessage",
+  "displayName": {
+    "en-US": "Contact message",
+    "vi-VN": "Tin nhắn liên hệ"
+  },
+  "fields": [
+    {
+      "id": "fld_contact_name",
+      "name": "name",
+      "kind": "text",
+      "required": true,
+      "localizable": false,
+      "indexed": false,
+      "unique": false,
+      "options": {},
+      "readOnly": true
+    },
+    {
+      "id": "fld_contact_email",
+      "name": "email",
+      "kind": "text",
+      "required": true,
+      "localizable": false,
+      "indexed": false,
+      "unique": false,
+      "options": {},
+      "readOnly": true
+    },
+    {
+      "id": "fld_contact_phone",
+      "name": "phone",
+      "kind": "text",
+      "required": false,
+      "localizable": false,
+      "indexed": false,
+      "unique": false,
+      "options": {},
+      "readOnly": true
+    },
+    {
+      "id": "fld_contact_topic",
+      "name": "topic",
+      "kind": "text",
+      "required": false,
+      "localizable": false,
+      "indexed": false,
+      "unique": false,
+      "options": {},
+      "readOnly": true
+    },
+    {
+      "id": "fld_contact_message",
+      "name": "message",
+      "kind": "longText",
+      "required": true,
+      "localizable": false,
+      "indexed": false,
+      "unique": false,
+      "options": {},
+      "readOnly": true
+    },
+    {
+      "id": "fld_contact_news",
+      "name": "newsletter",
+      "kind": "boolean",
+      "required": false,
+      "localizable": false,
+      "indexed": false,
+      "unique": false,
+      "options": {},
+      "readOnly": true
+    },
+    {
+      "id": "fld_contact_customer",
+      "name": "customerId",
+      "kind": "text",
+      "required": false,
+      "localizable": false,
+      "indexed": true,
+      "unique": false,
+      "options": {},
+      "readOnly": true
+    }
+  ],
+  "group": "shop",
+  "private": true
+};
+
 export const orderDefinition: ContentTypeDefinition = {
   "id": "ct_order01",
   "apiId": "order",
@@ -116,6 +206,28 @@ export const orderDefinition: ContentTypeDefinition = {
           "application/pdf"
         ]
       }
+    },
+    {
+      "id": "fld_order_customer",
+      "name": "customerId",
+      "kind": "text",
+      "required": false,
+      "localizable": false,
+      "indexed": true,
+      "unique": false,
+      "options": {},
+      "readOnly": true
+    },
+    {
+      "id": "fld_order_request",
+      "name": "requestId",
+      "kind": "text",
+      "required": false,
+      "localizable": false,
+      "indexed": true,
+      "unique": true,
+      "options": {},
+      "readOnly": true
     }
   ],
   "group": "shop",
@@ -295,4 +407,4 @@ export const questionDefinition: ContentTypeDefinition = {
   "group": "shop"
 };
 
-export const contentTypes: ContentTypeDefinition[] = [brandDefinition, orderDefinition, productDefinition, questionDefinition];
+export const contentTypes: ContentTypeDefinition[] = [brandDefinition, contactMessageDefinition, orderDefinition, productDefinition, questionDefinition];

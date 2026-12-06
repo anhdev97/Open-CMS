@@ -4,10 +4,12 @@
 // ------------------------------------------------------------------
 
 import { buildEntryValidator } from '@opencloudcms/schema';
-import { brandDefinition, orderDefinition, productDefinition, questionDefinition } from './registry';
+import { brandDefinition, contactMessageDefinition, orderDefinition, productDefinition, questionDefinition } from './registry';
 
 export const brandDraftSchema = buildEntryValidator(brandDefinition, 'draft');
 export const brandPublishSchema = buildEntryValidator(brandDefinition, 'publish');
+export const contactMessageDraftSchema = buildEntryValidator(contactMessageDefinition, 'draft');
+export const contactMessagePublishSchema = buildEntryValidator(contactMessageDefinition, 'publish');
 export const orderDraftSchema = buildEntryValidator(orderDefinition, 'draft');
 export const orderPublishSchema = buildEntryValidator(orderDefinition, 'publish');
 export const productDraftSchema = buildEntryValidator(productDefinition, 'draft');

@@ -5,8 +5,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   PUCK_FORMAT_VERSION,
+  b,
   blockRenderProps,
+  composedHelpers,
   coreBlocks,
+  defineBlock,
   defineBlocks,
   defineComposedBlock,
   type ComposedBlockSpec,
@@ -43,7 +46,21 @@ const frameBlock = defineComposedBlock(
 const modal = defineComposedBlock(
   spec({ id: 'blk_modal01', name: 'LienHe', tree: { el: 'Overlay', props: { variant: 'drawer' }, children: [{ el: 'Text', props: { text: 'Inside overlay' } }] } }),
 );
-const registry = defineBlocks([...coreBlocks, frameBlock, modal]);
+// A code block whose live render needs the website (e.g. SDK hooks under a provider): it throws outside the editor.
+const liveOnly = defineBlock({
+  name: 'LiveOnly',
+  label: { 'en-US': 'Live only' },
+  category: 'basic',
+  usesLocale: true,
+  fields: { label: b.text({ label: 'Label', default: 'Sign in' }) },
+  render: (p) => {
+    if (!composedHelpers.editor(p)) throw new Error('live render outside the website');
+    return createElement('span', { 'data-live-preview': '' }, `Preview: ${p.label}`);
+  },
+});
+// A composed block holding it in a Slot (like StoreHeader holding HeaderAccount).
+const holder = defineComposedBlock(spec({ id: 'blk_holder01', name: 'Holder', tree: { el: 'Stack', children: [{ el: 'Slot' }] } }));
+const registry = defineBlocks([...coreBlocks, frameBlock, modal, liveOnly, holder]);
 const BASE_ID = '11111111-1111-4111-8111-111111111111';
 
 const heading = (text: string, id = text) => ({ type: 'Heading', props: { id, _v: 1, text, level: 1, align: 'left' } });
@@ -125,6 +142,26 @@ describe('BaseFrame', () => {
     expect(container.querySelector('[data-base-region-hidden="footer"]')?.textContent).toContain('footer');
     const text = container.textContent!;
     expect(text.indexOf('Base header')).toBeLessThan(text.indexOf('Page body'));
+  });
+
+  it('renders base blocks as editor previews: a code block whose live render would throw shows its preview', async () => {
+    const content = stored([
+      {
+        type: 'SiteFrame',
+        props: {
+          id: 'f1', _v: 1, pageContent: [], region__footer: [],
+          region__header: [
+            { type: 'LiveOnly', props: { id: 'l1', _v: 1, label: 'Top' } },
+            { type: 'Holder', props: { id: 'hd', _v: 1, slot: [{ type: 'LiveOnly', props: { id: 'l2', _v: 1, label: 'Nested' } }] } },
+          ],
+        },
+      },
+    ]);
+    const r = await loadBaseFrame(content, registry, fetcher, { locale: 'en-US', defaultLocale: 'en-US' });
+    expect(r.status).toBe('ok');
+    draw({ kind: 'page', registry, locale: 'en-US', key: BASE_ID, status: r.status, frame: r.frame, regions: r.regions }, { basePage: BASE_ID }, 'Page body');
+    const previews = [...container.querySelectorAll('[data-base-region="header"] [data-live-preview]')].map((e) => e.textContent);
+    expect(previews).toEqual(['Preview: Top', 'Preview: Nested']);
   });
 
   it('renders a replaced region as the root slot field', async () => {

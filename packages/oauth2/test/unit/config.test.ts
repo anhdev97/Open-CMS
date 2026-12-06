@@ -70,4 +70,30 @@ describe('loadConfig', () => {
   it('rejects non numeric ttl', () => {
     expect(() => loadConfig({ ...base, OPENCLOUDCMS_AUTH_TTL_ACCESS: 'abc' })).toThrow(/ttl/i);
   });
+
+  describe('storefront', () => {
+    it('defaults to disabled', () => {
+      expect(loadConfig(base).storefront.enabled).toBe(false);
+    });
+    it('gives the documented defaults when enabled', () => {
+      const sf = loadConfig(base, { storefront: { enabled: true } }).storefront;
+      expect(sf).toEqual({
+        enabled: true, loginPath: '/account/login', phoneRegion: 'VN',
+        otp: { ttlSec: 300, maxAttempts: 5, resendSec: 60, perIdentifierPerHour: 5, perIpPerHour: 30 },
+        ttl: { accessToken: 900, refreshToken: 7776000, sessionIdle: 2592000, sessionAbsolute: 7776000 },
+      });
+      expect(sf.mobile).toBeUndefined();
+    });
+    it('accepts mobile redirect uris (incl. custom schemes) and partial overrides', () => {
+      const sf = loadConfig(base, {
+        storefront: { mobile: { redirectUris: ['com.shop.app:/oauth/callback'] }, otp: { ttlSec: 60 } },
+      }).storefront;
+      expect(sf.mobile).toEqual({ redirectUris: ['com.shop.app:/oauth/callback'] });
+      expect(sf.otp.ttlSec).toBe(60);
+      expect(sf.otp.maxAttempts).toBe(5);
+    });
+    it('rejects non-URL mobile redirect uris', () => {
+      expect(() => loadConfig(base, { storefront: { mobile: { redirectUris: ['not a url'] } } })).toThrow(ConfigError);
+    });
+  });
 });

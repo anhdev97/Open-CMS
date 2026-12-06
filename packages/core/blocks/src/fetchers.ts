@@ -1,3 +1,4 @@
+import { ApiError, createClient, isApiError, type Client } from '@opencloudcms/client';
 import type { Locale } from '@opencloudcms/schema';
 import type { AssetRef, ContentFetcher, Entry } from './resolve';
 import type { DetailPaths } from './types';
@@ -5,11 +6,31 @@ import type { DetailPaths } from './types';
 const MAX_IDS = 100;
 const PAGE_API_ID = 'opencloudcmsPage';
 
-export class FetchError extends Error {
-  constructor(message: string, readonly status: number) {
-    super(message);
+/** A failed API call of a fetcher or of `createCmsPage`: the SDK's `ApiError` (`status`, `code`, API message). */
+export class FetchError extends ApiError {
+  constructor(message: string, status: number, from?: Pick<ApiError, 'code' | 'issues' | 'details'>) {
+    super(status, from?.code ?? `http_${status}`, message, from?.issues, from?.details);
     this.name = 'FetchError';
   }
+}
+
+/** SDK errors as `FetchError` (same status, code, message and issues); anything else unchanged. */
+export function toFetchError(e: unknown): unknown {
+  return isApiError(e) && !(e instanceof FetchError) ? new FetchError(e.message, e.status, e) : e;
+}
+
+/**
+ * SDK client for core's own calls. `auth: 'bearer'` without a token: no `Authorization` header and no `credentials`
+ * (the SDK's cookie mode would set them); the session goes only where asked: the forwarded `cookie` header (server)
+ * or `credentials: 'include'` (browser).
+ */
+export function apiClient(baseUrl: string, o: { cookie?: string; include?: boolean } = {}): Client {
+  return createClient({
+    baseUrl,
+    auth: 'bearer',
+    ...(o.cookie ? { headers: { cookie: o.cookie } } : {}),
+    ...(o.include ? { fetch: (input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, { ...init, credentials: 'include' }) } : {}),
+  });
 }
 
 type Mode = {
@@ -23,43 +44,35 @@ type Mode = {
 };
 
 function createFetcher(baseUrl: string, mode: Mode): ContentFetcher {
-  const root = baseUrl.replace(/\/+$/, '');
+  const client = apiClient(baseUrl, { cookie: mode.cookie, include: mode.credentials });
+  // Detail paths are public for both modes: never sent the session.
+  const anonymous = mode.cookie || mode.credentials ? apiClient(baseUrl) : client;
 
   async function list(apiId: string, params: [string, string][]): Promise<Entry[]> {
-    const qs = new URLSearchParams();
-    if (mode.draft) qs.set('status', 'draft');
-    for (const [k, v] of params) qs.set(k, v);
-    return get<Entry>(`${mode.prefix}/${encodeURIComponent(apiId)}?${qs}`);
+    const query: Record<string, string> = mode.draft ? { status: 'draft' } : {};
+    for (const [k, v] of params) query[k] = v;
+    return get<Entry>(`${mode.prefix}/${encodeURIComponent(apiId)}`, query);
   }
 
-  async function get<T>(pathAndQuery: string): Promise<T[]> {
-    const headers: Record<string, string> = { accept: 'application/json' };
-    if (mode.cookie) headers.cookie = mode.cookie;
-    const res = await fetch(`${root}${pathAndQuery}`, {
-      headers,
-      ...(mode.credentials ? { credentials: 'include' as const } : {}),
+  async function read<T>(c: Client, path: string, query?: Record<string, string>): Promise<T> {
+    try {
       // Drafts are per session: never cached by the browser or by Next's fetch cache.
-      ...(mode.draft ? { cache: 'no-store' as const } : {}),
-    });
-    if (!res.ok) {
-      let message = `${res.status} ${res.statusText}`.trim();
-      try {
-        const body = (await res.json()) as { error?: { message?: string }; message?: string };
-        message = body?.error?.message ?? body?.message ?? message;
-      } catch {
-        /* non-JSON error body */
-      }
-      throw new FetchError(message, res.status);
+      return await c.request<T>('GET', path, { query, ...(mode.draft ? { cache: 'no-store' as const } : {}) });
+    } catch (e) {
+      throw toFetchError(e);
     }
-    const body = (await res.json()) as { data?: T[] };
-    return Array.isArray(body.data) ? body.data : [];
+  }
+
+  async function get<T>(path: string, query?: Record<string, string>): Promise<T[]> {
+    const body = await read<{ data?: T[] } | undefined>(client, path, query);
+    return Array.isArray(body?.data) ? body.data : [];
   }
 
   async function assets(ids: string[]): Promise<AssetRef[]> {
     const unique = [...new Set(ids)];
     const out: AssetRef[] = [];
     for (let i = 0; i < unique.length; i += MAX_IDS) {
-      const rows = await get<Record<string, unknown>>(`${mode.assetsPath}?${new URLSearchParams({ ids: unique.slice(i, i + MAX_IDS).join(',') })}`);
+      const rows = await get<Record<string, unknown>>(mode.assetsPath, { ids: unique.slice(i, i + MAX_IDS).join(',') });
       for (const a of rows) {
         if (typeof a.id !== 'string' || typeof a.url !== 'string') continue;
         out.push({
@@ -105,10 +118,7 @@ function createFetcher(baseUrl: string, mode: Mode): ContentFetcher {
 
   async function detailPaths(): Promise<DetailPaths> {
     // Public endpoint for both modes: only usable detail pages of non-private types (no drafts involved).
-    const headers: Record<string, string> = { accept: 'application/json' };
-    const res = await fetch(`${root}/api/content/${PAGE_API_ID}/detail-paths`, { headers, ...(mode.draft ? { cache: 'no-store' as const } : {}) });
-    if (!res.ok) throw new FetchError(`${res.status} ${res.statusText}`.trim(), res.status);
-    const body = (await res.json()) as { data?: unknown };
+    const body = await read<{ data?: unknown } | undefined>(anonymous, `/api/content/${PAGE_API_ID}/detail-paths`);
     const out: DetailPaths = {};
     if (body?.data && typeof body.data === 'object' && !Array.isArray(body.data)) {
       for (const [apiId, d] of Object.entries(body.data as Record<string, unknown>)) {

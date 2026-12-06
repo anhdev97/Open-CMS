@@ -51,6 +51,7 @@ describe('core migration stream with contributed sources', () => {
       '0007_page_kind',
       '0008_private_assets',
       '0009_detail_pages',
+      '0010_page_access',
       'oauth2_0001_init',
     ]);
 

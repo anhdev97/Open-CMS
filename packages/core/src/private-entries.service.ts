@@ -7,7 +7,7 @@ import { AssetsService, type PrivateFileInput } from '@opencloudcms/assets';
 import type { ContentTypeDefinition } from '@opencloudcms/schema';
 import type { RequestUser } from '@opencloudcms/oauth2';
 import { EntriesService, type ListParams } from './entries.service';
-import { OPENCLOUDCMS_OPTIONS, type ResolvedOpenCloudCmsOptions } from './options';
+import { OPENCLOUDCMS_OPTIONS, type HookActor, type ResolvedOpenCloudCmsOptions } from './options';
 import { ContentRegistry } from './registry.service';
 
 type Row = Record<string, unknown>;
@@ -18,6 +18,15 @@ export interface PrivateEntryCallOptions {
    * only reaches the update guards (which never lock a private entry: private types have no review).
    */
   user?: Pick<RequestUser, 'id' | 'permissions'>;
+  /** The storefront customer on whose behalf the call runs. Wins over `user` as the hook actor. */
+  customer?: { id: string };
+}
+
+/** Hook actor of a call: the customer, else the user, else `system`. */
+function actorOf(opts: PrivateEntryCallOptions): HookActor {
+  if (opts.customer) return { kind: 'customer', id: opts.customer.id };
+  if (opts.user?.id) return { kind: 'admin', id: opts.user.id };
+  return { kind: 'system' };
 }
 
 /** A file value for an asset field: stored as a private file of the entry (type sniffed against the field `accept`). */
@@ -95,16 +104,18 @@ export class PrivateEntriesService {
     }
   }
 
-  /** `opts.user` is accepted for symmetry; entries store no author yet, so a create records no actor. */
-  async create(apiId: string, data: Row, _opts: PrivateEntryCallOptions = {}) {
+  /** Entries store no author; the actor only reaches the entry hooks (`ctx.actor`). */
+  async create(apiId: string, data: Row, opts: PrivateEntryCallOptions = {}) {
     const def = this.def(apiId);
-    return this.withFiles(def, data, (mapped) => this.entries.create(apiId, mapped, this.locale, { writeReadOnly: true }));
+    return this.withFiles(def, data, (mapped) =>
+      this.entries.create(apiId, mapped, this.locale, { writeReadOnly: true, actor: actorOf(opts) }),
+    );
   }
 
   async update(apiId: string, documentId: string, data: Row, opts: PrivateEntryCallOptions = {}) {
     const def = this.def(apiId);
     return this.withFiles(def, data, (mapped) =>
-      this.entries.update(apiId, documentId, mapped, this.locale, opts.user, { writeReadOnly: true }),
+      this.entries.update(apiId, documentId, mapped, this.locale, opts.user, { writeReadOnly: true, actor: actorOf(opts) }),
     );
   }
 
@@ -118,8 +129,8 @@ export class PrivateEntriesService {
     return this.entries.list(apiId, { ...params, status: 'draft', locale: this.locale });
   }
 
-  async remove(apiId: string, documentId: string) {
+  async remove(apiId: string, documentId: string, opts: PrivateEntryCallOptions = {}) {
     this.def(apiId);
-    return this.entries.remove(apiId, documentId);
+    return this.entries.remove(apiId, documentId, { actor: actorOf(opts) });
   }
 }

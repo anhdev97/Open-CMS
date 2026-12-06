@@ -301,3 +301,32 @@ describe('layout and overlay blocks: binding, reserved fields, manifest, default
     expect(long.endsWith('-')).toBe(false);
   });
 });
+
+describe('Form and submit buttons', () => {
+  const run = { type: 'run', name: 'subscribe' };
+  const form = (children: unknown[], props: Record<string, unknown> = { action: run }) => ({ el: 'Form', props, children });
+  const withTree = (tree: unknown) => mut(unbound(), (s) => (s.tree = tree));
+  it('accepts a Form with a submit button', () => {
+    expect(paths(withTree(form([{ el: 'Input', props: { name: 'email' } }, { el: 'Button', props: { submit: true }, bind: { label: { from: 'const', value: 'Go' } } }])))).toEqual([]);
+    expect(paths(withTree(form([], { action: run, resetOnSuccess: false })))).toEqual([]);
+  });
+  it('Form requires a run action', () => {
+    expect(paths(withTree(form([], {})))).toEqual(['tree.props.action']);
+    expect(paths(withTree({ el: 'Form', children: [] }))).toEqual(['tree.props.action']);
+    expect(paths(withTree(form([], { action: { type: 'scroll', target: 'x' } })))).toEqual(['tree.props.action']);
+    expect(paths(withTree(form([], { action: run, resetOnSuccess: 'no' })))).toEqual(['tree.props.resetOnSuccess']);
+    expect(paths(withTree(form([], { action: run, foo: 1 })))).toEqual(['tree.props.foo']);
+  });
+  it('Form cannot nest', () => {
+    expect(paths(withTree(form([{ el: 'Box', children: [form([])] }])))).toEqual(['tree.children.0.children.0.el']);
+  });
+  it('submit is only valid inside a Form, without href or action', () => {
+    expect(paths(withTree({ el: 'Box', children: [{ el: 'Button', props: { submit: true } }] }))).toEqual(['tree.children.0.props.submit']);
+    expect(paths(withTree(form([{ el: 'Button', props: { submit: true, action: run } }])))).toEqual(['tree.children.0.props.action']);
+    expect(paths(withTree(form([{ el: 'Button', props: { submit: true }, bind: { href: { from: 'const', value: '/x' } } }])))).toEqual(['tree.children.0.bind.href']);
+    expect(paths(withTree(form([{ el: 'Button', props: { submit: 'y' } }])))).toEqual(['tree.children.0.props.submit']);
+  });
+  it('a run action works on a Button and unchanged overlay actions still validate', () => {
+    expect(paths(withTree({ el: 'Box', children: [{ el: 'Button', props: { action: run } }, { el: 'Button', props: { action: { type: 'scroll', target: 'a' } } }] }))).toEqual([]);
+  });
+});

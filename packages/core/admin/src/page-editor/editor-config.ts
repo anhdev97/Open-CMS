@@ -84,6 +84,15 @@ function rootFields(kind: PageKind, registry: BlockRegistry, bases: readonly Bas
         { label: t('pageEditor.root.no'), value: false },
       ],
     },
+    // Page Access (document-level, like the base choice): base pages have none.
+    access: {
+      type: 'select',
+      label: t('pageEditor.root.access'),
+      options: [
+        { label: t('pageEditor.root.accessPublic'), value: 'public' },
+        { label: t('pageEditor.root.accessCustomer'), value: 'customer' },
+      ],
+    } as Field,
     [BASE_FIELD]: basePageField(bases),
     ...regions,
   };

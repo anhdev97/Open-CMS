@@ -7,6 +7,8 @@ import type { Kysely } from 'kysely';
 import type { AuthFileConfig } from '../../src/config/schema';
 import type { AuthTables } from '../../src/db/types';
 import type { CoreReady } from '../../src/constants';
+import type { AuthHooks } from '../../src/customers/auth-hooks';
+import type { OtpOptions } from '../../src/otp/otp.types';
 import { OAuth2Module } from '../../src/oauth2.module';
 import { startTestDb, type TestDb } from './db';
 
@@ -58,6 +60,10 @@ export async function createTestApp(
     /** Extra (test-only) providers next to the module, e.g. a stand-in for the host's onModuleInit. */
     providers?: Provider[];
     configureApp?: (app: INestApplication) => void;
+    authHooks?: AuthHooks[];
+    otp?: OtpOptions;
+    /** Code-config CORS origins (core's `cors.origins`): content scope, read-only. */
+    configOrigins?: string[];
   } = {},
 ): Promise<TestApp> {
   const testDb = opts.db ?? (await startTestDb());
@@ -93,7 +99,7 @@ export async function createTestApp(
     const mod = await Test.createTestingModule({
       imports: [
         TestDbModule,
-        OAuth2Module.forRoot({ dbToken: TEST_DB, env: fullEnv, auth: opts.auth, coreReady: coreReadyToken }),
+        OAuth2Module.forRoot({ dbToken: TEST_DB, env: fullEnv, auth: opts.auth, coreReady: coreReadyToken, authHooks: opts.authHooks, otp: opts.otp, configOrigins: opts.configOrigins }),
       ],
     }).compile();
     app = mod.createNestApplication({ logger: false });

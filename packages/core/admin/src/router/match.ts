@@ -1,4 +1,4 @@
-export type RouteId = 'uikit' | 'setup' | 'login' | 'home' | 'assets' | 'content' | 'contentNew' | 'contentDetail' | 'contentEdit' | 'pages' | 'pageEditor' | 'settingsUsers' | 'settingsGroups' | 'settingsContentTypes' | 'settingsContentTypeNew' | 'settingsContentTypeDetail' | 'settingsContentTypeEdit' | 'settingsContentGroups' | 'settingsLanguages' | 'settingsBlocks' | 'settingsTheme' | 'blockEditor' | 'redirectUsers' | 'redirectBuilder' | 'account' | 'notFound';
+export type RouteId = 'uikit' | 'setup' | 'login' | 'home' | 'assets' | 'content' | 'contentNew' | 'contentDetail' | 'contentEdit' | 'pages' | 'pageEditor' | 'settingsUsers' | 'settingsGroups' | 'settingsContentTypes' | 'settingsContentTypeNew' | 'settingsContentTypeDetail' | 'settingsContentTypeEdit' | 'settingsContentGroups' | 'settingsLanguages' | 'settingsCustomerSignIn' | 'settingsCors' | 'settingsBlocks' | 'settingsTheme' | 'blockEditor' | 'redirectUsers' | 'redirectBuilder' | 'account' | 'notFound';
 
 export interface RouteMatch {
   id: RouteId;
@@ -15,6 +15,8 @@ const SETTINGS: Record<string, RouteId> = {
   groups: 'settingsGroups',
   'content-types': 'settingsContentTypes',
   languages: 'settingsLanguages',
+  'customer-sign-in': 'settingsCustomerSignIn',
+  cors: 'settingsCors',
   blocks: 'settingsBlocks',
   theme: 'settingsTheme',
 };

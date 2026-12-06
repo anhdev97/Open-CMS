@@ -13,19 +13,24 @@ import {
   Patch,
   Post,
   Query,
+  Req,
+  Res,
   BadRequestException,
   UploadedFile,
   UseFilters,
   UseInterceptors,
+  UnprocessableEntityException,
   type ArgumentsHost,
   type ExceptionFilter,
 } from '@nestjs/common';
 import { AssetsService, AssetUploadInterceptor, decodeMultipartFilename, type UploadedFileInput } from '@opencloudcms/assets';
-import { CurrentUser, RequirePermission, type RequestUser } from '@opencloudcms/oauth2';
+import type { Request, Response } from 'express';
+import { CurrentUser, CustomerAuthenticator, RequirePermission, type RequestUser } from '@opencloudcms/oauth2';
 import { PAGE_API_ID } from '@opencloudcms/schema';
 import { EntriesService, type ListParams } from './entries.service';
 import { ContentRegistry } from './registry.service';
 import { PrivateAssetOwnership } from './private-assets';
+import { hasCustomer, isCustomerPage, perVisitor, unlistedQueryKeys, withoutGatedContent } from './pages/access';
 import { pageHidesDetail } from './pages/detail';
 import { SlugError } from './slugs';
 import { WorkflowService } from './workflow.service';
@@ -73,18 +78,43 @@ export class ContentController {
   constructor(
     @Inject(EntriesService) private readonly entries: EntriesService,
     @Inject(ContentRegistry) private readonly registry: ContentRegistry,
+    @Inject(CustomerAuthenticator) private readonly customers: CustomerAuthenticator,
   ) {}
 
+  /** Pages: `customer` pages are listed without their title or content, whoever asks (page-actions goal 10). */
   @Get(':apiId')
-  list(@Param('apiId') apiId: string, @Query() query: Record<string, unknown>) {
+  async list(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('apiId') apiId: string,
+    @Query() query: Record<string, unknown>,
+  ) {
     this.registry.getPublic(apiId);
+    const params = parseListQuery(query);
+    if (apiId === PAGE_API_ID) {
+      // Filtering / sorting by a key a `customer` page hides (its title) would reveal it: only with a customer session.
+      const unlisted = unlistedQueryKeys(params);
+      if (unlisted.length) {
+        perVisitor(res);
+        if (!(await hasCustomer(this.customers, req, res))) {
+          throw new UnprocessableEntityException({
+            code: 'invalid_query',
+            message: `Pages can be filtered or sorted by ${unlisted.join(', ')} only with a customer session`,
+          });
+        }
+      }
+    }
     // Base pages are read publicly only through `opencloudcmsPage/base`.
     const mainWhere = apiId === PAGE_API_ID ? { kind: 'page' } : undefined;
-    return this.entries.list(apiId, { ...parseListQuery(query), status: 'published', mainWhere });
+    const r = await this.entries.list(apiId, { ...params, status: 'published', mainWhere });
+    return apiId === PAGE_API_ID ? { ...r, data: r.data.map(withoutGatedContent) } : r;
   }
 
+  /** A `customer` page: whole only with a valid customer session, else without its title or content; `no-store`, `Vary: Cookie, Authorization`. */
   @Get(':apiId/:documentId')
   async get(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
     @Param('apiId') apiId: string,
     @Param('documentId', ParseUUIDPipe) documentId: string,
     @Query('locale') locale?: string,
@@ -92,9 +122,12 @@ export class ContentController {
   ) {
     this.registry.getPublic(apiId);
     const r = await this.entries.get(apiId, documentId, 'published', locale, fallback);
+    if (apiId !== PAGE_API_ID) return r;
     // Base pages and detail templates are read publicly only through `opencloudcmsPage/base` and `by-path`.
-    if (apiId === PAGE_API_ID && (r.data.kind === 'base' || r.data.kind === 'detail')) throw new NotFoundException(`${apiId} ${documentId} not found`);
-    return r;
+    if (r.data.kind === 'base' || r.data.kind === 'detail') throw new NotFoundException(`${apiId} ${documentId} not found`);
+    if (!isCustomerPage(r.data)) return r;
+    perVisitor(res);
+    return (await hasCustomer(this.customers, req, res)) ? r : { ...r, data: withoutGatedContent(r.data) };
   }
 }
 
@@ -153,8 +186,8 @@ export class AdminContentController {
 
   @RequirePermission('content.create')
   @Post(':apiId')
-  async create(@Param('apiId') apiId: string, @Body() body: unknown, @Query('locale') locale?: string) {
-    return this.withPageWarnings(apiId, await this.entries.create(apiId, body, locale));
+  async create(@Param('apiId') apiId: string, @Body() body: unknown, @CurrentUser() user: RequestUser, @Query('locale') locale?: string) {
+    return this.withPageWarnings(apiId, await this.entries.create(apiId, body, locale, { actor: { kind: 'admin', id: user.id } }));
   }
 
   /** Partial update of the draft; `If-Match: <updatedAt ISO>` enables the stale-draft check (409 `stale_draft`). */
@@ -229,8 +262,8 @@ export class AdminContentController {
 
   @RequirePermission('content.delete')
   @Delete(':apiId/:documentId')
-  remove(@Param('apiId') apiId: string, @Param('documentId', ParseUUIDPipe) documentId: string) {
-    return this.entries.remove(apiId, documentId);
+  remove(@Param('apiId') apiId: string, @Param('documentId', ParseUUIDPipe) documentId: string, @CurrentUser() user: RequestUser) {
+    return this.entries.remove(apiId, documentId, { actor: { kind: 'admin', id: user.id } });
   }
 
   @RequirePermission('content.read')
