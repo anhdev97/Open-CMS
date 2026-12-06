@@ -19,13 +19,14 @@ schema files ──► validate ──► diff with migrations/_snapshot.json �
                                                                      migrations/_snapshot.json
 ```
 
-> Status: v0.1, early. The APIs will change.
+> Status: v0.1, early. The APIs will change. The packages are released to npm as `@opencloudcms/*`, all with the
+> same version; changes and upgrade steps are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Two layers
 
 | Layer | What | Who owns it |
 |---|---|---|
-| **Core** (`packages/*`) | `@opencloudcms/schema`: DSL, field registry, physical mapping · `@opencloudcms/codegen`: diff engine, migration + code generator · `@opencloudcms/db`: system migrations, migrator · `@opencloudcms/core`: NestJS module (content engine, APIs, builder) and the admin UI as Next App Router modules (`@opencloudcms/core/admin`), served at `/admin` by a Next app embedded in the Nest process · `@opencloudcms/oauth2`: login and user management · `@opencloudcms/cli`: the `opencloudcms` command, incl. `opencloudcms init` | this repo, published to npm |
+| **Core** (`packages/*`) | `@opencloudcms/schema`: DSL, field registry, physical mapping · `@opencloudcms/codegen`: diff engine, migration + code generator · `@opencloudcms/db`: system migrations, migrator · `@opencloudcms/core`: NestJS module (content engine, APIs, page builder, page actions) and the admin UI as Next App Router modules (`@opencloudcms/core/admin`), served at `/admin` by a Next app embedded in the Nest process · `@opencloudcms/oauth2`: admin and customer sign-in, users and groups · `@opencloudcms/assets`: upload and storage providers (local, S3, GCS) · `@opencloudcms/client`: storefront SDK · `@opencloudcms/cli`: the `opencloudcms` command, incl. `opencloudcms init` | this repo, released to npm |
 | **Implementation** (`examples/my-store`) | `src/content-types/**/*.schema.ts` (source of truth), `src/generated/*` (generated, never edit), `src/extensions/*` (your entry and auth hooks, never overwritten), `migrations/*` | your project |
 
 ## Quick start
@@ -39,9 +40,10 @@ docker compose up -d                      # Postgres 16 with the database init c
 pnpm run dev                              # migrates, then serves on http://localhost:4000
 ```
 
-`init` writes the project (config, `src/main.ts`, `.env` with a random `OPENCLOUDCMS_SECRET`), installs
-dependencies (`--no-install` to skip, `--pm pnpm|npm|yarn` to choose) and never overwrites a non-empty
-directory. Open <http://localhost:4000/admin>: on a fresh database it asks you to create the first
+`init` writes the project (config, `src/main.ts`, `.env` with a random `OPENCLOUDCMS_SECRET`, a
+`docker-compose.yml` for Postgres), installs dependencies with the package manager that ran it (`npx` → npm,
+`pnpm dlx` → pnpm; `--pm pnpm|npm|yarn` to choose, `--no-install` to skip) and never overwrites a non-empty
+directory. Other options: `--db-url <url>` (written to `.env`), `--port <n>` (default 4000). Open <http://localhost:4000/admin>: on a fresh database it asks you to create the first
 Super Admin. Open it at the public URL (`OPENCLOUDCMS_PUBLIC_URL`, default `http://localhost:4000`): another address such as `127.0.0.1` fails with `origin_mismatch`. One origin serves everything: UI `/admin`, API `/api`, auth `/oauth2`, delivery API `/api/content`.
 
 Working on this monorepo instead (releasing to npm: see [RELEASING.md](RELEASING.md)):
@@ -62,6 +64,17 @@ pnpm --filter @opencloudcms/core dev:admin     # tsc -w into packages/core/dist/
 
 `dev:admin` does not copy `theme.css`, so on a fresh checkout run `pnpm --filter @opencloudcms/core build` once
 before it.
+
+Checks (CI runs all of them on Node 22 and 26; the smoke scripts need a Postgres admin URL in `TEST_DATABASE_URL`,
+default `postgres://postgres:postgres@localhost:5432/postgres`):
+
+```bash
+pnpm test                                 # vitest, all packages and scripts
+node scripts/smoke-init.mjs               # init --link a project, build, run it, walk the admin, builder and review flows
+node scripts/smoke-registry.mjs           # pack the packages, publish them to a throwaway registry,
+                                          # npx @opencloudcms/cli init from it, build, run, sign in
+pnpm --filter my-store opencloudcms migrate:check   # schema, migrations and generated code in sync
+```
 
 ### Architecture
 
@@ -97,7 +110,7 @@ export default defineContentType({
   review: true,                  // optional: entries need a reviewer (content.publish) to be published
   fields: {
     name:   f.text({ id: 'fld_prod_name', required: true, localizable: true, indexed: true }),
-    slug:   f.slug({ id: 'fld_prod_slug', required: true, unique: true, from: 'name' }),
+    slug:   f.slug({ id: 'fld_prod_slug', required: true, unique: true, pattern: '{name}' }),
     price:  f.money({ id: 'fld_prod_price', currencyMode: 'market' }),
     images: f.asset({ id: 'fld_prod_images', multiple: true }),
     brand:  f.reference({ id: 'fld_prod_brand', target: 'brand', indexed: true }),
@@ -110,6 +123,8 @@ The `id`s let the diff engine tell a **rename** from a drop + add: renaming `slu
 
 Field kinds: `text longText richText slug email url number boolean date datetime json money asset reference taxonomy`.
 Flags: `required` (checked at publish, so drafts can be incomplete), `localizable`, `indexed` (required for filtering/sorting), `unique`.
+A `slug` without a `pattern` holds the entry id and is read-only; with one it is generated from the entry
+([Collection lists and detail pages](#collection-lists-and-detail-pages)).
 
 ## Physical layout
 
@@ -143,8 +158,9 @@ The API **refuses to start** while any migration is pending (unless `autoMigrate
 
 | Command | |
 |---|---|
-| `opencloudcms content-type:add article -f title:text:required:localizable -f cover:asset -f related:reference(product)[]` | write a schema file + migration |
-| `opencloudcms field:add product color:text(64):indexed` | add field(s) to a type |
+| `opencloudcms init <dir>` | scaffold a project ([Quick start](#quick-start)) |
+| `opencloudcms content-type:add article -f title:text:required:localizable -f cover:asset -f related:reference(product)[]` | write a schema file + migration (`-n` display name, `--no-migration`) |
+| `opencloudcms field:add product color:text(64):indexed` | add field(s) to a type (`--no-migration`) |
 | `opencloudcms plan` | show the SQL the next migration would contain |
 | `opencloudcms migrate:create [name]` | diff → migration + generated code + snapshot |
 | `opencloudcms migrate:up` / `migrate:down [-s n]` / `migrate:status` | apply / revert / list |
@@ -173,6 +189,8 @@ In production, set `schemaEditable: false`: schema changes go through git and `o
 |---|---|
 | `GET /api/content/:type?locale=vi-VN&fallback=en-US&filter[featured]=true&sort=name:asc&limit=20` | published entries (storefront) |
 | `GET /api/content/:type/:documentId?locale=` | one published entry |
+| `GET /api/content/opencloudcmsPage/by-path?path=/shop&locale=` · `…/base` · `…/detail-paths` · `GET /api/content/assets?ids=` | published pages, base pages and detail paths for the website renderer; public assets |
+| `GET /api/auth/setup` · `POST /api/auth/setup` · `GET /api/auth/login` · `POST /api/auth/logout` · `GET/PATCH /api/auth/me` · `POST /api/auth/password` | admin first-run setup and session |
 | `GET/POST /api/admin/content/:type` · `PATCH/DELETE /api/admin/content/:type/:id` | drafts |
 | `POST /api/admin/content/:type/:id/publish` · `/unpublish` · `GET …/versions` | publishing |
 | `POST /api/admin/content/:type/:id/submit` · `/withdraw` · `/reject` `{ note }` · `/approve` | review workflow (`review: true` types) |
@@ -180,17 +198,19 @@ In production, set `schemaEditable: false`: schema changes go through git and `o
 | `GET/POST /api/admin/users` · `PATCH/DELETE …/:id` · `POST …/:id/password` | users (`groupIds` required on create) |
 | `GET/POST /api/admin/groups` · `PATCH/DELETE …/:id` · `GET /api/admin/permissions` | permission groups |
 | `GET/POST /api/admin/content-types` · `POST …/plan` · `DELETE …/:id` | schema builder |
-| `GET/POST /api/admin/assets` · `/api/admin/taxonomies[/:slug/terms]` | system data |
+| `GET/POST /api/admin/assets` · `POST …/upload` · `POST …/bulk` · `PATCH/DELETE …/:id` · `/api/admin/asset-folders` · `/api/admin/taxonomies[/:slug/terms]` | media library and taxonomies |
 | `POST /api/admin/content/:type/assets` · `GET /api/admin/assets/:id/file` · `POST …/:id/link` | private files (upload into a private type's asset field, download, 5-minute signed link) |
 | `GET /api/admin/pages/bases` · `PUT …/bases/default` · `GET …/bases/:id/usage` | base pages |
+| `GET /api/admin/blocks` · `GET/PUT/DELETE …/:name` · `POST …/:name/eject` · `GET/PUT /api/admin/theme` | Block Builder files and the brand theme (`PUT` only with `schemaEditable`) |
+| `GET /api/actions/manifest` · `POST /api/actions/:name` | page actions ([Page actions](#page-actions)) |
 | `GET/PUT /api/admin/locales` | website languages (`src/locales.ts`; `PUT` only with `schemaEditable`) |
 | `GET/PUT /api/admin/content-groups` | sidebar groups of content types (`src/content-groups.ts`; `PUT` only with `schemaEditable`) |
-| `PATCH /api/auth/me` `{ locale }` | admin language of the signed-in user (`null` = follow the browser) |
 | `GET /api/admin/customers` · `PATCH …/:id` · `GET/PUT /api/admin/customer-auth/settings` · `/api/admin/cors-origins` | storefront customers, sign-in methods, CORS origins ([Storefront customers](#storefront-customers)) |
 | `/api/customer/**` · `/oauth2/interaction/:uid/customer/*` | customer sign-in and account ([`packages/oauth2/README.md`](packages/oauth2/README.md#customer-endpoints)) |
 
 A `locale` or `fallback` that is not enabled in `locales` answers 400 `locale_not_enabled`.
 Filtering and sorting are only allowed on `indexed`/`unique` fields, so every storefront query hits an index.
+`PATCH /api/auth/me` `{ locale }` sets the admin language of the signed-in user (`null` = follow the browser).
 `/api/admin/*` requires a session and, per route, a permission (403 `forbidden` without it; see
 [Users, groups and review](#users-groups-and-review)); `/api/content/*` is public. Every `/api/**` failure
 answers `{ "error": { "code", "message", "issues"? } }`. Browsers on other origins can read
@@ -200,8 +220,9 @@ answers 404, so mount custom cross-origin routes elsewhere.
 
 ## Languages and content groups
 
-Admin Settings has four pages: Users, Groups, Content types (with a Groups tab) and Languages. Content groups and
-website languages are files in your project, like content types:
+Admin Settings has six pages: Users, Groups, Content types (with a Groups tab), Languages, Customer sign-in and CORS
+origins (Blocks and Theme sit in the **Page builder** group). Content groups and website languages are files in your
+project, like content types:
 
 ```ts
 // src/locales.ts: written by Settings > Languages (dev only)
@@ -344,11 +365,11 @@ site layout renders `<ThemeStyle theme={theme} />`). Details:
 
 **Builder components.** The palette also has interactive elements (`Dropdown` for two-level menus, `Tooltip`,
 `Accordion` with `AccordionItem`, `Tabs` with `TabPanel`, `Carousel`, `Icon`) and form controls (`Input`, `Textarea`,
-`Select`, `Combobox`, `Radio`, `Checkbox`, `Switch`). Form controls are **UI only for now: they render labelled
-native controls with `name` attributes but do not submit** (no form action or endpoint yet). Box, Card and Button
+`Select`, `Combobox`, `Radio`, `Checkbox`, `Switch`) inside a `Form` element, which submits its values to a
+[page action](#page-actions). Box, Card and Button
 take **hover colors** (`style.hover`: background, text, border), Buttons take an icon (`icon`, `iconPosition`,
 `iconOnly`), and Image, Box and Card can be **clickable** (a bound `href`, e.g. `entryUrl` for a whole product card,
-or a button `action`); a list block can use a **carousel layout**. A **Templates** palette section inserts a two-level
+or a button `action`, including `run` for a page action); a list block can use a **carousel layout**. A **Templates** palette section inserts a two-level
 nav menu, a mobile nav, an FAQ, product tabs, a banner carousel and a contact form layout, and a **search box**
 (`/` or Ctrl/Cmd+K) filters the Block Builder palette and the Page builder block list. All content (tabs,
 accordion bodies, slides, menu panels) is in the server HTML and usable before JavaScript loads (hover/focus menus,
@@ -359,6 +380,30 @@ native `<details>`, scroll-snap slides, native selects); the client runtimes com
 `ContactModal`; `HomeBanner` (carousel) and `Faq` (accordion) on the home page; `ProductTabs` (Description / Specs /
 Shipping, a tooltip on the delivery badge) and `ProductStrip` (clickable product cards in a carousel) on the product
 detail template. Details: [`packages/core/README.md`](packages/core/README.md#builder-components).
+
+### Page actions
+
+Developers write **actions** in code and admins attach them in the builder to a Button, Image, Box or Card
+(`action: { type: 'run' }`) or to a `Form`: a click or a submit then runs the action on the server through
+`POST /api/actions/:name`, with the params the admin filled in, re-validated as untrusted input.
+
+```ts
+// src/actions/place-order.action.ts (registered with OpenCloudCmsModule.forRoot({ actions }))
+export default defineAction('place-order', {
+  label: { 'en-US': 'Place order', 'vi-VN': 'Đặt hàng' },
+  params: { productId: p.entryRef('product', { required: true }), qty: p.number({ min: 1, max: 99, default: 1 }) },
+  requireCustomer: true,
+  rateLimit: { perCustomer: 10, perIp: 30, windowSec: 60 },
+  run: async ({ params }, ctx) => { /* ctx.entries, ctx.private, ctx.customer */ },
+});
+```
+
+An optional browser half (`defineActionClient` from `@opencloudcms/client`, in `src/actions/<name>.client.ts`)
+adds client checks and what happens on success or error; the builder reads `GET /api/actions/manifest`, so the
+browser never imports an action file. `sign-in`, `sign-out` and `navigate-back` are built in. `examples/my-store`
+has `place-order` (a button in `ProductTabs` on the product detail template) and `contact-submit` (the form in
+`ContactModal`). Details:
+[`packages/core/README.md`](packages/core/README.md#page-actions).
 
 ### Collection lists and detail pages
 
@@ -474,15 +519,11 @@ has an account entry: the code block `HeaderAccount` (`src/blocks/header-account
 brings the shopper back to the page they were on, or their name with "Sign out" once signed in. A code block whose
 render needs hooks delegates to a `'use client'` component, as `header-account.block.tsx` does with `AccountMenu`.
 
-## Breaking changes
+## Changes and upgrades
 
-See [`CHANGELOG.md`](CHANGELOG.md). In short: `adminToken` / `OPENCLOUDCMS_ADMIN_TOKEN` are gone (sign in
-with a user instead), `/api/admin` no longer sends CORS headers, `/api/**` errors use a new body, and
-`OPENCLOUDCMS_INTERNAL_URL` is removed. The admin moved from a bundled SPA to Next App Router modules and the old
-admin options are replaced by the `web` option; existing projects need the migration steps in the changelog.
-Locale codes are now region codes (`en-US`, not `en`); the core migrates existing content rows automatically.
-Roles became permission groups: the auth tables are renamed `auth_groups`/`auth_user_groups`, routes are
-guarded with `@RequirePermission(...)` instead of the role decorator, and creating a user needs `groupIds`.
+Breaking changes, upgrade steps (migrations to run, files to add) and additions are listed per version in
+[`CHANGELOG.md`](CHANGELOG.md). All `@opencloudcms/*` packages share one version: keep them on the same version in
+your project (`opencloudcms init` writes `^<version>` for each).
 
 ## Assets
 
@@ -506,7 +547,7 @@ OpenCloudCmsModule.forRoot({
 });
 ```
 
-See [`examples/phone-store`](examples/phone-store) for a working local setup.
+`examples/my-store` uses the local provider (`assets/` on disk, served under `/media`).
 
 ## Extensions
 
@@ -557,8 +598,8 @@ web client exchanges a code obtained by silent SSO (no sign-in page shown). Deta
 ## Roadmap
 
 - v0.2: markets/sites/currencies as first-class entities, RBAC scoped by market + locale, webhooks, ~~asset upload with storage adapters (local/S3/GCS via `@opencloudcms/assets`)~~ (done)
-- v0.3: ~~page builder, Next.js preview (draft mode)~~ (done), `@opencloudcms/sdk` + React widget renderer
-- v0.4: plugin API (custom field kinds, storage), scheduled publishing, translation workflow, ~~`opencloudcms init` scaffolder~~ (done)
+- v0.3: ~~page builder, Next.js preview (draft mode)~~ (done), ~~storefront SDK (`@opencloudcms/client`), customer sign-in, page actions~~ (done)
+- v0.4: plugin API (custom field kinds, storage), scheduled publishing, translation workflow, ~~`opencloudcms init` scaffolder~~, ~~npm releases~~ (done)
 
 ## License
 

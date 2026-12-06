@@ -30,11 +30,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm test
-      # Scaffolds a project with `opencms init`, boots it and walks setup/login/logout over HTTP
+      # Scaffolds a project with `opencloudcms init`, boots it and walks setup/login/logout over HTTP
       - run: node scripts/smoke-init.mjs
       # Publishes the packed packages to a throwaway registry and runs `npx @opencloudcms/cli init` against it
       - run: node scripts/smoke-registry.mjs
       # Fails when schema files changed without a migration or generated code is stale
-      - run: pnpm --filter my-store opencms migrate:check
-      - run: pnpm --filter my-store opencms migrate:up
+      - run: pnpm --filter my-store opencloudcms migrate:check
+      - run: pnpm --filter my-store opencloudcms migrate:up
       - run: pnpm --filter my-store typecheck

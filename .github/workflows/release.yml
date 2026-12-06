@@ -36,8 +36,8 @@ jobs:
       - run: pnpm build
       - run: pnpm test
       - run: node scripts/smoke-init.mjs
-      - run: pnpm --filter my-store opencms migrate:check
-      - run: pnpm --filter my-store opencms migrate:up
+      - run: pnpm --filter my-store opencloudcms migrate:check
+      - run: pnpm --filter my-store opencloudcms migrate:up
       - run: pnpm --filter my-store typecheck
       # `npx @opencloudcms/cli init` without --pm installs with npm (user agent): test that path too
       - run: node scripts/smoke-registry.mjs --pm npm
