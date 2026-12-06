@@ -22,8 +22,9 @@ scope here, but the tool layer is designed so it can be reused without an MCP tr
 ## Goals
 
 1. `/admin/customers`: list, search, page through customers; open one; rename; disable/enable — on the existing API.
-2. `@opencloudcms/mcp`: an MCP server (Streamable HTTP) at `/api/mcp`, opt-in through config, mounted by the
-   embedded server.
+2. `@opencloudcms/mcp`: an MCP server (Streamable HTTP) at `/api/mcp`. **Optional package**: a project gets it (and
+   `@modelcontextprotocol/sdk`) only when it opts in — `opencloudcms init --mcp`, or `pnpm add @opencloudcms/mcp` plus
+   one import later. Projects that do not opt in install nothing MCP-related.
 3. **Personal API keys** for admin users: created and revoked by the user on the Account page, shown once, stored
    hashed, optionally narrowed to a subset of the user's permissions, with an expiry. Accepted **only on `/api/mcp`**.
 4. A **tool layer** (plain functions over core services, zod input schemas) that enforces the same permissions as the
@@ -31,8 +32,8 @@ scope here, but the tool layer is designed so it can be reused without an MCP tr
 5. Tools for: project overview and guide, content types (read always; plan/apply/archive only when `schemaEditable`),
    blocks (same rule), entries and pages (draft writes, submit for review), taxonomies, customers (read; rename/disable).
 6. Every write tool call is audited with the key id; keys show "last used".
-7. `opencloudcms init` templates and `examples/my-store` gain an `AGENTS.md` (architecture rules for AI tools) and
-   an `.mcp.json` example.
+7. `opencloudcms init` writes an `AGENTS.md` (architecture rules for AI tools, no dependency); with `--mcp` it also adds
+   the MCP package, its module import and an `.mcp.json.example`. `examples/my-store` uses MCP.
 
 ## Non-goals
 
@@ -56,12 +57,12 @@ scope here, but the tool layer is designed so it can be reused without an MCP tr
 | # | Decision | Why |
 |---|---|---|
 | D1 | MCP over **Streamable HTTP** at `/api/mcp` inside the Nest app, using `@modelcontextprotocol/sdk`; stateless mode (no session id) | Same as Payload; one process; works for local and remote clients |
-| D2 | Opt-in: `mcp.enabled` (env `OPENCLOUDCMS_MCP=1|0`); default **on when `schemaEditable`**, off otherwise | Dev gets it free; production must choose it |
+| D2 | Two levels of opt-in. Install: the project depends on `@opencloudcms/mcp` and imports `McpModule.forRoot()` only if it chose MCP. Runtime: when installed, `/api/mcp` is on when `schemaEditable`, off otherwise; `OPENCLOUDCMS_MCP=1|0` overrides | No MCP library in projects that do not want it; production must still choose to expose it |
 | D3 | Auth by **personal API keys** `occ_<prefix>_<secret>`; table `auth_api_keys` (migration `oauth2_0005_api_keys`); SHA-256 of secret stored; key accepted only on `/api/mcp` | No key system exists; keeps admin REST surface unchanged |
 | D4 | Effective permissions = user's current permissions ∩ key's `permissions` (null = all of the user's); recomputed per request; disabled user or revoked/expired key → 401 | Key never exceeds the user; disabling the user kills the key |
 | D5 | Content writes are **draft-only**; tools `publish_entry` / `delete_entry` exist only when the key has `allowPublish` / `allowDelete` (off by default) **and** the permission | Agent mistakes stay reversible by default |
 | D6 | Schema tools are listed only when `schemaEditable`; `apply_content_type_change` requires the `planHash` returned by `plan_content_type_change` for the same definition | Forces the preview step the admin UI already has; a stale plan is refused |
-| D7 | Tool layer in `@opencloudcms/core` (`src/agent/tools/*`), transport in new package `@opencloudcms/mcp`. `@opencloudcms/mcp` does **not** depend on core: it defines a `ToolProvider` interface (`available(ctx)`, `call(name, input, ctx)`) and core imports `McpModule.forRoot({ provider })` like it imports `OAuth2Module` and `AssetsModule` today | Direction B reuses tools without MCP; no package cycle; projects need no wiring |
+| D7 | Tool layer in `@opencloudcms/core` (`src/agent/tools/*`, zod only — core gains **no** new dependency). Transport in new package `@opencloudcms/mcp`, which depends on `@opencloudcms/core` (peer) and `@modelcontextprotocol/sdk`; core never imports it. The project imports `McpModule.forRoot()` in its `app.module.ts` next to `OpenCloudCmsModule.forRoot()`; `McpModule` injects core's `AgentToolRegistry` and `OPENCLOUDCMS_OPTIONS` | Library installed only on opt-in (owner's request); direction B reuses the tools without MCP; no package cycle |
 | D8 | Customers page is a top-level sidebar item (not under Settings), permission `customers.read` | It is operational data, not configuration |
 | D9 | Schema changes that **archive** (a `removeId`, or a definition that drops a field/type) need the key's `allowDelete`, in addition to D6. `apply_content_type_change` inspects the plan and refuses with `archive_not_allowed` | Archiving renames tables/columns; treated like deletion (builder's call, can be relaxed) |
 | D10 | The guide text is a canonical `AGENTS.md` shipped inside `@opencloudcms/core` (`agent/guide.md`); `get_guide` serves the bundled copy; the CLI init template and `examples/my-store` write a copy the project may edit | Works in production where project files may not be deployed; no CLI↔core import |
@@ -183,9 +184,11 @@ interface AgentContext { user: RequestUser; apiKey?: { id; allowPublish; allowDe
 
 ## Part 4 — MCP transport (`@opencloudcms/mcp`)
 
-- Config: new `mcp?: { enabled?: boolean }` on `OpenCloudCmsModuleOptions`, resolved in `opencloudcms.module.ts`
-  (env `OPENCLOUDCMS_MCP` overrides; default = `schemaEditable`). Core imports `McpModule.forRoot({ provider:
-  AgentToolRegistry })` only when enabled; `@opencloudcms/mcp` is a regular dependency of core.
+- Package: `@opencloudcms/mcp`, deps `@modelcontextprotocol/sdk`; peer deps `@opencloudcms/core`, `@nestjs/common`,
+  `@nestjs/core`. Core exports `AgentToolRegistry`, `AgentContext` and the API key decorator re-export it needs.
+- Wiring (project `app.module.ts`): `imports: [OpenCloudCmsModule.forRoot({...}), McpModule.forRoot({ enabled? })]`.
+  `enabled` resolves as: option → env `OPENCLOUDCMS_MCP` → core's `schemaEditable`. When disabled the module registers
+  no route (`/api/mcp` → 404) and logs nothing.
 - `McpModule` registers a controller marked `@ApiKeyAuth()` on `POST /api/mcp` (and `GET`/`DELETE` answered `405` in stateless mode).
 - Each request builds an `McpServer` (server info `opencloudcms`, version from package) whose tools come from
   `AgentToolRegistry.available(ctx)`; zod schemas converted with the SDK's helpers; results returned as JSON text
@@ -196,7 +199,13 @@ interface AgentContext { user: RequestUser; apiKey?: { id; allowPublish; allowDe
 - Boot log: `MCP server at <publicUrl>/api/mcp (API key required)` when enabled.
 
 ## Part 5 — Docs and templates
-- `AGENTS.md` (in `cli` init templates and `examples/my-store`): schema-as-code rules, never write DDL or edit
+- `opencloudcms init <dir> --mcp` (new flag; init stays non-interactive, like its other options): adds
+  `@opencloudcms/mcp` to `package.json` (or links it with `--link`), the `McpModule.forRoot()` import in
+  `src/app.module.ts`, `.mcp.json.example`, and an MCP block in the next-steps output (create a key on the Account
+  page, copy the snippet). Without `--mcp`: none of these, and `package.json` has no MCP dependency.
+- Existing projects: `packages/mcp/README.md` gives the two manual steps (`add` the package, add the import).
+- `AGENTS.md` (written by every `init`, with or without `--mcp`, since it needs no library; also in
+  `examples/my-store`): schema-as-code rules, never write DDL or edit
   `migrations/` / `src/generated/` by hand, use the MCP tools for content types and entries, where hooks and
   extensions live, test commands. Same text served by `get_guide`.
 - `.mcp.json.example`: `{ "mcpServers": { "opencloudcms": { "type": "http", "url": "http://localhost:3000/api/mcp",
@@ -212,6 +221,8 @@ interface AgentContext { user: RequestUser; apiKey?: { id; allowPublish; allowDe
   `allowPublish`; schema tools absent when `schemaEditable=false`; `apply` with stale `planHash` → `plan_stale`; removing a field without `allowDelete` →
   `archive_not_allowed`;
   `update_customer` disable revokes sessions; Origin mismatch → 403; audit rows written.
+- CLI: `init` without `--mcp` → no `@opencloudcms/mcp` in `package.json`, no import, no `.mcp.json.example`, but
+  `AGENTS.md` present; with `--mcp` → all three present and the generated project typechecks.
 - E2E: MCP SDK client against a test app: initialize → tools/list → create content type via plan/apply → create entry
   → list entries.
 - Admin: build + typecheck; customers page tests for URL state and actions helper.
