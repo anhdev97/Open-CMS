@@ -203,6 +203,7 @@ export class OAuth2Module implements NestModule {
         ApiKeyService,
         UserService,
         CustomerService,
+        CustomerSessionsRevoker,
         SignInSettingsService,
         OtpService,
         OTP_OPTIONS,

@@ -50,6 +50,7 @@ export * from './idp/idp.controller';
 export * from './maintenance/cleanup.service';
 export { defineAuthHooks, AuthHookError, AuthHookRunner, type AuthHooks, type AuthHookContext, type SignUpInput } from './customers/auth-hooks';
 export { CustomerService, type Customer } from './customers/customer.service';
+export { CustomerSessionsRevoker } from './customers/customer-sessions.revoker';
 export type { IdentifierKind } from './customers/identifier';
 export * from './otp/otp.types';
 export { OtpService } from './otp/otp.service';

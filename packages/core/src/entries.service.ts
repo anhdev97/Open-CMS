@@ -59,6 +59,13 @@ function sameValue(field: FieldDefinition, sent: unknown, stored: unknown): bool
   return canonical(sent) === canonical(stored);
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A document id that is not a UUID can never match a row: 404 instead of a Postgres cast error (500). */
+function assertDocumentId(apiId: string, documentId: string): void {
+  if (!UUID_RE.test(documentId)) throw new NotFoundException(`${apiId} ${documentId} not found`);
+}
+
 const SYSTEM: HookActor = { kind: 'system' };
 const adminActor = (user: { id?: string }): HookActor => (user.id ? { kind: 'admin', id: user.id } : SYSTEM);
 
@@ -189,6 +196,7 @@ export class EntriesService {
 
   async get(apiId: string, documentId: string, status: Status, locale?: string, fallback?: string) {
     const def = this.registry.get(apiId);
+    assertDocumentId(apiId, documentId);
     const entry = await this.repo.findOne(def, documentId, status, this.localeChain(locale, fallback));
     if (!entry) throw new NotFoundException(`${apiId} ${documentId} not found`);
     await this.workflow.attach(def, [entry]);
@@ -227,6 +235,7 @@ export class EntriesService {
     opts?: { expectedUpdatedAt?: string } & EntryWriteOptions,
   ) {
     const def = this.registry.get(apiId);
+    assertDocumentId(apiId, documentId);
     const loc = this.locale(locale);
     const actor = opts?.actor ?? (user ? adminActor(user) : SYSTEM);
     const slugInput = splitSlugInput(def, body, documentId);
@@ -281,6 +290,7 @@ export class EntriesService {
    */
   async publish(apiId: string, documentId: string, user: Pick<RequestUser, 'id' | 'permissions'>, action: 'publish' | 'approve' = 'publish', opts: { force?: boolean } = {}) {
     const def = this.registry.get(apiId);
+    assertDocumentId(apiId, documentId);
     this.assertNotPrivate(def);
     this.assertCanPublish(def, user);
     const doc = await this.repo.exportDocument(def, documentId, 'draft');
@@ -319,6 +329,7 @@ export class EntriesService {
 
   async unpublish(apiId: string, documentId: string, user: Pick<RequestUser, 'permissions'> & { id?: string }, opts: { force?: boolean } = {}) {
     const def = this.registry.get(apiId);
+    assertDocumentId(apiId, documentId);
     this.assertNotPrivate(def);
     this.assertCanPublish(def, user);
     // Guards run in the unpublish transaction (ctx.db is it), so they can lock and see what they guard.
@@ -335,6 +346,7 @@ export class EntriesService {
 
   async remove(apiId: string, documentId: string, opts: { actor?: HookActor } = {}) {
     const def = this.registry.get(apiId);
+    assertDocumentId(apiId, documentId);
     const actor = opts.actor ?? SYSTEM;
     const guard = async (trx: Kysely<any>) => {
       // In the delete transaction (ctx.db is it), so guards can lock and see what they guard.
@@ -351,6 +363,7 @@ export class EntriesService {
   /** submit / withdraw / reject (spec B §4.2); returns the draft with its new `workflow`. */
   async transition(apiId: string, documentId: string, action: 'submit' | 'withdraw' | 'reject', user: Pick<RequestUser, 'id' | 'permissions'>, note?: unknown) {
     const def = this.registry.get(apiId);
+    assertDocumentId(apiId, documentId);
     this.assertNotPrivate(def);
     const ctx = this.ctx(apiId, this.options.config.defaultLocale, adminActor(user));
     // Runs in the transition transaction after the permission, note, existence and state checks and the row lock.
@@ -364,6 +377,8 @@ export class EntriesService {
   }
 
   async versions(apiId: string, documentId: string) {
-    return { data: await this.repo.versions(this.registry.get(apiId), documentId) };
+    const def = this.registry.get(apiId);
+    assertDocumentId(apiId, documentId);
+    return { data: await this.repo.versions(def, documentId) };
   }
 }

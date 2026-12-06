@@ -7,7 +7,7 @@ import { HttpAdapterHost } from '@nestjs/core';
 import type { Kysely } from 'kysely';
 import { createDb, migrateUp, pendingMigrations } from '@opencloudcms/db';
 import { AssetsModule, PublicAssetsController } from '@opencloudcms/assets';
-import { AuditService, CustomerCorsMiddleware, OAuth2Module, type CoreReady } from '@opencloudcms/oauth2';
+import { AuditService, CustomerCorsMiddleware, CustomerService, CustomerSessionsRevoker, OAuth2Module, type CoreReady } from '@opencloudcms/oauth2';
 import { resolveConfig } from '@opencloudcms/schema';
 import { AgentToolRegistry, createAgentToolRegistry } from './agent';
 import { ActionsController } from './actions/actions.controller';
@@ -128,10 +128,14 @@ export class OpenCloudCmsModule implements NestModule, OnModuleInit, BeforeAppli
         ActionsRegistry,
         {
           provide: AgentToolRegistry,
-          inject: [OPENCLOUDCMS_OPTIONS, AuditService, ContentRegistry, SchemaBuilderService, BlocksService, TaxonomyService],
+          inject: [
+            OPENCLOUDCMS_OPTIONS, AuditService, ContentRegistry, SchemaBuilderService, BlocksService, TaxonomyService, EntriesService, PagesService,
+            CustomerService, CustomerSessionsRevoker,
+          ],
           useFactory: (
-            o: ResolvedOpenCloudCmsOptions, audit: AuditService, registry: ContentRegistry, builder: SchemaBuilderService, blocks: BlocksService, taxonomy: TaxonomyService,
-          ) => createAgentToolRegistry({ options: o, audit, registry, builder, blocks, taxonomy }),
+            o: ResolvedOpenCloudCmsOptions, audit: AuditService, registry: ContentRegistry, builder: SchemaBuilderService, blocks: BlocksService,
+            taxonomy: TaxonomyService, entries: EntriesService, pages: PagesService, customers: CustomerService, revoker: CustomerSessionsRevoker,
+          ) => createAgentToolRegistry({ options: o, audit, registry, builder, blocks, taxonomy, entries, pages, customers, revoker }),
         },
         { provide: CORE_READY_CORE, useValue: new DeferredCoreReady() },
       ],
