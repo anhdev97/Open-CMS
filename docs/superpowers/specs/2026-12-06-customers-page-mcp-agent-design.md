@@ -32,8 +32,8 @@ scope here, but the tool layer is designed so it can be reused without an MCP tr
 5. Tools for: project overview and guide, content types (read always; plan/apply/archive only when `schemaEditable`),
    blocks (same rule), entries and pages (draft writes, submit for review), taxonomies, customers (read; rename/disable).
 6. Every write tool call is audited with the key id; keys show "last used".
-7. `opencloudcms init` writes an `AGENTS.md` (architecture rules for AI tools, no dependency); with `--mcp` it also adds
-   the MCP package, its module import and an `.mcp.json.example`. `examples/my-store` uses MCP.
+7. `opencloudcms init` writes an `AGENTS.md` (architecture rules for AI tools, no dependency); when MCP is chosen (prompt or
+   `--mcp`) it also adds the MCP package, its module import and an `.mcp.json.example`. `examples/my-store` uses MCP.
 
 ## Non-goals
 
@@ -65,8 +65,8 @@ scope here, but the tool layer is designed so it can be reused without an MCP tr
 | D7 | Tool layer in `@opencloudcms/core` (`src/agent/tools/*`, zod only — core gains **no** new dependency). Transport in new package `@opencloudcms/mcp`, which depends on `@opencloudcms/core` (peer) and `@modelcontextprotocol/sdk`; core never imports it. The project imports `McpModule.forRoot()` in its `app.module.ts` next to `OpenCloudCmsModule.forRoot()`; `McpModule` injects core's `AgentToolRegistry` and `OPENCLOUDCMS_OPTIONS` | Library installed only on opt-in (owner's request); direction B reuses the tools without MCP; no package cycle |
 | D8 | Customers page is a top-level sidebar item (not under Settings), permission `customers.read` | It is operational data, not configuration |
 | D9 | Schema changes that **archive** (a `removeId`, or a definition that drops a field/type) need the key's `allowDelete`, in addition to D6. `apply_content_type_change` inspects the plan and refuses with `archive_not_allowed` | Archiving renames tables/columns; treated like deletion (builder's call, can be relaxed) |
-| D11 | `init` gets an **optional-features mechanism**: each feature is declared once (key, question, default, flag, what it adds); `init` asks for every feature not given by a flag when stdin/stdout are a TTY, and uses the defaults otherwise (CI, `--yes`). MCP is the first feature, default **No** | Owner asked for a prompt *and* flags; later options (assets provider, storefront…) plug into the same list |
 | D10 | The guide text is a canonical `AGENTS.md` shipped inside `@opencloudcms/core` (`agent/guide.md`); `get_guide` serves the bundled copy; the CLI init template and `examples/my-store` write a copy the project may edit | Works in production where project files may not be deployed; no CLI↔core import |
+| D11 | `init` gets an **optional-features mechanism**: each feature is declared once (key, question, default, flag, what it adds); `init` asks for every feature not given by a flag when stdin/stdout are a TTY, and uses the defaults otherwise (CI, `--yes`). MCP is the first feature, default **No** | Owner asked for a prompt *and* flags; later options (assets provider, storefront…) plug into the same list |
 
 ## Part 1 — Customers page
 
@@ -224,7 +224,7 @@ interface AgentContext { user: RequestUser; apiKey?: { id; allowPublish; allowDe
   `src/app.module.ts`, `.mcp.json.example`, and an MCP block in the next-steps output (create a key on the Account
   page, copy the snippet). When not chosen: none of these, and `package.json` has no MCP dependency.
 - Existing projects: `packages/mcp/README.md` gives the two manual steps (`add` the package, add the import).
-- `AGENTS.md` (written by every `init`, with or without `--mcp`, since it needs no library; also in
+- `AGENTS.md` (written by every `init`, whether or not MCP is chosen, since it needs no library; also in
   `examples/my-store`): schema-as-code rules, never write DDL or edit
   `migrations/` / `src/generated/` by hand, use the MCP tools for content types and entries, where hooks and
   extensions live, test commands. Same text served by `get_guide`.
