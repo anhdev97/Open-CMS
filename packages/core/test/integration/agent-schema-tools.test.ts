@@ -119,6 +119,10 @@ describe('agent schema tools (schemaEditable)', () => {
     expect(((await tools.call('list_taxonomies', {}, ctx())) as any[]).map((x) => x.slug)).toContain('colors');
     await tools.call('create_term', { taxonomy: 'colors', slug: 'red', name: { en: 'Red' } }, ctx());
     expect(((await tools.call('list_terms', { taxonomy: 'colors' }, ctx())) as any[]).map((x) => x.slug)).toEqual(['red']);
+    await expect(tools.call('create_term', { taxonomy: 'colors', slug: 'blue', name: { en: 'Blue' }, parentId: 'not-a-uuid' }, ctx())).rejects.toMatchObject({
+      code: 'validation_failed',
+    });
+    expect(((await tools.call('list_terms', { taxonomy: 'colors' }, ctx())) as any[]).map((x) => x.slug)).toEqual(['red']);
   });
 });
 

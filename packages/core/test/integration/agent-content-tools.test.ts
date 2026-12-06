@@ -18,6 +18,13 @@ const article = defineContentType({
   review: true,
   fields: { title: f.text({ id: 'fld_agca01', required: true }) },
 } as any);
+const gadget = defineContentType({
+  id: 'ct_agcgdg',
+  apiId: 'gadget',
+  displayName: 'Gadget',
+  fields: { name: f.text({ id: 'fld_agcg01' }), slug: f.slug({ id: 'fld_agcg02', pattern: '{name}' }) },
+  detailPage: { path: '/gadgets/{slug}', slugField: 'slug' },
+});
 const row = defineContentType({ id: 'ct_agcrow', apiId: 'row', displayName: 'Row', fields: { label: f.text({ id: 'fld_agcr01', indexed: true }) } });
 
 describe('agent entry, page and customer tools', () => {
@@ -38,7 +45,7 @@ describe('agent entry, page and customer tools', () => {
       hooks: [defineHooks('product', { beforeCreate: (_d, c) => void actors.push(c.actor) })],
     });
     tools = t.app.get(AgentToolRegistry);
-    for (const def of [product, article, row]) await t.app.get(SchemaBuilderService).apply({ upsert: def });
+    for (const def of [product, article, row, gadget]) await t.app.get(SchemaBuilderService).apply({ upsert: def });
     userId = (await t.app.get(UserService).create({ email: 'agent@example.com', name: 'Agent', password: 'correct horse battery' })).id;
     const entries = t.app.get(EntriesService);
     for (let i = 0; i < 30; i++) await entries.create('row', { label: `r${i}` });
@@ -57,6 +64,18 @@ describe('agent entry, page and customer tools', () => {
     expect(published.data.find((x: any) => x.documentId === id)).toBeUndefined();
     const drafts = await call('list_entries', { apiId: 'product' });
     expect(drafts.data.find((x: any) => x.documentId === id)).toMatchObject({ title: 'Lamp', status: 'draft' });
+  });
+
+  it('create_entry and update_entry return the page-save warnings, like the admin REST', async () => {
+    const r = await call('create_entry', { apiId: 'opencloudcmsPage', data: { title: 'Hides', path: '/gadgets/hidden' } });
+    expect(r.warnings).toEqual([
+      { code: 'page_hides_detail', message: 'This page hides /gadgets/{slug} for slug "hidden"', apiId: 'gadget', path: '/gadgets/{slug}', value: 'hidden' },
+    ]);
+    const u = await call('update_entry', { apiId: 'opencloudcmsPage', documentId: r.data.documentId, data: { title: 'Hides 2' } });
+    expect(u.warnings?.[0]?.code).toBe('page_hides_detail');
+    const plain = await call('create_entry', { apiId: 'opencloudcmsPage', data: { title: 'Plain', path: '/agc-plain' } });
+    expect(plain.warnings).toBeUndefined();
+    expect((await call('create_entry', { apiId: 'product', data: { name: 'No warnings' } })).warnings).toBeUndefined();
   });
 
   it('update_entry then get_entry shows the change', async () => {

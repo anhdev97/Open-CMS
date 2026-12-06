@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../admin/src/lib/api-error';
-import { userActions, userError, type AdminUser } from '../../admin/src/lib/users';
+import { canManageUserKeys, userActions, userError, type AdminUser } from '../../admin/src/lib/users';
 
 const base: AdminUser = {
   id: 'u1',
@@ -11,6 +11,14 @@ const base: AdminUser = {
   lastLoginAt: null,
   identities: [],
 };
+
+describe('canManageUserKeys', () => {
+  it('hides revoking a super admin\'s keys from a non-super-admin', () => {
+    expect(canManageUserKeys(base, { isSuperAdmin: false })).toBe(false);
+    expect(canManageUserKeys(base, { isSuperAdmin: true })).toBe(true);
+    expect(canManageUserKeys({ ...base, groups: [{ id: 'g2', key: 'contenter', name: 'C' }] }, { isSuperAdmin: false })).toBe(true);
+  });
+});
 
 describe('userActions', () => {
   it('own row: can disable but never delete', () => {

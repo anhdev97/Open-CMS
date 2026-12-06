@@ -1,9 +1,10 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { Kysely } from 'kysely';
-import type { ContentTypeDefinition, FieldDefinition, Locale } from '@opencloudcms/schema';
+import { PAGE_API_ID, type ContentTypeDefinition, type FieldDefinition, type Locale } from '@opencloudcms/schema';
 import { AuthError, type RequestUser } from '@opencloudcms/oauth2';
 import { EntryRepository, type ListQuery, type PrepareData, type Status } from './entry.repository';
 import { PrivateAssetOwnership } from './private-assets';
+import { pageHidesDetail, type PageSaveWarning } from './pages/detail';
 import { OPENCLOUDCMS_DB, OPENCLOUDCMS_OPTIONS, type HookActor, type HookContext, type ResolvedOpenCloudCmsOptions } from './options';
 import { ContentRegistry } from './registry.service';
 import { applySlugs, checkDeferredSlugs, checkPublishSlugs, hasSlugPatterns, lockSlugs, prepareSlugInput, slugFields, splitSlugInput } from './slugs';
@@ -86,6 +87,17 @@ export class EntriesService {
     @Inject(WorkflowService) private readonly workflow: WorkflowService,
     @Inject(PrivateAssetOwnership) private readonly assetOwnership: PrivateAssetOwnership,
   ) {}
+
+  /**
+   * Page saves (admin REST and agent tools): adds `warnings` (only when there are any) when the saved ordinary page's
+   * path matches a detail pattern (spec §3 routing 4). Other results are returned unchanged.
+   */
+  withPageWarnings<T extends { data: Record<string, unknown> }>(apiId: string, r: T): T | (T & { warnings: PageSaveWarning[] }) {
+    if (apiId !== PAGE_API_ID || r.data.kind !== 'page') return r;
+    const defs = this.registry.all().filter((d) => !this.registry.isCore(d.apiId));
+    const warnings = pageHidesDetail(defs, r.data.path);
+    return warnings.length ? { ...r, warnings } : r;
+  }
 
   private ctx(apiId: string, locale: string, actor: HookActor = SYSTEM): HookContext {
     return { apiId, locale, db: this.db, actor };

@@ -24,7 +24,7 @@ export function entryTools(d: { entries: EntriesService; registry: ContentRegist
     filter: z
       .record(z.string())
       .optional()
-      .describe('Equality filters by field name (indexed fields), e.g. { "path": "/" }; "<field>[in]": comma-separated values'),
+      .describe('Equality filters by field name (indexed fields), e.g. { "path": "/" }; "documentId[in]": comma-separated documentIds (the only [in] filter)'),
     sort: z.string().optional().describe('"<field>:asc|desc"; createdAt, updatedAt, publishedAt or an indexed field'),
     limit: z.number().int().min(1).max(100).default(20).describe('1-100, default 20'),
     offset: z.number().int().min(0).default(0),
@@ -89,11 +89,12 @@ export function entryTools(d: { entries: EntriesService; registry: ContentRegist
     name: 'create_entry',
     description:
       'Creates a draft entry (never published) and returns it ({ data }, with its documentId). data holds field values by ' +
-      'name; locale sets the translation written (default locale when omitted). To make a page, use apiId "opencloudcmsPage".',
+      'name; locale sets the translation written (default locale when omitted). To make a page, use apiId "opencloudcmsPage"; ' +
+      'a page whose path hides a detail page also returns warnings.',
     input: createInput,
     permissions: ['content.create'],
     write: true,
-    run: (i, ctx) => entries.create(i.apiId, i.data, i.locale, { actor: actorOf(ctx) }),
+    run: async (i, ctx) => entries.withPageWarnings(i.apiId, await entries.create(i.apiId, i.data, i.locale, { actor: actorOf(ctx) })),
   };
   const update: AgentTool<typeof updateInput> = {
     name: 'update_entry',
@@ -103,7 +104,8 @@ export function entryTools(d: { entries: EntriesService; registry: ContentRegist
     input: updateInput,
     permissions: ['content.update'],
     write: true,
-    run: (i, ctx) => entries.update(i.apiId, i.documentId, i.data, i.locale, ctx.user, { actor: actorOf(ctx) }),
+    run: async (i, ctx) =>
+      entries.withPageWarnings(i.apiId, await entries.update(i.apiId, i.documentId, i.data, i.locale, ctx.user, { actor: actorOf(ctx) })),
   };
   const submit: AgentTool<typeof idInput> = {
     name: 'submit_entry',

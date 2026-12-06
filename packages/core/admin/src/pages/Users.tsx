@@ -33,6 +33,7 @@ import { listAllApiKeys, revokeUserApiKeys, keyStatus } from '../lib/api-keys';
 import { can } from '../lib/can';
 import { groupName } from '../lib/groups';
 import {
+  canManageUserKeys,
   createUser,
   deleteUser,
   listUsers,
@@ -461,7 +462,7 @@ export function Users() {
                             <DropdownMenuItem onSelect={() => setDialog({ kind: 'reset', user: u })}>
                               {t('users.reset.menu')}
                             </DropdownMenuItem>
-                            {canManageKeys && (keyCounts.get(u.id) ?? 0) > 0 && (
+                            {canManageKeys && canManageUserKeys(u, me) && (keyCounts.get(u.id) ?? 0) > 0 && (
                               <DropdownMenuItem onSelect={() => setDialog({ kind: 'revokeKeys', user: u })}>
                                 {t('users.revokeKeys.menu')}
                               </DropdownMenuItem>

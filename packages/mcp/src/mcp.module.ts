@@ -6,7 +6,7 @@ import { OPENCLOUDCMS_OPTIONS } from '@opencloudcms/core';
 import { McpController } from './mcp.controller';
 
 export interface McpModuleOptions {
-  /** Default: env `OPENCLOUDCMS_MCP` (`1` / `0`), else on exactly when core's `schemaEditable` is. */
+  /** Default: env `OPENCLOUDCMS_MCP` (`1|true|yes|on` / `0|false|no|off`), else on exactly when core's `schemaEditable` is. */
   enabled?: boolean;
 }
 
@@ -20,12 +20,24 @@ interface CoreOptions {
 
 const envOf = (o: CoreOptions): NodeJS.ProcessEnv => o.env ?? process.env;
 
-/** option → `OPENCLOUDCMS_MCP` (`'1'` / `'0'`) → `schemaEditable`. */
+const ON = new Set(['1', 'true', 'yes', 'on']);
+const OFF = new Set(['0', 'false', 'no', 'off']);
+
+/**
+ * option → `OPENCLOUDCMS_MCP` (`1|true|yes|on` / `0|false|no|off`, case-insensitive) → `schemaEditable`.
+ * Any other non-empty value logs a warning and falls back to `schemaEditable`.
+ */
 export function resolveMcpEnabled(opts: McpModuleOptions, core: CoreOptions): boolean {
   if (opts.enabled !== undefined) return opts.enabled;
-  const flag = envOf(core).OPENCLOUDCMS_MCP?.trim();
-  if (flag === '1') return true;
-  if (flag === '0') return false;
+  const raw = envOf(core).OPENCLOUDCMS_MCP?.trim();
+  const flag = raw?.toLowerCase();
+  if (flag && ON.has(flag)) return true;
+  if (flag && OFF.has(flag)) return false;
+  if (raw) {
+    new Logger('Mcp').warn(
+      `OPENCLOUDCMS_MCP="${raw}" is not one of 1|0|true|false|yes|no|on|off; using schemaEditable (${core.schemaEditable ? 'on' : 'off'})`,
+    );
+  }
   return core.schemaEditable;
 }
 
@@ -60,7 +72,7 @@ class McpHttpModule implements NestModule, OnApplicationBootstrap {
 
 /**
  * The MCP server at `POST /api/mcp` over core's agent tools. Import it next to `OpenCloudCmsModule.forRoot()`.
- * Enabled: `enabled` option → env `OPENCLOUDCMS_MCP=1|0` → core's `schemaEditable`. Disabled: `/api/mcp` is 404.
+ * Enabled: `enabled` option → env `OPENCLOUDCMS_MCP` (`1|true|yes|on` / `0|false|no|off`) → core's `schemaEditable`. Disabled: `/api/mcp` is 404.
  */
 @Module({})
 export class McpModule {

@@ -9,7 +9,7 @@ export function taxonomyTools(taxonomy: TaxonomyService): AgentTool<any>[] {
     taxonomy: z.string().min(1).describe('Taxonomy slug, from list_taxonomies'),
     slug: z.string().min(1).describe('Term slug, kebab-case, unique in the taxonomy'),
     name: z.record(z.string()).describe('Label per locale, e.g. { "en": "Red" }'),
-    parentId: z.string().optional().describe('id of the parent term, for a tree'),
+    parentId: z.string().uuid().optional().describe('id (a UUID) of the parent term, for a tree'),
     sortOrder: z.number().int().optional(),
   });
 
