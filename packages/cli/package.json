@@ -11,7 +11,7 @@
   "types": "dist/index.d.ts",
   "files": ["dist", "bin"],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node -e \"require('fs').copyFileSync('../core/src/agent/guide.md','dist/init/agents.md')\"",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "opencloudcms": {
+      "type": "http",
+      "url": "http://localhost:4000/api/mcp",
+      "headers": { "Authorization": "Bearer ${OPENCLOUDCMS_API_KEY}" }
+    }
+  }
+}

@@ -39,7 +39,7 @@ New projects get this from `opencloudcms init --mcp`. For a project created with
      "mcpServers": {
        "opencloudcms": {
          "type": "http",
-         "url": "http://localhost:3000/api/mcp",
+         "url": "http://localhost:4000/api/mcp",
          "headers": { "Authorization": "Bearer ${OPENCLOUDCMS_API_KEY}" }
        }
      }

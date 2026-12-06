@@ -491,6 +491,21 @@ with `NODE_ENV=production` (`src/dev-otp.ts`); started any other way, `/api/cust
 admin's Order list with its `customerId`. On `/account`, add an email (a code is sent to it too), set a password, and
 sign in again with that email and the password. Details: [`packages/oauth2/README.md`](packages/oauth2/README.md#customer-sign-in-storefront).
 
+## AI agent (MCP)
+
+`@opencloudcms/mcp` lets an AI agent (Claude Code, Cursor, any MCP client) build content types and entries through the
+same permission checks as the admin. Create a project with it using `opencloudcms init my-site --mcp` (or answer yes to
+the prompt), or add it to an existing one: see [`packages/mcp/README.md`](packages/mcp/README.md). Then create a key
+in the admin under **Account > API keys** and put it in your client's config (`.mcp.json.example` shows the shape):
+
+```json
+{ "mcpServers": { "opencloudcms": { "type": "http", "url": "http://localhost:4000/api/mcp",
+  "headers": { "Authorization": "Bearer ${OPENCLOUDCMS_API_KEY}" } } } }
+```
+
+Agents write drafts only unless the key allows publish or delete. Every project also gets an `AGENTS.md` with the
+rules for coding agents (schema-as-code, never edit `migrations/` or `src/generated/` by hand).
+
 ## Storefront code
 
 Website code that calls the backend uses one SDK, [`@opencloudcms/client`](packages/client/README.md), imported from

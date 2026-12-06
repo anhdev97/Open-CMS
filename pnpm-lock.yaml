@@ -48,6 +48,9 @@ importers:
       '@opencloudcms/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@opencloudcms/mcp':
+        specifier: workspace:*
+        version: link:../../packages/mcp
       '@opencloudcms/schema':
         specifier: workspace:*
         version: link:../../packages/schema

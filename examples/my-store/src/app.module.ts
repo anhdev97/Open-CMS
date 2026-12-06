@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { OpenCloudCmsModule } from "@opencloudcms/core";
 import { blockManifest } from "@opencloudcms/core/blocks";
+import { McpModule } from "@opencloudcms/mcp";
 import config from "../opencloudcms.config";
 import blocks from "./blocks";
 import contentGroups from "./content-groups";
@@ -47,6 +48,7 @@ const storefront = devStorefront(process.env);
         },
       },
     }),
+    McpModule.forRoot(),
     StoreModule,
   ],
 })

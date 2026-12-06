@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import type { ThemeDefinition } from '@opencloudcms/schema';
 
 export type PackageManager = 'pnpm' | 'npm' | 'yarn';
@@ -112,10 +114,10 @@ bootstrap().catch((e: unknown) => {
 });
 `;
 
-export const appModuleTs = (): string => `import { Module } from '@nestjs/common';
+export const appModuleTs = (opts: { mcp: boolean } = { mcp: false }): string => `import { Module } from '@nestjs/common';
 import { OpenCloudCmsModule } from '@opencloudcms/core';
 import { blockManifest } from '@opencloudcms/core/blocks';
-import config from '../opencloudcms.config';
+${opts.mcp ? "import { McpModule } from '@opencloudcms/mcp';\n" : ''}import config from '../opencloudcms.config';
 import blocks from './blocks';
 import contentGroups from './content-groups';
 import { contentTypes } from './generated';
@@ -140,7 +142,7 @@ const projectRoot = findProjectRoot(__dirname);
       web: { dir: projectRoot },
       // Page builder: publishing a page that uses a block missing from src/blocks fails with 422 unknown_block.
       pages: { blocks: blockManifest(blocks) },
-    }),
+    }),${opts.mcp ? '\n    McpModule.forRoot(),' : ''}
   ],
 })
 export class AppModule {}
@@ -405,6 +407,13 @@ export const tsconfigNextJson = (): string =>
     null,
     2,
   ) + '\n';
+
+/** Same text as packages/core/src/agent/guide.md: copied to dist/init/agents.md at build time; read from core's source under tests. */
+export function agentsMd(): string {
+  const built = path.join(__dirname, 'agents.md');
+  const file = fs.existsSync(built) ? built : path.join(__dirname, '..', '..', '..', 'core', 'src', 'agent', 'guide.md');
+  return fs.readFileSync(file, 'utf8');
+}
 
 export const extensionsTs = (): string => 'export const hooks = [];\n';
 

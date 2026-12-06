@@ -7,7 +7,7 @@ import { isComposedIndexWired, printComposedIndex, printThemeFile } from '@openc
 import { resolveConfig, validateTheme } from '@opencloudcms/schema';
 import { runInit } from '../src/init';
 import { dbNameFor, packageNameFor } from '../src/init/names';
-import { defaultTheme } from '../src/init/templates';
+import { agentsMd, defaultTheme } from '../src/init/templates';
 import { cliVersion } from '../src/version';
 
 let tmp: string;
@@ -65,6 +65,7 @@ describe('runInit', () => {
       '.env',
       '.env.example',
       '.gitignore',
+      'AGENTS.md',
       'README.md',
       'docker-compose.yml',
       'migrations/_snapshot.json',
@@ -465,5 +466,52 @@ describe('npm-ready init', () => {
     const dir = path.join(tmp, 'c');
     await runInit(dir, { ...base, link: path.resolve(__dirname, '../../..') });
     expect(JSON.parse(read(dir, 'package.json')).pnpm).toEqual(allowlist);
+  });
+});
+
+describe('runInit features', () => {
+  const parses = (code: string) => {
+    const sf = ts.createSourceFile('x.ts', code, ts.ScriptTarget.Latest, true) as unknown as { parseDiagnostics: unknown[] };
+    return sf.parseDiagnostics.length;
+  };
+
+  it('agentsMd is core guide.md', () => {
+    expect(agentsMd()).toBe(fs.readFileSync(path.join(__dirname, '../../core/src/agent/guide.md'), 'utf8'));
+  });
+
+  it('without mcp: no dependency, import or example, but AGENTS.md', async () => {
+    const dir = path.join(tmp, 'off');
+    await runInit(dir, { ...base, features: { mcp: false } });
+    expect(JSON.parse(read(dir, 'package.json')).dependencies['@opencloudcms/mcp']).toBeUndefined();
+    expect(read(dir, 'src/app.module.ts')).not.toContain('McpModule');
+    expect(fs.existsSync(path.join(dir, '.mcp.json.example'))).toBe(false);
+    expect(read(dir, 'AGENTS.md')).toBe(agentsMd());
+  });
+
+  it('with mcp: dependency, module, example and AGENTS.md', async () => {
+    const dir = path.join(tmp, 'on');
+    const r = await runInit(dir, { ...base, cliVersion: '1.2.3', features: { mcp: true }, port: 4100 });
+    expect(JSON.parse(read(dir, 'package.json')).dependencies['@opencloudcms/mcp']).toBe('^1.2.3');
+    const mod = read(dir, 'src/app.module.ts');
+    expect(mod).toContain("import { McpModule } from '@opencloudcms/mcp';");
+    expect(mod.indexOf('McpModule.forRoot()')).toBeGreaterThan(mod.indexOf('OpenCloudCmsModule.forRoot'));
+    expect(parses(mod)).toBe(0);
+    expect(read(dir, '.mcp.json.example')).toContain('http://localhost:4100/api/mcp');
+    expect(fs.existsSync(path.join(dir, 'AGENTS.md'))).toBe(true);
+    expect(r.featureSteps.join('\n')).toContain('API keys');
+  });
+
+  it('app.module.ts parses with and without mcp', async () => {
+    const a = path.join(tmp, 'a');
+    await runInit(a, base);
+    expect(parses(read(a, 'src/app.module.ts'))).toBe(0);
+  });
+
+  it('with --link the mcp dependency is linked', async () => {
+    const repo = path.join(tmp, 'repo');
+    fs.mkdirSync(path.join(repo, 'packages'), { recursive: true });
+    const dir = path.join(tmp, 'linked');
+    await runInit(dir, { ...base, link: repo, features: { mcp: true } });
+    expect(JSON.parse(read(dir, 'package.json')).dependencies['@opencloudcms/mcp']).toBe(`link:${repo}/packages/mcp`);
   });
 });

@@ -16,6 +16,8 @@ import {
 } from '@opencloudcms/codegen';
 import { loadProjectEnv } from './env';
 import { nextSteps, runInit } from './init';
+import { INIT_FEATURES, resolveFeatures } from './init/features';
+import { createAsk, InitAborted } from './init/prompt';
 import { createDb, migrateDown, migrateUp, migrationStatus } from '@opencloudcms/db';
 import type { ContentTypeDefinition, FieldDefinition, FieldKind, ResolvedConfig } from '@opencloudcms/schema';
 import { FIELD_KINDS, newId, SchemaValidationError } from '@opencloudcms/schema';
@@ -120,12 +122,34 @@ program
   .option('--db-url <url>', 'database URL written to .env')
   .option('--port <n>', 'server port', '4000')
   .option('--link <path>', 'link internal packages from an OpenCloudCMS monorepo checkout')
+  .option('--mcp', 'enable the AI agent server (MCP) without asking')
+  .option('--no-mcp', 'do not enable the AI agent server (MCP), without asking')
+  .option('-y, --yes', 'do not prompt: use the defaults for features not given as flags')
   .action(
-    run(async (dir: string, opts: { pm?: string; install: boolean; dbUrl?: string; port: string; link?: string }) => {
+    run(async (dir: string, opts: { pm?: string; install: boolean; dbUrl?: string; port: string; link?: string; mcp?: boolean; yes?: boolean }) => {
       if (opts.pm && !['pnpm', 'npm', 'yarn'].includes(opts.pm)) throw new Error(`Unknown package manager "${opts.pm}". Use pnpm, npm or yarn.`);
       const port = Number(opts.port);
       if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`Invalid port "${opts.port}"`);
+      const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY && !opts.yes);
+      const prompt = interactive ? createAsk() : undefined;
+      let features: Record<string, boolean>;
+      try {
+        features = await resolveFeatures(
+          Object.fromEntries(INIT_FEATURES.map((f) => [f.key, (opts as unknown as Record<string, boolean | undefined>)[f.key]])),
+          { interactive, ask: prompt ? prompt.ask : async (_q, d) => d },
+        );
+      } catch (e) {
+        if (e instanceof InitAborted) {
+          console.error('\nAborted: nothing was written.');
+          process.exitCode = 130;
+          return;
+        }
+        throw e;
+      } finally {
+        prompt?.close();
+      }
       const r = await runInit(dir, {
+        features,
         pm: opts.pm as 'pnpm' | 'npm' | 'yarn' | undefined,
         install: opts.install,
         dbUrl: opts.dbUrl,

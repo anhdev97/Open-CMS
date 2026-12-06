@@ -20,6 +20,7 @@
     "@opencloudcms/assets": "workspace:*",
     "@opencloudcms/client": "workspace:*",
     "@opencloudcms/core": "workspace:*",
+    "@opencloudcms/mcp": "workspace:*",
     "@opencloudcms/schema": "workspace:*",
     "cross-env": "^10.1.0",
     "kysely": "^0.28.0",
