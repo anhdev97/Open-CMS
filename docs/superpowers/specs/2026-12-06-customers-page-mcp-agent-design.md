@@ -23,8 +23,8 @@ scope here, but the tool layer is designed so it can be reused without an MCP tr
 
 1. `/admin/customers`: list, search, page through customers; open one; rename; disable/enable — on the existing API.
 2. `@opencloudcms/mcp`: an MCP server (Streamable HTTP) at `/api/mcp`. **Optional package**: a project gets it (and
-   `@modelcontextprotocol/sdk`) only when it opts in — `opencloudcms init --mcp`, or `pnpm add @opencloudcms/mcp` plus
-   one import later. Projects that do not opt in install nothing MCP-related.
+   `@modelcontextprotocol/sdk`) only when it opts in — `init` asks (or `--mcp` / `--no-mcp`), or
+   `pnpm add @opencloudcms/mcp` plus one import later. Projects that do not opt in install nothing MCP-related.
 3. **Personal API keys** for admin users: created and revoked by the user on the Account page, shown once, stored
    hashed, optionally narrowed to a subset of the user's permissions, with an expiry. Accepted **only on `/api/mcp`**.
 4. A **tool layer** (plain functions over core services, zod input schemas) that enforces the same permissions as the
@@ -65,6 +65,7 @@ scope here, but the tool layer is designed so it can be reused without an MCP tr
 | D7 | Tool layer in `@opencloudcms/core` (`src/agent/tools/*`, zod only — core gains **no** new dependency). Transport in new package `@opencloudcms/mcp`, which depends on `@opencloudcms/core` (peer) and `@modelcontextprotocol/sdk`; core never imports it. The project imports `McpModule.forRoot()` in its `app.module.ts` next to `OpenCloudCmsModule.forRoot()`; `McpModule` injects core's `AgentToolRegistry` and `OPENCLOUDCMS_OPTIONS` | Library installed only on opt-in (owner's request); direction B reuses the tools without MCP; no package cycle |
 | D8 | Customers page is a top-level sidebar item (not under Settings), permission `customers.read` | It is operational data, not configuration |
 | D9 | Schema changes that **archive** (a `removeId`, or a definition that drops a field/type) need the key's `allowDelete`, in addition to D6. `apply_content_type_change` inspects the plan and refuses with `archive_not_allowed` | Archiving renames tables/columns; treated like deletion (builder's call, can be relaxed) |
+| D11 | `init` gets an **optional-features mechanism**: each feature is declared once (key, question, default, flag, what it adds); `init` asks for every feature not given by a flag when stdin/stdout are a TTY, and uses the defaults otherwise (CI, `--yes`). MCP is the first feature, default **No** | Owner asked for a prompt *and* flags; later options (assets provider, storefront…) plug into the same list |
 | D10 | The guide text is a canonical `AGENTS.md` shipped inside `@opencloudcms/core` (`agent/guide.md`); `get_guide` serves the bundled copy; the CLI init template and `examples/my-store` write a copy the project may edit | Works in production where project files may not be deployed; no CLI↔core import |
 
 ## Part 1 — Customers page
@@ -199,10 +200,29 @@ interface AgentContext { user: RequestUser; apiKey?: { id; allowPublish; allowDe
 - Boot log: `MCP server at <publicUrl>/api/mcp (API key required)` when enabled.
 
 ## Part 5 — Docs and templates
-- `opencloudcms init <dir> --mcp` (new flag; init stays non-interactive, like its other options): adds
+- **Optional features in `init` (D11).** `packages/cli/src/init/features.ts`:
+  ```ts
+  interface InitFeature {
+    key: string;                       // 'mcp'
+    question: string;                  // 'Enable the AI agent server (MCP) for Claude Code / Cursor?'
+    default: boolean;                  // false
+    flag: string;                      // '--mcp' (commander also gets '--no-mcp')
+    apply(ctx: FeatureContext): void;  // adds deps, files, app.module imports, next-steps lines
+  }
+  export const INIT_FEATURES: InitFeature[] = [mcpFeature];
+  ```
+  - Resolution per feature: flag (`--mcp` / `--no-mcp`) → answer to the prompt (only when `process.stdin.isTTY &&
+    process.stdout.isTTY` and not `--yes`) → `default`.
+  - Prompt: yes/no with Node's built-in `readline/promises` (no new dependency), `[y/N]` showing the default; empty
+    answer = default; Ctrl+C aborts init before any file is written. All questions are asked first, then files are
+    written.
+  - `runInit(dir, { features?: Record<string, boolean> })`: the command resolves answers and passes them in, so
+    `runInit` stays pure and testable; tests inject a fake prompt.
+  - Next-steps output lists the features chosen and the flag to get the same result non-interactively.
+- `mcp` feature (`--mcp`, or "yes" to the question): adds
   `@opencloudcms/mcp` to `package.json` (or links it with `--link`), the `McpModule.forRoot()` import in
   `src/app.module.ts`, `.mcp.json.example`, and an MCP block in the next-steps output (create a key on the Account
-  page, copy the snippet). Without `--mcp`: none of these, and `package.json` has no MCP dependency.
+  page, copy the snippet). When not chosen: none of these, and `package.json` has no MCP dependency.
 - Existing projects: `packages/mcp/README.md` gives the two manual steps (`add` the package, add the import).
 - `AGENTS.md` (written by every `init`, with or without `--mcp`, since it needs no library; also in
   `examples/my-store`): schema-as-code rules, never write DDL or edit
@@ -221,8 +241,9 @@ interface AgentContext { user: RequestUser; apiKey?: { id; allowPublish; allowDe
   `allowPublish`; schema tools absent when `schemaEditable=false`; `apply` with stale `planHash` → `plan_stale`; removing a field without `allowDelete` →
   `archive_not_allowed`;
   `update_customer` disable revokes sessions; Origin mismatch → 403; audit rows written.
-- CLI: `init` without `--mcp` → no `@opencloudcms/mcp` in `package.json`, no import, no `.mcp.json.example`, but
-  `AGENTS.md` present; with `--mcp` → all three present and the generated project typechecks.
+- CLI: feature resolution (flag beats prompt; no TTY or `--yes` → default without asking; empty answer → default;
+  abort writes nothing) with an injected prompt; `init` with MCP off → no `@opencloudcms/mcp` in `package.json`, no import, no `.mcp.json.example`, but
+  `AGENTS.md` present; with MCP on → all three present and the generated project typechecks.
 - E2E: MCP SDK client against a test app: initialize → tools/list → create content type via plan/apply → create entry
   → list entries.
 - Admin: build + typecheck; customers page tests for URL state and actions helper.
