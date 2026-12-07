@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Added
+
+- **Customers page** in the admin (list, search, filters, detail sheet with enable/disable and session revocation),
+  backed by the new customer endpoints.
+- **Personal API keys** (Account > API keys, and per user in Settings > Users for admins): `occ_…` bearer tokens scoped
+  to a subset of the user's permissions, with optional expiry, *allow publish* and *allow delete*; revocable, shown once.
+  Requires the new oauth2 migration (`opencloudcms migrate:up`).
+- **Agent tool layer in `@opencloudcms/core`**: permission-aware tools for overview, content types (plan/apply with a
+  plan hash), blocks, taxonomies, entries, pages and customers, plus the agent guide (`AgentToolRegistry`).
+- **`@opencloudcms/mcp`**: MCP server (Streamable HTTP at `POST /api/mcp`, API key required) exposing the agent tools,
+  the `opencloudcms://guide` resource and a `build_site` prompt. Opt in with `McpModule.forRoot()`.
+- **`opencloudcms init` optional features**: `--mcp` / `--no-mcp` and `--yes`. In a terminal, `init` asks whether to
+  enable the AI agent server (MCP); without a terminal or with `--yes` the default (off) is used. Choosing it adds
+  `@opencloudcms/mcp`, `McpModule.forRoot()` and `.mcp.json.example`. Every new project now gets an `AGENTS.md`.
+  Ctrl+C at the prompt exits with code 130 and writes nothing.
+
 ## 0.1.0
 
 ### Breaking changes

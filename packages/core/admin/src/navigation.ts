@@ -1,4 +1,4 @@
-import { BlocksIcon, FileTextIcon, GlobeIcon, KeyRoundIcon, LanguagesIcon, PaletteIcon, ShieldCheckIcon, UsersIcon, WrenchIcon, type LucideIcon } from 'lucide-react';
+import { BlocksIcon, FileTextIcon, GlobeIcon, KeyRoundIcon, LanguagesIcon, PaletteIcon, ShieldCheckIcon, UsersIcon, UsersRoundIcon, WrenchIcon, type LucideIcon } from 'lucide-react';
 import type { Permission } from '@opencloudcms/schema';
 
 export interface SettingsItem {
@@ -24,4 +24,9 @@ export const pageBuilderItems: SettingsItem[] = [
   { to: '/pages', label: 'nav.pages', icon: FileTextIcon, permission: 'content.read' },
   { to: '/settings/blocks', label: 'nav.blocks', icon: BlocksIcon, permission: 'settings.content-types' },
   { to: '/settings/theme', label: 'nav.theme', icon: PaletteIcon, permission: 'settings.content-types' },
+];
+
+/** Storefront customers, shown after the Page builder group and before Settings. */
+export const customerItems: SettingsItem[] = [
+  { to: '/customers', label: 'nav.customers', icon: UsersRoundIcon, permission: 'customers.read' },
 ];

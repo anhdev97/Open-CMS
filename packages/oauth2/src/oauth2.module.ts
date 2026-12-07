@@ -1,6 +1,8 @@
 import { Global, Module, RequestMethod, type DynamicModule, type InjectionToken, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { ApiKeyService } from './api-keys/api-key.service';
+import { AdminApiKeysController, AdminUserApiKeysController, ApiKeysController } from './api-keys/api-keys.controller';
 import { AuditService } from './audit/audit.service';
 import { AuthController } from './bff/auth.controller';
 import { OidcClient, STOREFRONT_OIDC_CLIENT } from './bff/oidc-client';
@@ -24,6 +26,7 @@ import { SignInSettingsService } from './customers/sign-in-settings.service';
 import { AuthGuard } from './guard/auth.guard';
 import { SessionAuthenticator } from './guard/session-auth.service';
 import { CustomerAuthenticator } from './guard/customer-authenticator';
+import { ApiKeyAuthenticator } from './guard/api-key-authenticator';
 import { CleanupService } from './maintenance/cleanup.service';
 import {
   ADMIN_SESSIONS, CUSTOMER_OIDC_CLIENT, CUSTOMER_SESSIONS,
@@ -98,7 +101,7 @@ export class OAuth2Module implements NestModule {
         SetupController, InteractionController, CustomerInteractionController, IdpController, AuthController, UsersController, PasswordController,
         GroupsController, PermissionsController, CustomerAuthSettingsController, CustomerAuthMethodsController,
         CustomerAuthController, CustomerAccountController, CustomerPasswordResetController, CustomersAdminController,
-        CorsOriginsController,
+        CorsOriginsController, ApiKeysController, AdminApiKeysController, AdminUserApiKeysController,
       ],
       providers: [
         { provide: OAUTH2_DB, useExisting: opts.dbToken },
@@ -139,6 +142,7 @@ export class OAuth2Module implements NestModule {
         },
         OtpService,
         StorefrontBootCheck,
+        ApiKeyService,
         UserService,
         GroupsService,
         { provide: GRANT_REVOKER, useExisting: ProviderService },
@@ -174,6 +178,7 @@ export class OAuth2Module implements NestModule {
         },
         SessionAuthenticator,
         CustomerAuthenticator,
+        ApiKeyAuthenticator,
         CustomerSessionsRevoker,
         // Spec §6.4: only IdPs that are configured; today the single generic OIDC one.
         {
@@ -195,8 +200,10 @@ export class OAuth2Module implements NestModule {
         GRANT_REVOKER,
         PasswordService,
         AuditService,
+        ApiKeyService,
         UserService,
         CustomerService,
+        CustomerSessionsRevoker,
         SignInSettingsService,
         OtpService,
         OTP_OPTIONS,
@@ -230,6 +237,7 @@ export class OAuth2Module implements NestModule {
         },
         SessionAuthenticator,
         CustomerAuthenticator,
+        ApiKeyAuthenticator,
         IDENTITY_PROVIDERS,
         IdentityLinker,
       ],

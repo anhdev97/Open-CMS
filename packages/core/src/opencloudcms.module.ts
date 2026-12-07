@@ -7,8 +7,9 @@ import { HttpAdapterHost } from '@nestjs/core';
 import type { Kysely } from 'kysely';
 import { createDb, migrateUp, pendingMigrations } from '@opencloudcms/db';
 import { AssetsModule, PublicAssetsController } from '@opencloudcms/assets';
-import { CustomerCorsMiddleware, OAuth2Module, type CoreReady } from '@opencloudcms/oauth2';
+import { AuditService, CustomerCorsMiddleware, CustomerService, CustomerSessionsRevoker, OAuth2Module, type CoreReady } from '@opencloudcms/oauth2';
 import { resolveConfig } from '@opencloudcms/schema';
+import { AgentToolRegistry, createAgentToolRegistry } from './agent';
 import { ActionsController } from './actions/actions.controller';
 import { ActionsRegistry } from './actions/registry.service';
 import { ContentCorsMiddleware } from './http/content-cors.middleware';
@@ -32,6 +33,7 @@ import { SchemaBuilderService, SchemaController } from './schema-builder';
 import { SchemaWriteQueue } from './schema-write-queue';
 import { forceCloseHttpConnections, installHardShutdownDeadline, withTimeout } from './shutdown-guard';
 import { SystemController } from './system.controller';
+import { TaxonomyService } from './taxonomy.service';
 import { WorkflowService } from './workflow.service';
 import { createWebHost, type WebHost } from './web';
 
@@ -119,13 +121,28 @@ export class OpenCloudCmsModule implements NestModule, OnModuleInit, BeforeAppli
         SchemaWriteQueue,
         SchemaBuilderService,
         BlocksService,
+        TaxonomyService,
         ContentGroupsService,
         LocalesService,
         ThemeService,
         ActionsRegistry,
+        {
+          provide: AgentToolRegistry,
+          inject: [
+            OPENCLOUDCMS_OPTIONS, AuditService, ContentRegistry, SchemaBuilderService, BlocksService, TaxonomyService, EntriesService, PagesService,
+            CustomerService, CustomerSessionsRevoker,
+          ],
+          useFactory: (
+            o: ResolvedOpenCloudCmsOptions, audit: AuditService, registry: ContentRegistry, builder: SchemaBuilderService, blocks: BlocksService,
+            taxonomy: TaxonomyService, entries: EntriesService, pages: PagesService, customers: CustomerService, revoker: CustomerSessionsRevoker,
+          ) => createAgentToolRegistry({ options: o, audit, registry, builder, blocks, taxonomy, entries, pages, customers, revoker }),
+        },
         { provide: CORE_READY_CORE, useValue: new DeferredCoreReady() },
       ],
-      exports: [OPENCLOUDCMS_DB, CORE_READY_CORE, ContentRegistry, EntriesService, PrivateEntriesService, PagesService, PageBlocksManifest],
+      exports: [
+        OPENCLOUDCMS_DB, OPENCLOUDCMS_OPTIONS, CORE_READY_CORE, ContentRegistry, EntriesService, PrivateEntriesService, PagesService, PageBlocksManifest,
+        SchemaBuilderService, BlocksService, TaxonomyService, AgentToolRegistry,
+      ],
     };
   }
 

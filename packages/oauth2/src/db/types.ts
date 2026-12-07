@@ -175,6 +175,21 @@ export interface AuthCorsOriginsTable {
   updated_at: Timestamp;
 }
 
+export interface AuthApiKeysTable {
+  id: Generated<string>;
+  user_id: string;
+  name: string;
+  prefix: string;
+  secret_hash: string;
+  permissions: string[] | null;
+  allow_publish: Generated<boolean>;
+  allow_delete: Generated<boolean>;
+  expires_at: NullableTimestamp;
+  last_used_at: NullableTimestamp;
+  created_at: Generated<Date>;
+  revoked_at: NullableTimestamp;
+}
+
 export interface AuthTables {
   auth_users: AuthUsersTable;
   auth_groups: AuthGroupsTable;
@@ -191,4 +206,5 @@ export interface AuthTables {
   auth_customer_sessions: AuthCustomerSessionsTable;
   auth_customer_settings: AuthCustomerSettingsTable;
   auth_cors_origins: AuthCorsOriginsTable;
+  auth_api_keys: AuthApiKeysTable;
 }

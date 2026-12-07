@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Kysely } from 'kysely';
 import { AuditService } from '../../src/audit/audit.service';
 import { PasswordService } from '../../src/security/password';
+import { ApiKeyService } from '../../src/api-keys/api-key.service';
 import { UserService } from '../../src/users/user.service';
 import type { AuthTables } from '../../src/db/types';
 import { startTestDb } from '../support/db';
@@ -23,7 +24,7 @@ describe('UserService', () => {
   beforeAll(async () => {
     ctx = await startTestDb();
     db = ctx.db;
-    users = new UserService(db, new PasswordService({ minLength: 12 }), new AuditService(db), revoker);
+    users = new UserService(db, new PasswordService({ minLength: 12 }), new AuditService(db), revoker, new ApiKeyService(db, new AuditService(db)));
   });
   afterAll(() => ctx.stop());
 
@@ -66,7 +67,7 @@ describe('UserService', () => {
     it('blocks disabling/deleting the last active super_admin, allows otherwise', async () => {
       const lone = await startTestDb();
       try {
-        const s = new UserService(lone.db, new PasswordService({ minLength: 12 }), new AuditService(lone.db), revoker);
+        const s = new UserService(lone.db, new PasswordService({ minLength: 12 }), new AuditService(lone.db), revoker, new ApiKeyService(lone.db, new AuditService(lone.db)));
         const a = await s.create({ email: 'a@x.com', name: 'A' });
         await expect(s.setStatus(a.id, 'disabled', su(a.id))).rejects.toMatchObject({ code: 'last_super_admin', status: 409 });
         const b = await s.create({ email: 'b@x.com', name: 'B' });
@@ -80,7 +81,7 @@ describe('UserService', () => {
     it('two concurrent disables of the last two admins: exactly one succeeds', async () => {
       const c = await startTestDb();
       try {
-        const s = new UserService(c.db, new PasswordService({ minLength: 12 }), new AuditService(c.db), revoker);
+        const s = new UserService(c.db, new PasswordService({ minLength: 12 }), new AuditService(c.db), revoker, new ApiKeyService(c.db, new AuditService(c.db)));
         const a = await s.create({ email: 'a@x.com', name: 'A' });
         const b = await s.create({ email: 'b@x.com', name: 'B' });
         const r = await Promise.allSettled([s.setStatus(a.id, 'disabled', su(b.id)), s.setStatus(b.id, 'disabled', su(a.id))]);
@@ -96,7 +97,7 @@ describe('UserService', () => {
     it('two concurrent deletes of the last two admins (each by the other): exactly one succeeds', async () => {
       const c = await startTestDb();
       try {
-        const s = new UserService(c.db, new PasswordService({ minLength: 12 }), new AuditService(c.db), revoker);
+        const s = new UserService(c.db, new PasswordService({ minLength: 12 }), new AuditService(c.db), revoker, new ApiKeyService(c.db, new AuditService(c.db)));
         const a = await s.create({ email: 'a@x.com', name: 'A' });
         const b = await s.create({ email: 'b@x.com', name: 'B' });
         const r = await Promise.allSettled([s.delete(a.id, su(b.id)), s.delete(b.id, su(a.id))]);

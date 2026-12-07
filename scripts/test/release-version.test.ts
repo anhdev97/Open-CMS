@@ -19,9 +19,9 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 describe('bumpVersions', () => {
-  it('sets the version of all 8 packages', () => {
+  it('sets the version of all 9 packages', () => {
     bumpVersions(tmp, '0.2.0');
-    expect(versions()).toEqual(Array(8).fill('0.2.0'));
+    expect(versions()).toEqual(Array(9).fill('0.2.0'));
   });
   it('changes only the version line, keeping hand formatting', () => {
     const f = path.join(tmp, 'packages', 'cli', 'package.json');
@@ -31,21 +31,21 @@ describe('bumpVersions', () => {
   });
   it('accepts a prerelease', () => {
     bumpVersions(tmp, '0.2.0-beta.1');
-    expect(versions()).toEqual(Array(8).fill('0.2.0-beta.1'));
+    expect(versions()).toEqual(Array(9).fill('0.2.0-beta.1'));
   });
   it.each(['0.1.0', '0.0.9', '0.1.0-rc.1'])('refuses %s (not greater than 0.1.0) and changes nothing', (v) => {
     expect(() => bumpVersions(tmp, v)).toThrow('version must be greater than 0.1.0');
-    expect(versions()).toEqual(Array(8).fill('0.1.0'));
+    expect(versions()).toEqual(Array(9).fill('0.1.0'));
   });
   it('refuses a non-semver version and changes nothing', () => {
     expect(() => bumpVersions(tmp, 'banana')).toThrow('invalid version: banana');
     expect(() => bumpVersions(tmp, 'v0.2.0')).toThrow('invalid version: v0.2.0');
-    expect(versions()).toEqual(Array(8).fill('0.1.0'));
+    expect(versions()).toEqual(Array(9).fill('0.1.0'));
   });
   it('a release beats its own prerelease', () => {
     bumpVersions(tmp, '0.2.0-beta.1');
     bumpVersions(tmp, '0.2.0');
-    expect(versions()).toEqual(Array(8).fill('0.2.0'));
+    expect(versions()).toEqual(Array(9).fill('0.2.0'));
   });
 });
 

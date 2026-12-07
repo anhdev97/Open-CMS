@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Usage: pnpm release:version <version> — sets the version of the 8 published packages and dates the CHANGELOG.
+// Usage: pnpm release:version <version> — sets the version of the 9 published packages and dates the CHANGELOG.
 // It does not commit, tag or push. See RELEASING.md.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

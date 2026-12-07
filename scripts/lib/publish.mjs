@@ -21,7 +21,7 @@ function parseTarball(file) {
   return m && { dir: m[1], name: `@opencloudcms/${m[1]}`, version: m[2], file };
 }
 
-/** Exactly the 8 `pnpm pack` tarballs, in publish order. */
+/** Exactly the 9 `pnpm pack` tarballs, in publish order. */
 export function orderTarballs(files) {
   const byDir = new Map();
   for (const f of files) {

@@ -29,6 +29,17 @@ export function userActions(row: Pick<AdminUser, 'id' | 'status'>, me: { id: str
   };
 }
 
+/** Key of the system group whose members are super admins (`SUPER_ADMIN_GROUP` in oauth2). */
+const SUPER_ADMIN_GROUP = 'super-admin';
+
+/**
+ * Ruling R7(b), as the API applies it to revoking another user's API keys: only a super admin may act on a super
+ * admin's row (the server answers 403 otherwise, so the action is hidden).
+ */
+export function canManageUserKeys(row: Pick<AdminUser, 'groups'>, me: { isSuperAdmin: boolean }): boolean {
+  return me.isSuperAdmin || !row.groups.some((g) => g.key === SUPER_ADMIN_GROUP);
+}
+
 const base = '/api/admin/users';
 
 export const listUsers = () => api<{ data: AdminUser[] }>(base).then((r) => r.data);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error untyped .mjs helper
 import { assertTagMatches, distTagFor, orderTarballs, publishAll } from '../lib/publish.mjs';
 
-const ORDER = ['schema', 'db', 'codegen', 'client', 'oauth2', 'assets', 'core', 'cli'];
+const ORDER = ['schema', 'db', 'codegen', 'client', 'oauth2', 'assets', 'core', 'mcp', 'cli'];
 const files = (v = '0.2.0') => ORDER.map((n) => `/t/opencloudcms-${n}-${v}.tgz`);
 
 describe('distTagFor', () => {
@@ -14,12 +14,12 @@ describe('distTagFor', () => {
 
 describe('assertTagMatches', () => {
   it('returns the version when the tag matches all packages', () => {
-    expect(assertTagMatches('v0.2.0', Array(8).fill('0.2.0'))).toBe('0.2.0');
+    expect(assertTagMatches('v0.2.0', Array(9).fill('0.2.0'))).toBe('0.2.0');
   });
   it('throws on mismatch', () => {
-    const versions = [...Array(7).fill('0.2.0'), '0.1.9'];
+    const versions = [...Array(8).fill('0.2.0'), '0.1.9'];
     expect(() => assertTagMatches('v0.2.0', versions)).toThrow('tag v0.2.0 does not match package versions 0.2.0, 0.1.9');
-    expect(() => assertTagMatches('0.2.0', Array(8).fill('0.2.0'))).toThrow('tag 0.2.0 does not match');
+    expect(() => assertTagMatches('0.2.0', Array(9).fill('0.2.0'))).toThrow('tag 0.2.0 does not match');
   });
 });
 
@@ -72,7 +72,7 @@ describe('publishAll', () => {
     const { exec } = fakeExec([], ['schema'], 'npm error 403 403 Forbidden - PUT https://registry.npmjs.org/@opencloudcms%2fschema - You cannot publish over the previously published versions: 0.2.0.');
     const r = await publishAll(files(), { provenance: false, exec });
     expect(r.skipped).toEqual(['@opencloudcms/schema@0.2.0']);
-    expect(r.published).toHaveLength(7);
+    expect(r.published).toHaveLength(8);
   });
   it('still fails on any other 403', async () => {
     const { exec } = fakeExec([], ['schema'], 'npm error 403 403 Forbidden - You do not have permission to publish "@opencloudcms/schema".');

@@ -29,8 +29,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { t } from '../i18n';
 import { useFormat } from '../i18n/hooks';
 import { ApiError } from '../lib/api-error';
+import { listAllApiKeys, revokeUserApiKeys, keyStatus } from '../lib/api-keys';
+import { can } from '../lib/can';
 import { groupName } from '../lib/groups';
 import {
+  canManageUserKeys,
   createUser,
   deleteUser,
   listUsers,
@@ -49,7 +52,7 @@ type Identity = AdminUser['identities'][number];
 type Dialogs =
   | { kind: 'create' }
   | { kind: 'groups'; user: AdminUser }
-  | { kind: 'reset' | 'disable' | 'enable' | 'delete'; user: AdminUser }
+  | { kind: 'reset' | 'disable' | 'enable' | 'delete' | 'revokeKeys'; user: AdminUser }
   | { kind: 'unlink'; user: AdminUser; identity: Identity };
 
 const createSchema = () =>
@@ -305,6 +308,7 @@ export function Users() {
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [dialog, setDialog] = useState<Dialogs | null>(null);
+  const [keyCounts, setKeyCounts] = useState<Map<string, number>>(new Map());
 
   const load = useCallback(() => {
     listUsers().then(
@@ -313,6 +317,16 @@ export function Users() {
         setError(null);
       },
       (e: unknown) => setError(e instanceof Error ? e : new Error(String(e))),
+    );
+    // Active keys per user; a failure here only hides the counts.
+    listAllApiKeys().then(
+      (rows) => {
+        const now = new Date();
+        const counts = new Map<string, number>();
+        for (const k of rows) if (keyStatus(k, now) === 'active') counts.set(k.userId, (counts.get(k.userId) ?? 0) + 1);
+        setKeyCounts(counts);
+      },
+      () => setKeyCounts(new Map()),
     );
   }, []);
   useEffect(load, [load]);
@@ -335,6 +349,7 @@ export function Users() {
   const shown = dialog ?? lastDialog.current;
   const target = shown && shown.kind !== 'create' ? shown.user : null;
   const targetIsMe = target?.id === me.id;
+  const canManageKeys = can(me.permissions, 'settings.users');
 
   return (
     <div className="space-y-6">
@@ -375,6 +390,7 @@ export function Users() {
                   <TableHead>{t('users.status')}</TableHead>
                   <TableHead>{t('users.lastLogin')}</TableHead>
                   <TableHead>{t('users.sso')}</TableHead>
+                  <TableHead>{t('users.apiKeys')}</TableHead>
                   <TableHead className="text-right">
                     <span className="sr-only">{t('users.actions')}</span>
                   </TableHead>
@@ -431,6 +447,7 @@ export function Users() {
                           </div>
                         )}
                       </TableCell>
+                      <TableCell>{keyCounts.get(u.id) ?? 0}</TableCell>
                       <TableCell className="text-right">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
@@ -445,6 +462,11 @@ export function Users() {
                             <DropdownMenuItem onSelect={() => setDialog({ kind: 'reset', user: u })}>
                               {t('users.reset.menu')}
                             </DropdownMenuItem>
+                            {canManageKeys && canManageUserKeys(u, me) && (keyCounts.get(u.id) ?? 0) > 0 && (
+                              <DropdownMenuItem onSelect={() => setDialog({ kind: 'revokeKeys', user: u })}>
+                                {t('users.revokeKeys.menu')}
+                              </DropdownMenuItem>
+                            )}
                             {actions.canDisable && (
                               <DropdownMenuItem onSelect={() => setDialog({ kind: 'disable', user: u })}>
                                 {t('users.disable.menu')}
@@ -487,6 +509,15 @@ export function Users() {
         confirmLabel={t('users.disable.confirm')}
         destructive
         onConfirm={() => target && void run(() => setUserStatus(target.id, 'disabled'), t('users.disable.done'))}
+      />
+      <ConfirmDialog
+        open={dialog?.kind === 'revokeKeys'}
+        onOpenChange={(open) => !open && close()}
+        title={t('users.revokeKeys.title', { email: target?.email ?? '' })}
+        description={t('users.revokeKeys.description')}
+        confirmLabel={t('users.revokeKeys.confirm')}
+        destructive
+        onConfirm={() => target && void run(() => revokeUserApiKeys(target.id), t('users.revokeKeys.done'))}
       />
       <ConfirmDialog
         open={dialog?.kind === 'enable'}

@@ -31,7 +31,6 @@ import { EntriesService, type ListParams } from './entries.service';
 import { ContentRegistry } from './registry.service';
 import { PrivateAssetOwnership } from './private-assets';
 import { hasCustomer, isCustomerPage, perVisitor, unlistedQueryKeys, withoutGatedContent } from './pages/access';
-import { pageHidesDetail } from './pages/detail';
 import { SlugError } from './slugs';
 import { WorkflowService } from './workflow.service';
 
@@ -154,17 +153,6 @@ export class AdminContentController {
     @Inject(ContentRegistry) private readonly registry: ContentRegistry,
   ) {}
 
-  /**
-   * Page saves: `warnings` (only when there are any) when the saved ordinary page's path matches a detail pattern
-   * (spec §3 routing 4). Other responses are unchanged.
-   */
-  private withPageWarnings<T extends { data: Record<string, unknown> }>(apiId: string, r: T): T | (T & { warnings: unknown[] }) {
-    if (apiId !== PAGE_API_ID || r.data.kind !== 'page') return r;
-    const defs = this.registry.all().filter((d) => !this.registry.isCore(d.apiId));
-    const warnings = pageHidesDetail(defs, r.data.path);
-    return warnings.length ? { ...r, warnings } : r;
-  }
-
   @RequirePermission('content.read')
   @Get(':apiId')
   list(@Param('apiId') apiId: string, @Query() query: Record<string, unknown>) {
@@ -187,7 +175,7 @@ export class AdminContentController {
   @RequirePermission('content.create')
   @Post(':apiId')
   async create(@Param('apiId') apiId: string, @Body() body: unknown, @CurrentUser() user: RequestUser, @Query('locale') locale?: string) {
-    return this.withPageWarnings(apiId, await this.entries.create(apiId, body, locale, { actor: { kind: 'admin', id: user.id } }));
+    return this.entries.withPageWarnings(apiId, await this.entries.create(apiId, body, locale, { actor: { kind: 'admin', id: user.id } }));
   }
 
   /** Partial update of the draft; `If-Match: <updatedAt ISO>` enables the stale-draft check (409 `stale_draft`). */
@@ -201,7 +189,7 @@ export class AdminContentController {
     @Query('locale') locale?: string,
     @Headers('if-match') ifMatch?: string,
   ) {
-    return this.withPageWarnings(apiId, await this.entries.update(apiId, documentId, body, locale, user, { expectedUpdatedAt: ifMatchValue(ifMatch) }));
+    return this.entries.withPageWarnings(apiId, await this.entries.update(apiId, documentId, body, locale, user, { expectedUpdatedAt: ifMatchValue(ifMatch) }));
   }
 
   @Post(':apiId/:documentId/publish')

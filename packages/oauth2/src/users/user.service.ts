@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { isLocale, type Locale } from '@opencloudcms/schema';
 import { sql, type Kysely, type Transaction } from 'kysely';
+import { ApiKeyService } from '../api-keys/api-key.service';
 import { AuditService } from '../audit/audit.service';
 import { AUTH_SETUP_LOCK, GRANT_REVOKER, OAUTH2_DB } from '../constants';
 import type { AuthTables } from '../db/types';
@@ -71,6 +72,8 @@ export class UserService {
     @Inject(PasswordService) private readonly passwords: PasswordService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(GRANT_REVOKER) private readonly revoker: GrantRevoker,
+    /** Required: disabling a user must always revoke their API keys (never fail open). */
+    @Inject(ApiKeyService) private readonly apiKeys: ApiKeyService,
   ) {}
 
   async countUsers(trx?: Trx): Promise<number> {
@@ -277,7 +280,10 @@ export class UserService {
       if (before > 0 && (await this.activeSuperAdmins(trx)) === 0) throw new AuthError('last_super_admin', 409);
       // After every check that can throw: the session rows are deleted inside this transaction, but the provider
       // grants are revoked outside it (separate storage calls), so they are not rolled back if the commit fails.
-      if (patch.status === 'disabled') await this.revokeAll(userId, undefined, trx);
+      if (patch.status === 'disabled') {
+        await this.apiKeys.revokeAllForUser(userId, trx);
+        await this.revokeAll(userId, undefined, trx);
+      }
     });
   }
 
@@ -286,6 +292,16 @@ export class UserService {
   }
 
   /** Locks the target user row (404 if missing) and returns their groups. */
+  /**
+   * Ruling R7(b) for actions on another user's resources (e.g. revoking their API keys): a non-super-admin may not
+   * act on a super admin → 403 `forbidden`; unknown user → 404 `not_found`.
+   */
+  async assertCanManageUser(actor: UserActor, userId: string): Promise<void> {
+    const target = await this.findById(userId);
+    if (!target) throw new AuthError('not_found', 404, 'User not found');
+    assertCanManage(actor, target.isSuperAdmin);
+  }
+
   private async lockTarget(userId: string, trx: Trx): Promise<GroupRef[]> {
     const exists = await trx.selectFrom('auth_users').select('id').where('id', '=', userId).forUpdate().executeTakeFirst();
     if (!exists) throw new AuthError('not_found', 404, 'User not found');

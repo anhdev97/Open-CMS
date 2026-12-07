@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import { createServer } from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { Module, type INestApplication } from '@nestjs/common';
+import { Module, type INestApplication, type ModuleMetadata } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { sql, type Kysely } from 'kysely';
 import type { ContentGroupDefinition, ContentTypeDefinition } from '@opencloudcms/schema';
@@ -43,6 +43,8 @@ export interface CoreTestAppOptions {
   defaultLocale?: string;
   /** Asset storage; `(root) => options` to place files under the app's temp root. Default: none (uploads off). */
   assets?: (root: string) => OpenCloudCmsModuleOptions['assets'];
+  /** Extra modules imported next to OpenCloudCmsModule (e.g. another package's `forRoot()`). */
+  imports?: ModuleMetadata['imports'];
 }
 
 async function freePort(): Promise<number> {
@@ -105,6 +107,7 @@ export async function createCoreTestApp(opts: CoreTestAppOptions = {}): Promise<
           schemaEditable: opts.schemaEditable ?? true,
           autoMigrate: opts.migrate !== false,
         }),
+        ...(opts.imports ?? []),
       ],
     })
     class TestRootModule {}

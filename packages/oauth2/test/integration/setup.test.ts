@@ -11,6 +11,7 @@ import { PasswordService } from '../../src/security/password';
 import { InMemoryRateLimiter } from '../../src/security/rate-limiter';
 import { SetupController } from '../../src/setup/setup.controller';
 import { SetupState } from '../../src/setup/setup-state';
+import { ApiKeyService } from '../../src/api-keys/api-key.service';
 import { UserService } from '../../src/users/user.service';
 import { startTestDb } from '../support/db';
 
@@ -36,7 +37,7 @@ describe('setup wizard API', () => {
         {
           provide: UserService,
           useFactory: (db: any, a: AuditService) =>
-            new UserService(db, new PasswordService({ minLength: 12 }), a, { revokeAllGrants: async () => {} }),
+            new UserService(db, new PasswordService({ minLength: 12 }), a, { revokeAllGrants: async () => {} }, new ApiKeyService(db, a)),
           inject: [OAUTH2_DB, AuditService],
         },
         SetupState,
@@ -96,7 +97,7 @@ describe('setup wizard flow', () => {
         {
           provide: UserService,
           useFactory: (db: any, a: AuditService) =>
-            new UserService(db, new PasswordService({ minLength: 12 }), a, { revokeAllGrants: async () => {} }),
+            new UserService(db, new PasswordService({ minLength: 12 }), a, { revokeAllGrants: async () => {} }, new ApiKeyService(db, a)),
           inject: [OAUTH2_DB, AuditService],
         },
         SetupState,

@@ -25,6 +25,9 @@ describe('matchRoute', () => {
     expect(matchRoute(['account'])).toEqual({ id: 'account', params: {}, guarded: true });
     expect(matchRoute(['assets'])).toEqual({ id: 'assets', params: {}, guarded: true });
   });
+  it('matches the customers page', () => {
+    expect(matchRoute(['customers'])).toEqual({ id: 'customers', params: {}, guarded: true });
+  });
   it('matches the settings pages', () => {
     expect(matchRoute(['settings', 'users'])).toEqual({ id: 'settingsUsers', params: {}, guarded: true });
     expect(matchRoute(['settings', 'content-types'])).toMatchObject({ id: 'settingsContentTypes' });

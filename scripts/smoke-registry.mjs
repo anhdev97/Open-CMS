@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Smoke test of the user flow from npm (npm release spec §4.4): pack the 8 published packages (after `pnpm build`),
+// Smoke test of the user flow from npm (npm release spec §4.4): pack the 9 published packages (after `pnpm build`),
 // check each tarball, publish them to a throwaway Verdaccio (@opencloudcms/* local only, everything else proxied to
 // registry.npmjs.org), then — outside the repo, against that registry — `npx @opencloudcms/cli@<version> init`,
 // migrate, build, start in production, and check the site, the admin, first Super Admin setup and the login chain
@@ -159,13 +159,14 @@ async function main() {
   await withAdminDb((c) => c.query(`CREATE DATABASE "${dbName}"`));
   const port = await freePort();
   const app = join(tmp, 'app');
-  run('npx', ['-y', `@opencloudcms/cli@${version}`, 'init', 'app', '--pm', pm, '--db-url', dbUrl.toString(), '--port', String(port)], {
+  run('npx', ['-y', `@opencloudcms/cli@${version}`, 'init', 'app', '--pm', pm, '--db-url', dbUrl.toString(), '--port', String(port), '--yes', '--mcp'], {
     cwd: tmp,
     env: npmEnv,
   });
   const pkg = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'));
   assert(pkg.dependencies['@opencloudcms/core'] === `^${version}`, `init wrote @opencloudcms/core ${pkg.dependencies['@opencloudcms/core']}`);
-  ok(`npx @opencloudcms/cli@${version} init app (installed with ${pm})`);
+  assert(pkg.dependencies['@opencloudcms/mcp'] === `^${version}`, `init --mcp wrote @opencloudcms/mcp ${pkg.dependencies['@opencloudcms/mcp']}`);
+  ok(`npx @opencloudcms/cli@${version} init app --yes --mcp (installed with ${pm})`);
 
   const env = { ...npmEnv, PORT: String(port) };
   for (const k of ['NODE_ENV', 'OPENCLOUDCMS_PUBLIC_URL', 'DATABASE_URL']) delete env[k];

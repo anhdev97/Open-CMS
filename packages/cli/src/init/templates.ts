@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import type { ThemeDefinition } from '@opencloudcms/schema';
 
 export type PackageManager = 'pnpm' | 'npm' | 'yarn';
@@ -14,6 +16,8 @@ export function packageJson(name: string, deps: Record<string, string>, devDeps:
           dev: 'opencloudcms migrate:up && tsx --tsconfig tsconfig.server.json src/main.ts',
           build: 'tsc -p tsconfig.server.json && next build',
           start: 'cross-env NODE_ENV=production opencloudcms migrate:up && cross-env NODE_ENV=production node dist/src/main.js',
+          typecheck: 'tsc -p tsconfig.server.json --noEmit',
+          'typecheck:next': 'next typegen && tsc -p tsconfig.json --noEmit',
           opencloudcms: 'opencloudcms',
         },
         dependencies: sort(deps),
@@ -112,10 +116,10 @@ bootstrap().catch((e: unknown) => {
 });
 `;
 
-export const appModuleTs = (): string => `import { Module } from '@nestjs/common';
+export const appModuleTs = (opts: { mcp: boolean } = { mcp: false }): string => `import { Module } from '@nestjs/common';
 import { OpenCloudCmsModule } from '@opencloudcms/core';
 import { blockManifest } from '@opencloudcms/core/blocks';
-import config from '../opencloudcms.config';
+${opts.mcp ? "import { McpModule } from '@opencloudcms/mcp';\n" : ''}import config from '../opencloudcms.config';
 import blocks from './blocks';
 import contentGroups from './content-groups';
 import { contentTypes } from './generated';
@@ -140,7 +144,7 @@ const projectRoot = findProjectRoot(__dirname);
       web: { dir: projectRoot },
       // Page builder: publishing a page that uses a block missing from src/blocks fails with 422 unknown_block.
       pages: { blocks: blockManifest(blocks) },
-    }),
+    }),${opts.mcp ? '\n    McpModule.forRoot(),' : ''}
   ],
 })
 export class AppModule {}
@@ -406,6 +410,13 @@ export const tsconfigNextJson = (): string =>
     2,
   ) + '\n';
 
+/** Same text as packages/core/src/agent/guide.md: copied to dist/init/agents.md at build time; read from core's source under tests. */
+export function agentsMd(): string {
+  const built = path.join(__dirname, 'agents.md');
+  const file = fs.existsSync(built) ? built : path.join(__dirname, '..', '..', '..', 'core', 'src', 'agent', 'guide.md');
+  return fs.readFileSync(file, 'utf8');
+}
+
 export const extensionsTs = (): string => 'export const hooks = [];\n';
 
 export function envFile(opts: { dbUrl: string; port: number; secret: string }): string {
@@ -418,7 +429,7 @@ OPENCLOUDCMS_SECRET=${opts.secret}
 `;
 }
 
-export const gitignore = (): string => 'node_modules\ndist\n.next/\n.env\n*.log\n';
+export const gitignore = (): string => 'node_modules\ndist\n.next/\n.env\n*.log\n# MCP client config may hold an API key; commit .mcp.json.example instead\n.mcp.json\n';
 
 export function dockerCompose(dbName: string): string {
   return `services:
@@ -483,6 +494,7 @@ Configuration lives in \`.env\` (see \`.env.example\`). Every \`opencloudcms\` c
 - \`${pm} run dev\`: applies migrations, then starts the server with Next in dev mode.
 - \`${pm} run build\`: compiles the server (\`tsc -p tsconfig.server.json\`) and builds the Next app (\`next build\`).
 - \`${pm} run start\`: applies migrations, then starts the production server (\`dist/src/main.js\`) with \`NODE_ENV=production\`.
+- \`${pm} run typecheck\` / \`${pm} run typecheck:next\`: type-check the server code and the Next app without emitting.
 
 ## Deploy
 

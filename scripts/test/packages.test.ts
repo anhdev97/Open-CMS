@@ -9,8 +9,8 @@ const root = path.resolve(__dirname, '../..');
 describe('published package metadata', () => {
   const pkgs = readPackages(root) as Array<{ dir: string; path: string; json: any }>;
 
-  it('lists the 8 packages in publish order', () => {
-    expect(PACKAGES).toEqual(['schema', 'db', 'codegen', 'client', 'oauth2', 'assets', 'core', 'cli']);
+  it('lists the 9 packages in publish order', () => {
+    expect(PACKAGES).toEqual(['schema', 'db', 'codegen', 'client', 'oauth2', 'assets', 'core', 'mcp', 'cli']);
     expect(pkgs.map((p) => p.dir)).toEqual(PACKAGES);
   });
 
@@ -18,7 +18,7 @@ describe('published package metadata', () => {
     expect(new Set(pkgs.map((p) => p.json.version)).size).toBe(1);
   });
 
-  for (const name of ['schema', 'db', 'codegen', 'client', 'oauth2', 'assets', 'core', 'cli']) {
+  for (const name of ['schema', 'db', 'codegen', 'client', 'oauth2', 'assets', 'core', 'mcp', 'cli']) {
     it(`${name} has npm metadata and a README`, () => {
       const { json } = pkgs.find((p) => p.dir === name)!;
       expect(json.name).toBe(`@opencloudcms/${name}`);

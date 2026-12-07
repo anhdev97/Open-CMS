@@ -12,6 +12,7 @@ import {
   writeGeneratedFiles,
   writeSnapshot,
 } from '@opencloudcms/codegen';
+import { INIT_FEATURES } from './features';
 import { dbNameFor, packageNameFor } from './names';
 import * as t from './templates';
 
@@ -24,6 +25,8 @@ export interface InitOptions {
   port?: number;
   /** Path of an OpenCloudCMS monorepo checkout: internal packages are linked instead of installed. */
   link?: string;
+  /** Resolved optional features (see features.ts); missing keys are off. */
+  features?: Record<string, boolean>;
   cliVersion: string;
   userAgent?: string;
   spawn?: (cmd: string, args: string[], cwd: string) => Promise<number>;
@@ -34,6 +37,9 @@ export interface InitResult {
   installed: boolean;
   pm: t.PackageManager;
   port: number;
+  /** Next-steps lines contributed by the chosen features. */
+  featureSteps: string[];
+  features: Record<string, boolean>;
 }
 
 /** Version ranges of the framework dependencies (same as examples/my-store). */
@@ -141,9 +147,9 @@ export async function runInit(dir: string, opts: InitOptions): Promise<InitResul
     devDeps = { '@opencloudcms/cli': v, ...DEV_RANGES };
   }
 
+  const features = opts.features ?? {};
   const files = new Map<string, string>([
-    ['package.json', t.packageJson(name, deps, devDeps)],
-    ['tsconfig.json', t.tsconfigNextJson()],
+        ['tsconfig.json', t.tsconfigNextJson()],
     ['tsconfig.server.json', t.tsconfigServerJson()],
     ['next.config.ts', t.nextConfigTs(linkRoot ? { root: linkRoot } : undefined)],
     ['next-env.d.ts', t.nextEnvDts()],
@@ -164,7 +170,7 @@ export async function runInit(dir: string, opts: InitOptions): Promise<InitResul
     ['src/root.ts', t.rootTs()],
     ['opencloudcms.config.ts', t.configTs()],
     ['src/main.ts', t.mainTs()],
-    ['src/app.module.ts', t.appModuleTs()],
+    ['src/app.module.ts', t.appModuleTs({ mcp: features.mcp === true })],
     ['src/locales.ts', printLocalesFile({ defaultLocale: 'en-US', locales: ['en-US'] })],
     ['src/content-groups.ts', printContentGroupsFile([])],
     ['src/theme.ts', printThemeFile(t.defaultTheme())],
@@ -175,7 +181,13 @@ export async function runInit(dir: string, opts: InitOptions): Promise<InitResul
     ['.gitignore', t.gitignore()],
     ['docker-compose.yml', t.dockerCompose(dbName)],
     ['README.md', t.readme(name, pm, port)],
+    ['AGENTS.md', t.agentsMd()],
   ]);
+  const featureSteps: string[] = [];
+  for (const f of INIT_FEATURES) {
+    if (features[f.key]) f.apply({ deps, files, nextSteps: featureSteps, link: opts.link ? path.resolve(opts.link) : undefined, version: opts.cliVersion, port });
+  }
+  files.set('package.json', t.packageJson(name, deps, devDeps));
 
   fs.mkdirSync(target, { recursive: true });
   const written: string[] = [];
@@ -198,9 +210,20 @@ export async function runInit(dir: string, opts: InitOptions): Promise<InitResul
     }
     installed = true;
   }
-  return { files: written.sort(), installed, pm, port };
+  return { files: written.sort(), installed, pm, port, featureSteps, features };
 }
 
-export function nextSteps(dir: string, r: { pm: t.PackageManager; port: number }): string {
-  return ['cd ' + dir, 'docker compose up -d', `${r.pm} run dev`, `→ open http://localhost:${r.port}/admin`].join('\n');
+export function nextSteps(
+  dir: string,
+  r: { pm: t.PackageManager; port: number; featureSteps?: string[]; features?: Record<string, boolean> },
+): string {
+  const lines = ['cd ' + dir, 'docker compose up -d', `${r.pm} run dev`, `→ open http://localhost:${r.port}/admin`];
+  if (r.featureSteps?.length) lines.push('', ...r.featureSteps);
+  if (r.features) {
+    lines.push('');
+    for (const f of INIT_FEATURES) {
+      lines.push(r.features[f.key] ? `Enabled: ${f.key} (same result with ${f.flag})` : `Not enabled: ${f.key} (add ${f.flag} to enable it)`);
+    }
+  }
+  return lines.join('\n');
 }

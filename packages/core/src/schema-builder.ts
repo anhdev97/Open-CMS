@@ -3,6 +3,7 @@
  * the *.schema.ts file and runs the same pipeline as `opencloudcms migrate:create`
  * followed by `opencloudcms migrate:up`. The generated files are what you commit.
  */
+import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import {
   BadRequestException,
@@ -34,6 +35,20 @@ function toHttp(e: unknown): never {
     throw new BadRequestException({ message: e.name === 'DiffError' ? 'Unsupported schema change' : 'Invalid schema', issues: e.issues });
   }
   throw e;
+}
+
+function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map((x) => stableJson(x ?? null)).join(',')}]`;
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stableJson(o[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v) ?? 'null';
+}
+
+/** sha256 hex of a key-sorted JSON of `{ change, summary }`. Never includes the migration stamp, so equal changes hash equally over time. */
+export function planHashOf(change: { upsert?: ContentTypeDefinition; removeId?: string }, summary: string[]): string {
+  return createHash('sha256').update(stableJson({ change, summary })).digest('hex');
 }
 
 @Injectable()
@@ -92,7 +107,15 @@ export class SchemaBuilderService {
       const r = await previewChange(this.options.config, change);
       const { definitions } = await definitionsWith(this.options.config, change);
       const blocks = await this.blockWarnings(definitions);
-      return { changed: r.diff.changed, summary: r.plan.summary, warnings: [...r.plan.warnings, ...blocks], sql: r.sql };
+      const archives = r.diff.operations.some((o) => o.op === 'dropType' || o.op === 'dropField');
+      return {
+        changed: r.diff.changed,
+        summary: r.plan.summary,
+        warnings: [...r.plan.warnings, ...blocks],
+        sql: r.sql,
+        archives,
+        planHash: planHashOf(change, r.plan.summary),
+      };
     } catch (e) {
       toHttp(e);
     }
@@ -101,40 +124,62 @@ export class SchemaBuilderService {
   apply(change: { upsert?: ContentTypeDefinition; removeId?: string }) {
     this.assertEditable();
     this.assertNotCore(change);
+    return this.queue.run(() => this.applyNow(change));
+  }
+
+  /**
+   * Apply only if the change still plans to `planHash`, and refuse archiving unless `allowArchive`. Preview and apply
+   * run in one queue turn, so no other schema write can land between the check and the write (D6, D9).
+   */
+  applyPlanned(change: { upsert?: ContentTypeDefinition; removeId?: string }, opts: { planHash: string; allowArchive: boolean }) {
+    this.assertEditable();
+    this.assertNotCore(change);
     return this.queue.run(async () => {
-      const config = this.options.config;
-      const before = captureProjectFiles(config);
-      try {
-        const written = await writeSchemaChange(config, change);
-        const result = await createMigration(config, { definitions: written.definitions });
-        let runs;
-        try {
-          runs = await migrateUp(this.db, config.migrationsDir);
-        } catch (e) {
-          throw new BadRequestException({
-            message: 'Migration failed and was rolled back; no files were changed',
-            issues: [(e as Error).message],
-          });
-        }
-        const blocks = await this.blockWarnings(written.definitions);
-        this.registry.reload(written.definitions);
-        const rel = (p: string) => path.relative(config.root, p);
-        return {
-          status: result.status,
-          schemaFile: written.file ? rel(written.file) : null,
-          migrationFile: result.status === 'created' ? rel(result.file) : null,
-          generated: result.generated.map(rel),
-          applied: runs.map((r) => r.name),
-          summary: result.status === 'up-to-date' ? [] : result.plan.plan.summary,
-          warnings: [...(result.status === 'up-to-date' ? [] : result.plan.plan.warnings), ...blocks],
-          sql: result.status === 'up-to-date' ? [] : result.plan.sql,
-        };
-      } catch (e) {
-        // Each migration runs in a transaction, so the DB is unchanged: undo the files too.
-        restoreProjectFiles(config, before);
-        toHttp(e);
+      const now = await this.preview(change);
+      if (!now || now.planHash !== opts.planHash) {
+        throw new ConflictException({ code: 'plan_stale', message: 'The plan no longer matches this change; plan it again and review it' });
       }
+      if (now.archives && !opts.allowArchive) {
+        throw new ForbiddenException({ code: 'archive_not_allowed', message: 'This change archives a field or a content type, which needs an API key that allows deletes' });
+      }
+      return this.applyNow(change);
     });
+  }
+
+  /** Callers hold the schema write queue (it is not re-entrant). */
+  private async applyNow(change: { upsert?: ContentTypeDefinition; removeId?: string }) {
+    const config = this.options.config;
+    const before = captureProjectFiles(config);
+    try {
+      const written = await writeSchemaChange(config, change);
+      const result = await createMigration(config, { definitions: written.definitions });
+      let runs;
+      try {
+        runs = await migrateUp(this.db, config.migrationsDir);
+      } catch (e) {
+        throw new BadRequestException({
+          message: 'Migration failed and was rolled back; no files were changed',
+          issues: [(e as Error).message],
+        });
+      }
+      const blocks = await this.blockWarnings(written.definitions);
+      this.registry.reload(written.definitions);
+      const rel = (p: string) => path.relative(config.root, p);
+      return {
+        status: result.status,
+        schemaFile: written.file ? rel(written.file) : null,
+        migrationFile: result.status === 'created' ? rel(result.file) : null,
+        generated: result.generated.map(rel),
+        applied: runs.map((r) => r.name),
+        summary: result.status === 'up-to-date' ? [] : result.plan.plan.summary,
+        warnings: [...(result.status === 'up-to-date' ? [] : result.plan.plan.warnings), ...blocks],
+        sql: result.status === 'up-to-date' ? [] : result.plan.sql,
+      };
+    } catch (e) {
+      // Each migration runs in a transaction, so the DB is unchanged: undo the files too.
+      restoreProjectFiles(config, before);
+      toHttp(e);
+    }
   }
 }
 
